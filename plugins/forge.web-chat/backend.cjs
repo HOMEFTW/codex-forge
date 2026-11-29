@@ -3631,18 +3631,16 @@ var require_ws = __commonJS({
   }
 });
 
-// plugin/attachments.cjs
-var require_attachments = __commonJS({
-  "plugin/attachments.cjs"(exports2, module2) {
+// shared/file-references.cjs
+var require_file_references = __commonJS({
+  "shared/file-references.cjs"(exports2, module2) {
     "use strict";
-    var fs2 = require("node:fs");
-    var path2 = require("node:path");
     function references(item) {
       const refs = [];
       for (const c of item.content || []) if (c.type === "localImage" && c.path) refs.push(c.path);
       if (item.type === "imageView" && item.path) refs.push(item.path);
       if (item.type === "imageGeneration" && item.savedPath) refs.push(item.savedPath);
-      const text = item.text || "";
+      const text = item.text || item.content?.filter((c) => c.type === "text").map((c) => c.text).join("\n") || "";
       for (const match of text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)) refs.push(match[1] || match[2]);
       for (const match of text.matchAll(/\uE200visualize\uE202([^\uE201]+)\uE201/g)) {
         try {
@@ -3667,6 +3665,17 @@ var require_attachments = __commonJS({
       }
       return refs;
     }
+    module2.exports = { references };
+  }
+});
+
+// plugin/attachments.cjs
+var require_attachments = __commonJS({
+  "plugin/attachments.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path2 = require("node:path");
+    var { references } = require_file_references();
     async function readAttachment2(forge, params) {
       const { threadId, turnId, itemId, reference, offset = 0 } = params;
       if (!Number.isSafeInteger(offset) || offset < 0 || typeof reference !== "string") throw Error("\u9644\u4EF6\u8BF7\u6C42\u65E0\u6548");
@@ -3696,6 +3705,170 @@ var require_attachments = __commonJS({
   }
 });
 
+// plugin/transfers.cjs
+var require_transfers = __commonJS({
+  "plugin/transfers.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path2 = require("node:path");
+    var crypto2 = require("node:crypto");
+    var MAX_BYTES = 64 * 1024 * 1024;
+    var CHUNK_BYTES = 256 * 1024;
+    var EXPIRES_MS = 15 * 60 * 1e3;
+    var capability2 = { version: 1, maxBytes: MAX_BYTES, chunkBytes: CHUNK_BYTES };
+    var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    function recoverIncomplete(root) {
+      let entries;
+      try {
+        entries = fs2.readdirSync(root, { withFileTypes: true });
+      } catch (error) {
+        if (error.code === "ENOENT") return;
+        throw error;
+      }
+      for (const entry of entries) {
+        if (!UUID.test(entry.name) || !entry.isDirectory()) continue;
+        const dir = path2.join(root, entry.name), part = path2.join(dir, "upload.part"), files = path2.join(dir, "files");
+        try {
+          const names = fs2.readdirSync(dir).sort();
+          if (names.length !== 2 || names[0] !== "files" || names[1] !== "upload.part" || !fs2.lstatSync(part).isFile() || !fs2.lstatSync(files).isDirectory() || fs2.readdirSync(files).length) continue;
+          fs2.unlinkSync(part);
+          fs2.rmdirSync(files);
+          fs2.rmdirSync(dir);
+        } catch (error) {
+          if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) throw error;
+        }
+      }
+    }
+    function validName(name) {
+      return typeof name === "string" && name.length > 0 && name.length <= 180 && !/[<>:"/\\|?*\x00-\x1f]/.test(name) && !/[. ]$/.test(name) && !/^\s|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) && name !== "." && name !== "..";
+    }
+    function createTransfers2(root) {
+      recoverIncomplete(root);
+      const pending = /* @__PURE__ */ new Map();
+      let timer;
+      const directory = (id) => {
+        if (typeof id !== "string" || !UUID.test(id)) throw Error("\u6587\u4EF6\u7F16\u53F7\u65E0\u6548");
+        return path2.join(root, id);
+      };
+      function cancel({ id }) {
+        directory(id);
+        const item = pending.get(id);
+        if (item) {
+          fs2.closeSync(item.fd);
+          pending.delete(id);
+          fs2.rmSync(directory(id), { recursive: true, force: true });
+        }
+        if (!pending.size) {
+          clearInterval(timer);
+          timer = null;
+        }
+        return { cancelled: !!item };
+      }
+      function metadata(id) {
+        const dir = directory(id);
+        let item;
+        try {
+          item = JSON.parse(fs2.readFileSync(path2.join(dir, "metadata.json"), "utf8"));
+        } catch {
+          throw Error("\u6587\u4EF6\u4E0D\u5B58\u5728\u6216\u5C1A\u672A\u4E0A\u4F20\u5B8C\u6210");
+        }
+        if (item.id !== id || !validName(item.name) || !Number.isSafeInteger(item.size) || item.size < 0 || item.size > MAX_BYTES) throw Error("\u6587\u4EF6\u8BB0\u5F55\u65E0\u6548");
+        return { ...item, path: path2.join(dir, "files", item.name) };
+      }
+      function create({ name, size }) {
+        if (!validName(name)) throw Error("\u6587\u4EF6\u540D\u65E0\u6548\uFF0C\u8BF7\u53BB\u6389\u8DEF\u5F84\u3001\u7279\u6B8A\u7B26\u53F7\u6216\u7ED3\u5C3E\u7684\u7A7A\u683C\u548C\u70B9");
+        if (!Number.isSafeInteger(size) || size < 0 || size > MAX_BYTES) throw Error("\u6BCF\u4E2A\u6587\u4EF6\u6700\u5927 64 MB");
+        if (pending.size >= 8) throw Error("\u540C\u65F6\u4E0A\u4F20\u7684\u6587\u4EF6\u8FC7\u591A\uFF0C\u8BF7\u7B49\u5F85\u5F53\u524D\u4F20\u8F93\u5B8C\u6210");
+        const id = crypto2.randomUUID(), dir = directory(id);
+        fs2.mkdirSync(path2.join(dir, "files"), { recursive: true, mode: 448 });
+        const fd = fs2.openSync(path2.join(dir, "upload.part"), "wx", 384);
+        pending.set(id, { id, name, size, fd, offset: 0, updated: Date.now(), hash: crypto2.createHash("sha256") });
+        if (!timer) {
+          timer = setInterval(() => {
+            for (const [key, item] of pending) if (Date.now() - item.updated > EXPIRES_MS) cancel({ id: key });
+          }, 6e4);
+          timer.unref?.();
+        }
+        return { id, chunkBytes: CHUNK_BYTES };
+      }
+      function write({ id, offset, data }) {
+        directory(id);
+        const item = pending.get(id);
+        if (!item) throw Error("\u4E0A\u4F20\u5DF2\u53D6\u6D88\u6216\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6587\u4EF6");
+        if (!Number.isSafeInteger(offset) || offset !== item.offset) throw Error("\u6587\u4EF6\u5206\u5757\u4F4D\u7F6E\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u4E0A\u4F20");
+        if (typeof data !== "string" || !data.length || data.length % 4 || data.length > 4 * Math.ceil(CHUNK_BYTES / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw Error("\u6587\u4EF6\u5206\u5757\u65E0\u6548");
+        const bytes = Buffer.from(data, "base64");
+        if (bytes.toString("base64") !== data) throw Error("\u6587\u4EF6\u5206\u5757\u65E0\u6548");
+        if (bytes.length > CHUNK_BYTES || offset + bytes.length > item.size) throw Error("\u6587\u4EF6\u5206\u5757\u8D85\u8FC7\u58F0\u660E\u5927\u5C0F");
+        let written = 0;
+        while (written < bytes.length) written += fs2.writeSync(item.fd, bytes, written, bytes.length - written, offset + written);
+        item.hash.update(bytes);
+        item.offset += bytes.length;
+        item.updated = Date.now();
+        return { nextOffset: item.offset };
+      }
+      function finish({ id }) {
+        directory(id);
+        const item = pending.get(id);
+        if (!item) return metadata(id);
+        if (item.offset !== item.size) throw Error("\u6587\u4EF6\u5C1A\u672A\u4E0A\u4F20\u5B8C\u6574");
+        const dir = directory(id), record = { id, name: item.name, size: item.size, createdAt: Date.now(), sha256: item.hash.digest("hex") };
+        fs2.closeSync(item.fd);
+        pending.delete(id);
+        if (!pending.size) {
+          clearInterval(timer);
+          timer = null;
+        }
+        try {
+          fs2.renameSync(path2.join(dir, "upload.part"), path2.join(dir, "files", item.name));
+          fs2.writeFileSync(path2.join(dir, "metadata.json"), JSON.stringify(record), { flag: "wx", mode: 384 });
+        } catch (error) {
+          fs2.rmSync(dir, { recursive: true, force: true });
+          throw error;
+        }
+        return { ...record, path: path2.join(dir, "files", item.name) };
+      }
+      function list({ cursor = 0 } = {}) {
+        if (!Number.isSafeInteger(cursor) || cursor < 0) throw Error("\u5217\u8868\u4F4D\u7F6E\u65E0\u6548");
+        const files = [];
+        let entries;
+        try {
+          entries = fs2.readdirSync(root);
+        } catch (error) {
+          if (error.code === "ENOENT") return { files: [], nextCursor: null };
+          throw error;
+        }
+        for (const id of entries) {
+          try {
+            files.push(metadata(id));
+          } catch {
+          }
+        }
+        files.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+        return { files: files.slice(cursor, cursor + 50), nextCursor: cursor + 50 < files.length ? cursor + 50 : null };
+      }
+      function read({ id, offset = 0 }) {
+        const item = metadata(id);
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > item.size) throw Error("\u6587\u4EF6\u8BFB\u53D6\u4F4D\u7F6E\u65E0\u6548");
+        const stat = fs2.lstatSync(item.path);
+        if (!stat.isFile() || stat.size !== item.size) throw Error("\u672C\u673A\u6587\u4EF6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u4ECE\u804A\u5929\u4E2D\u7684\u6700\u65B0\u94FE\u63A5\u4E0B\u8F7D");
+        const fd = fs2.openSync(item.path, "r");
+        try {
+          const data = Buffer.alloc(Math.min(CHUNK_BYTES, item.size - offset));
+          const length = fs2.readSync(fd, data, 0, data.length, offset);
+          return { name: item.name, size: item.size, offset, nextOffset: offset + length, data: data.subarray(0, length).toString("base64") };
+        } finally {
+          fs2.closeSync(fd);
+        }
+      }
+      return { create, write, finish, cancel, list, read, stop() {
+        for (const id of pending.keys()) cancel({ id });
+      } };
+    }
+    module2.exports = { createTransfers: createTransfers2, capability: capability2 };
+  }
+});
+
 // plugin/backend.cjs
 var fs = require("node:fs");
 var path = require("node:path");
@@ -3704,10 +3877,12 @@ var crypto = require("node:crypto");
 var { AsyncResource } = require("node:async_hooks");
 var { WebSocket } = require_ws();
 var { readAttachment } = require_attachments();
+var { createTransfers, capability } = require_transfers();
 var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/resume", "thread/fork", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
 var errorValue = (error) => ({ code: String(error.code || "REQUEST_FAILED"), message: String(error.message || error).slice(0, 1500) });
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), ".codex", "forge-web", "connection.json");
+  const transfers = createTransfers(path.join(path.dirname(connectionFile), "transfers"));
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
   const completed = /* @__PURE__ */ new Map();
   let attempts = 0;
@@ -3726,7 +3901,8 @@ function createConnector(forge, options = {}) {
     return { url: url.origin, token: value.token };
   };
   async function dispatch(method, params) {
-    if (method === "bootstrap") return forge.request("remoteChat.bootstrap", {});
+    if (method === "bootstrap") return { ...await forge.request("remoteChat.bootstrap", {}), fileTransfer: capability };
+    if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params || {});
     if (method === "pending") return forge.request("remoteChat.pending", {});
     if (method === "respond") return forge.request("remoteChat.respond", params);
     if (method === "attachment/read") return readAttachment(forge, params);
@@ -3831,6 +4007,7 @@ function createConnector(forge, options = {}) {
     stopped = true;
     clearTimeout(retry);
     controller?.abort();
+    transfers.stop();
     const ws = socket;
     socket = null;
     ws?.close(1e3, "\u63D2\u4EF6\u5DF2\u505C\u7528");

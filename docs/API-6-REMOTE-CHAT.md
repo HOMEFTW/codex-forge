@@ -2,7 +2,7 @@
 
 Forge 0.8.0 / API 6 新增 `remote-chat` v1。官方客户端基线为 `26.1120.5083.0`。
 API 1–5 的既有操作继续兼容；插件自己的 `compatibility.forge` 仍须覆盖宿主版本。
-0.7.x 宿主无法加载 API 6 插件，首次升级须手动安装当前 0.8.1 构建。原生 utility 人工审批通道需要 Forge 0.8.1；0.8.0 的网页可显示明确的审批未连接提示。
+0.7.x 宿主无法加载 API 6 插件，首次升级须手动安装当前 0.8.2 构建。原生 utility 人工审批通道需要 Forge 0.8.1；0.8.0 的网页可显示明确的审批未连接提示。
 
 ## 授权与调用入口
 
@@ -123,18 +123,18 @@ await forge.request('remoteChat.respond', {
 
 ## 本地构建与升级
 
-Forge 0.8.1/API6 的安装包见 [GitHub Release](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.8.1)。审批修复增加了 main/utility 的 ASAR 桥接锚点，`scripts/native-remote-approvals.mjs` 对官方源码摘要和每个替换位置严格校验。
+Forge 0.8.2/API6 的安装包见 [GitHub Release](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.8.2)。审批修复增加了 main/utility 的 ASAR 桥接锚点，`scripts/native-remote-approvals.mjs` 对官方源码摘要和每个替换位置严格校验。
 
 审批修复涉及 `runtime/remote-chat.cjs`、`remote-approvals-native.cjs`、协议、`main.cjs`、SDK，以及构建脚本。ASAR 与 runtime 必须来自同一构建；仅覆盖插件 backend 无法生效。需要在用户准备好后完整退出并重新启动客户端，配对、已审阅权限和聊天数据继续保留。
 
 对当前 26.1120.5083.0 的最小宿主变更为 `runtime/main.cjs`、`native-prediction-policy.cjs`、`remote-chat.cjs`、`remote-chat-protocol.json`、`forge-api6-contract.cjs`、API/权限/兼容/注册表相关文件，以及 Forge 配置、SDK、内置插件清单和网页插件产物。SDK 和打包元数据必须一起更新，建议使用正常本地构建流程而非覆盖正在运行的单个文件：
 
-1. 执行针对性回归、`npm run build` 和项目正常打包流程，生成隔离的 0.8.1 构建。
+1. 执行针对性回归、`npm run build` 和项目正常打包流程，生成隔离的 0.8.2 构建。
 2. 保持现有工作会话运行，先在独立数据目录中验证新构建；不要两个客户端同时写同一正式数据目录。
 3. 用户准备切换时完整退出旧客户端，再安装/覆盖新版并重启。用户聊天数据目录保留。
 4. 在插件管理中审阅并启用“网页聊天”，随后配置中转并配对网页。未配置时插件不联网。
 
-本地安装包输出为 `release/dist/Codex-Forge-0.8.1-Windows.msi` 和 `Codex-Forge-0.8.1-Windows-Portable.zip`，备用更新器为 `Codex-Forge-0.8.1-Updater.exe`。使用 `scripts/build-launcher.ps1`、`npm run build`、`node scripts/build-installer.mjs` 构建；正式安装前请关闭旧客户端。网页插件不会向安装包写入本机连接令牌。已有配对继续保留；插件内容更新后仍需按提示重新审阅启用。
+本地安装包输出为 `release/dist/Codex-Forge-0.8.2-Windows.msi` 和 `Codex-Forge-0.8.2-Windows-Portable.zip`，备用更新器为 `Codex-Forge-0.8.2-Updater.exe`。使用 `scripts/build-launcher.ps1`、`npm run build`、`node scripts/build-installer.mjs` 构建；正式安装前请关闭旧客户端。网页插件不会向安装包写入本机连接令牌。已有配对继续保留；插件内容更新后仍需按提示重新审阅启用。
 
 宿主回归结果见 [验证记录](VALIDATION.md)。内置插件业务源和网页部署教程在 [codex-forge-web](https://github.com/HOMEFTW/codex-forge-web)，发布构建复制到 `plugins/forge.web-chat`；更新产物须同时核对其 SHA-256 与许可证文件。
 
