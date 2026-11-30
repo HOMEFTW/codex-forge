@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {atomic}=require('./collaboration-store.cjs');
 const PREFIX='forge-source/';
+const REASONING_LEVELS=['none','minimal','low','medium','high','xhigh','max','ultra'];
 // Windows routing lives in a utility process where safeStorage may not exist.
 // Use the same per-user DPAPI format in both processes.
 const sourceCredentials=()=>require('./forge-secrets.cjs').systemCredentials(()=>{if(process.platform==='win32')return null;try{return require('electron').safeStorage;}catch{return null;}});
@@ -17,6 +18,13 @@ function endpoint(value){
 function modelIds(value){
   if(!Array.isArray(value)||value.length>200)fail('每个 API 来源最多保存 200 个模型');
   return [...new Set(value.map(id=>{if(typeof id!=='string'||!id.trim()||id.length>160||/[\s\x00-\x1f]/.test(id)||id.startsWith(PREFIX))fail('模型 ID 无效');return id;}))];
+}
+function reasoningLevels(value,models){
+  if(!value||typeof value!=='object'||Array.isArray(value))fail('模型思考档位配置无效');
+  return Object.fromEntries(Object.entries(value).map(([id,levels])=>{
+    if(!models.includes(id)||!Array.isArray(levels)||!levels.length||levels.some(level=>!REASONING_LEVELS.includes(level)))fail('请为已选择的模型配置有效思考档位');
+    return [id,REASONING_LEVELS.filter(level=>levels.includes(level))];
+  }));
 }
 const encodeModel=(id,model)=>PREFIX+id+'/'+Buffer.from(model).toString('base64url');
 function decodeModel(value){
@@ -45,11 +53,12 @@ class ModelSources{
   list(){return this.data().sources.map(({secret,...value})=>({...value,hasKey:!!secret}));}
   identity(id){const value=this.data().sources.find(x=>x.id===id&&x.enabled);return value?crypto.createHash('sha256').update(JSON.stringify([value.id,value.baseUrl,value.secret])).digest('hex'):'';}
   save(args){
-    if(!args||Object.keys(args).some(k=>!['id','name','baseUrl','modelsUrl','models','apiKey','enabled'].includes(k)))fail('API 来源参数无效');
+    if(!args||Object.keys(args).some(k=>!['id','name','baseUrl','modelsUrl','models','apiKey','enabled','reasoningLevels'].includes(k)))fail('API 来源参数无效');
     const data=this.data(),previous=args.id?data.sources.find(x=>x.id===args.id):null;if(args.id&&!previous)fail('API 来源已删除');
     if(typeof args.name!=='string'||!args.name.trim()||args.name.length>60||/[\x00-\x1f]/.test(args.name))fail('请输入 1–60 字的来源名称');
     if(data.sources.length>=20&&!previous)fail('最多保存 20 个 API 来源');
     const value={id:previous?.id||crypto.randomBytes(12).toString('hex'),name:args.name.trim(),baseUrl:endpoint(args.baseUrl),modelsUrl:args.modelsUrl?modelUrls(args.baseUrl,args.modelsUrl)[0]:'',models:modelIds(args.models||[]),enabled:args.enabled!==false,secret:previous?.secret};
+    value.reasoningLevels=reasoningLevels(args.reasoningLevels??Object.fromEntries(Object.entries(previous?.reasoningLevels||{}).filter(([id])=>value.models.includes(id))),value.models);
     if(args.apiKey!==undefined&&args.apiKey!==''){
       if(typeof args.apiKey!=='string'||args.apiKey.length>8192||/[\s\x00-\x1f\x7f]/.test(args.apiKey))fail('API Key 格式无效');
       if(!this.credentials?.isEncryptionAvailable())fail('系统凭据加密不可用，未保存 API Key');

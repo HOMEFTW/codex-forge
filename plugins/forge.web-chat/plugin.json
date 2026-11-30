@@ -3,11 +3,11 @@
   "apiVersion": 7,
   "id": "forge.web-chat",
   "name": "网页聊天",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "通过自己的 HTTPS 网页访问这台电脑上的 Codex，查看历史、继续聊天并处理审批。",
   "compatibility": {
     "forge": [
-      "0.9.1"
+      "0.9.2"
     ]
   },
   "permissions": [

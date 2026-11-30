@@ -215,19 +215,20 @@ test('the persisted 6.2-Sol window toggle respects provider limits and restores 
   fs.writeFileSync(file, JSON.stringify(catalog));
   const overlay = () => JSON.parse(fs.readFileSync(applyFastModelSettings({ registry: new ForgeRegistry(options), codexHome: home, env: {} }).path)).models;
   const original = overlay();
-  assert.deepEqual(original[0], sol);
+  const reviewer = { auto_review_model_override: sol.slug };
+  assert.deepEqual(original[0], { ...sol, ...reviewer });
   registry.settings('forge.fast', { sol62Context500k: true });
   const on = overlay();
-  assert.deepEqual(on, [{ ...sol, context_window: 500000 }, ...original.slice(1)]);
+  assert.deepEqual(on, [{ ...sol, ...reviewer, context_window: 500000 }, ...original.slice(1)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), catalog);
   registry.setEnabled('forge.fast', false);
   assert.deepEqual(overlay()[0], sol);
   registry.setEnabled('forge.fast', true);
   sol.max_context_window = 320000;
   fs.writeFileSync(file, JSON.stringify(catalog));
-  assert.deepEqual(overlay()[0], { ...sol, context_window: 320000 });
+  assert.deepEqual(overlay()[0], { ...sol, ...reviewer, context_window: 320000 });
   registry.settings('forge.fast', { sol62Context500k: false });
-  assert.deepEqual(overlay()[0], sol);
+  assert.deepEqual(overlay()[0], { ...sol, ...reviewer });
 });
 
 test('existing 6.2 descriptors retain provider windows, hidden status, instructions and restricted tiers', t => {

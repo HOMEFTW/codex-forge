@@ -15,7 +15,7 @@ test('native preparation preserves permissions, workspace routing, original prep
  const result=await prepare({method:'thread/start',params:{model:'gpt-6.2-sol'}});assert.equal(result.params.approvalPolicy,'on-request');assert.equal(result.params.permissions.id,'fixture');assert.equal(result.params.config['features.apps'],false);assert(!Object.hasOwn(result.params.config,'chatgpt_base_url'));assert.equal(result.params.config.openai_base_url,'http://127.0.0.1:1234/opaque');assert.deepEqual(seen,['config/read','account/read']);
  router.route=async()=>{changed=true;return 'http://127.0.0.1:1234/opaque';};await assert.rejects(prepare({method:'thread/start',params:{}}),/account changed/);
 });
-test('remote hosts, disabled plugin and absent keys keep native request behavior',async()=>{
+test('remote hosts and disabled plugin stay native; enabled Fast uses full review without extra keys',async()=>{
  const request={method:'thread/start',params:{model:'gpt-6.2-sol'}};
- for(const [hostId,enabled,entries]of [['ssh-host',true,[{}]],['local',false,[{}]],['local',true,[]]]){const connection={options:{hostId},sendInternalRequest:()=>assert.fail('must not read config')},prepare=wrap(connection,null,{enabled:()=>enabled,sources:{list:()=>entries}});assert.strictEqual(await prepare(request),request);}
+ for(const [hostId,enabled,entries]of [['ssh-host',true,[{}]],['local',false,[{}]],['local',true,[]]]){const connection={options:{hostId},sendInternalRequest:()=>assert.fail('must not read config')},prepare=wrap(connection,null,{enabled:()=>enabled,sources:{list:()=>entries}});const result=await prepare(request);if(hostId==='local'&&enabled)assert.deepEqual(result,{...request,params:{...request.params,config:{'features.guardianv2.enabled':false}}});else assert.strictEqual(result,request);}
 });

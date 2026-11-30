@@ -123,7 +123,7 @@ function validateModelSelection(settings, options = {}) {
 }
 
 // Build a Forge-owned overlay, never change the user's config or model cache.
-function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[] } = {}) {
+function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[], reviewCurrentModel=false } = {}) {
   const { source, catalog } = readModelCatalog({ codexHome, catalogPath });
   const { models, target, derived } = configuredModels(catalog, settings);
   const hidden = new Set(settings.hiddenModels || []), selectable = models.filter(model => model.visibility !== 'hide');
@@ -136,9 +136,19 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
     if(!template)throw Error('请先获取默认来源的模型目录');
     for(const source of sources.filter(s=>s.enabled))for(const id of source.models){
       const known=models.find(m=>m.slug===id)||template;
+      const levels=source.reasoningLevels?.[id];
       models.push({...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:'list',supported_in_api:true,upgrade:null,availability_nux:null,
-        ...(!models.some(m=>m.slug===id)?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{})});
+        ...(!models.some(m=>m.slug===id)?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{}),
+        ...(levels?.length?{supported_reasoning_levels:levels.map(effort=>({effort,description:effort})),default_reasoning_level:levels.includes('medium')?'medium':levels[0]}:{})});
     }
+  }
+  // Native Guardian resolves this field from the model of each reviewed turn.
+  // Keep the complete source alias so its normal routing also selects that Key.
+  if (reviewCurrentModel) for (const model of models) {
+    model.auto_review_model_override = model.slug;
+    // Preserve coverage while replacing fixed-model adaptive scoring with a
+    // full native review by the selected model. Native constraints still apply.
+    if (model.guardian) model.guardian = Object.fromEntries(Object.entries(model.guardian).map(([key, value]) => [key, value === 'adaptive' ? 'synchronous' : value]));
   }
   const content = JSON.stringify({ ...catalog, models }, null, 2);
   fs.mkdirSync(root, { recursive: true });
@@ -161,7 +171,7 @@ function applyFastModelSettings({ registry, codexHome, env = process.env, source
     const settings = enabled ? registry.settings('forge.fast') : { defaultSpeed: 'native', enableTerra: false, enable62Models: false, hiddenModels: [] };
     env.CODEX_FORGE_FAST = enabled ? '1' : '0';
     env.CODEX_FORGE_SPEED = settings.defaultSpeed;
-    const result = prepareModelCatalog({ codexHome, root: registry.root, settings, sources:enabled?sources:[] });
+    const result = prepareModelCatalog({ codexHome, root: registry.root, settings, sources:enabled?sources:[], reviewCurrentModel:enabled });
     env.CODEX_FORGE_MODEL_CATALOG = result.path;
     return result;
   } catch (error) { delete env.CODEX_FORGE_MODEL_CATALOG; throw error; }

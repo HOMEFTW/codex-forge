@@ -1,14 +1,17 @@
 import React,{useEffect,useState} from 'react';
-const empty=()=>({name:'',baseUrl:'https://api.openai.com/v1',modelsUrl:'',apiKey:'',enabled:true,models:[]});
+const empty=()=>({name:'',baseUrl:'https://api.openai.com/v1',modelsUrl:'',apiKey:'',enabled:true,models:[],reasoningLevels:{}});
+const effortNames={none:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最大',ultra:'极高'};
 export default function ModelSources({call}){
-  const [sources,setSources]=useState(null),[form,setForm]=useState(empty),[text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[available,setAvailable]=useState([]),[desktop,setDesktop]=useState(true);
+  const [sources,setSources]=useState(null),[form,setForm]=useState(empty),[text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[available,setAvailable]=useState([]),[desktop,setDesktop]=useState(true),[reasoningModel,setReasoningModel]=useState('');
   useEffect(()=>{let live=true;call('modelSources').then(value=>live&&setSources(value)).catch(e=>{if(live){if(e.code==='DESKTOP_ONLY')setDesktop(false);else setError(e.message);}});return()=>{live=false;};},[]);
-  function edit(value){setForm({...value,apiKey:''});setText(value.models.join('\n'));setAvailable([]);setError('');setNotice('');}
+  function edit(value){setForm({...value,apiKey:'',reasoningLevels:value.reasoningLevels||{}});setText(value.models.join('\n'));setReasoningModel('');setAvailable([]);setError('');setNotice('');}
   function change(value){setForm(f=>({...f,...value}));setError('');setNotice('');}
   async function action(task){setBusy(true);setError('');setNotice('');try{await task();}catch(e){setError(e.message);}finally{setBusy(false);}}
-  async function save(){await action(async()=>{const list=await call('saveModelSource',{id:form.id,name:form.name,baseUrl:form.baseUrl,modelsUrl:form.modelsUrl,apiKey:form.apiKey,enabled:form.enabled,models:text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});setSources(list);const saved=list.find(x=>x.id===form.id)||list.at(-1);edit(saved);setNotice('来源已加密保存。模型菜单在完整退出并重启客户端后更新。');});}
+  async function save(){await action(async()=>{const models=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);const list=await call('saveModelSource',{id:form.id,name:form.name,baseUrl:form.baseUrl,modelsUrl:form.modelsUrl,apiKey:form.apiKey,enabled:form.enabled,models,reasoningLevels:Object.fromEntries(Object.entries(form.reasoningLevels||{}).filter(([id])=>models.includes(id)))});setSources(list);const saved=list.find(x=>x.id===form.id)||list.at(-1);edit(saved);setNotice('来源已加密保存。模型菜单在完整退出并重启客户端后更新。');});}
   async function discover(){await action(async()=>{const result=await call('discoverSourceModels',{id:form.id});setAvailable(result);setNotice(result.length?'已获取模型，请勾选需要的模型并保存。':'服务返回了空模型列表，可以手动填写模型 ID。');});}
-  const selected=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const selected=[...new Set(text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
+  const activeModel=selected.includes(reasoningModel)?reasoningModel:selected[0]||'',levels=form.reasoningLevels?.[activeModel];
+  function configureLevels(value){const next={...form.reasoningLevels};if(value===null)delete next[activeModel];else next[activeModel]=value;change({reasoningLevels:next});}
   if(!desktop)return <section><h3>多个 API Key</h3><p className="forge-muted">请在桌面客户端的 Fast 与模型配置中管理 API Key。</p></section>;
   return <section className="forge-source-settings"><h3>多个 API Key</h3>
     <p className="forge-muted">当前订阅或默认 API 会保留。为额外的 Key 起一个名称；输入框模型菜单用“来源名称 · 模型”区分，同名模型也能分别选择。支持 Responses 接口。</p>
@@ -21,6 +24,12 @@ export default function ModelSources({call}){
     <div className="forge-actions"><button type="button" disabled={busy||!form.id||!!form.apiKey||form.baseUrl!==sources?.find(x=>x.id===form.id)?.baseUrl||form.modelsUrl!==sources?.find(x=>x.id===form.id)?.modelsUrl} onClick={discover}>获取模型列表</button><span className="forge-muted">新增或修改 Key、地址后先保存，再获取列表。</span></div>
     {!!available.length&&<div className="forge-model-list">{available.map(id=><label className="forge-model-item" key={id}><input type="checkbox" checked={selected.includes(id)} disabled={busy} onChange={e=>setText((e.target.checked?[...selected,id]:selected.filter(x=>x!==id)).join('\n'))}/><code>{id}</code></label>)}</div>}
     <label>可选择的模型 ID（每行一个）<textarea value={text} disabled={busy} rows={5} onChange={e=>setText(e.target.value)} /></label>
+    {!!selected.length&&<fieldset className="forge-source-reasoning"><legend>模型思考档位</legend>
+      <label>配置思考档位的模型<select value={activeModel} disabled={busy} onChange={e=>setReasoningModel(e.target.value)}>{selected.map(id=><option key={id} value={id}>{id}</option>)}</select></label>
+      <label className="forge-fast-toggle"><input type="checkbox" checked={!!levels} disabled={busy} onChange={e=>configureLevels(e.target.checked?['low','medium','high']:null)}/><span>自定义此模型的思考档位</span></label>
+      {levels&&<div className="forge-actions">{Object.entries(effortNames).map(([id,name])=><label className="forge-fast-toggle" key={id}><input type="checkbox" checked={levels.includes(id)} disabled={busy} onChange={e=>configureLevels(e.target.checked?[...levels,id]:levels.filter(x=>x!==id))}/><span>{name}（{id}）</span></label>)}</div>}
+      <p className="forge-muted">按服务商支持的档位勾选，保存并重启后可在输入框选择。未自定义时沿用已知模型能力；未收录模型默认仅 low。服务需支持 Responses 的 reasoning.effort。</p>
+    </fieldset>}
     <label className="forge-fast-toggle"><input type="checkbox" checked={form.enabled} disabled={busy} onChange={e=>change({enabled:e.target.checked})}/><span>启用此来源</span></label>
     <div className="forge-actions"><button type="button" disabled={busy} onClick={save}>{busy?'正在处理…':'保存 API 来源'}</button>{form.id&&<button type="button" disabled={busy} onClick={()=>action(async()=>{setSources(await call('removeModelSource',{id:form.id}));edit(empty());setNotice('来源已删除。请重新启动客户端更新模型菜单。');})}>删除此来源</button>}</div>
     {error&&<p className="forge-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}

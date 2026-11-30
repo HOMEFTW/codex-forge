@@ -6,12 +6,16 @@ const instances=new WeakMap();
 function wrap(connection,original,{sources,router,enabled=()=>process.env.CODEX_FORGE_FAST==='1'}={}){
   const native=async(method,params)=>(await connection.sendInternalRequest({id:'forge-sources:'+require('node:crypto').randomUUID(),method,params})).result;
   return async(message,prewarm)=>{
-    const prepared=await original?.call(connection.options,message,prewarm)??message;
+    let prepared=await original?.call(connection.options,message,prewarm)??message;
     if(!['thread/start','thread/resume','thread/fork'].includes(prepared.method)||connection.options.hostId!=='local')return prepared;
     if(!enabled()){
       if(decodeModel(prepared.params?.model))throw Error('请先启用 Fast 与模型配置');
       return prepared;
     }
+    // Keep full native approval, using the selected model's catalog override.
+    // The legacy background scorer uses a hard-coded model; disable only that
+    // shortcut in this request's config, without editing persisted user config.
+    prepared={...prepared,params:{...prepared.params,config:{...prepared.params?.config,'features.guardianv2.enabled':false}}};
     if(!sources)({sources,router}=instance(connection));
     const selected=decodeModel(prepared.params?.model);if(selected)sources.resolve(selected.id,selected.model);
     if(!sources.list().some(x=>x.enabled))return prepared;
