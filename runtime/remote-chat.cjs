@@ -91,8 +91,8 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
   }
 }
 class RemoteChat {
-  constructor({defaultCwd = () => null, enabled = () => true, maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
-    Object.assign(this, {defaultCwd, enabled, maxEvents, maxBytes});
+  constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
+    Object.assign(this, {defaultCwd, enabled, modelSources, maxEvents, maxBytes});
     this.connection = null; this.disposers = []; this.waiters = new Set(); this.sequence = 0;
     this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.reset();
   }
@@ -282,7 +282,16 @@ class RemoteChat {
   async request({method, params = {}}, options) {
     params = clone(params); validateRequest(method, params);
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
-    return this.call(method, params, options);
+    const result = await this.call(method, params, options);
+    if (method === 'model/list' && Array.isArray(result.data)) {
+      const sources = this.modelSources(), {decodeModel} = require('./model-sources.cjs');
+      result.data = result.data.map(entry => {
+        let selected; try { selected = decodeModel(entry.model); } catch { return entry; }
+        const source = selected && sources.find(item => item.id === selected.id);
+        return source ? {...entry, modelSource:{id:source.id,name:source.name,model:selected.model}} : entry;
+      });
+    }
+    return clone(result);
   }
   async bootstrap(options={}) {
     await this.refreshApprovals(options);

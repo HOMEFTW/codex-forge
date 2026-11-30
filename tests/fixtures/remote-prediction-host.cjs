@@ -5,6 +5,7 @@ const {PromptPredictionHost}=require('../../runtime/prompt-prediction-host.cjs')
 const {RemoteChat}=require('../../runtime/remote-chat.cjs');
 const {ForgeRegistry}=require('../../runtime/forge-registry.cjs');
 const {ForgeAPI5}=require('../../runtime/forge-api5.cjs');
+const forgeConfig=require('../../forge.config.json');
 const {createNativeConnection}=require('./remote-chat-host.cjs');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function until(check){for(let n=0;n<150;n++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}assert.fail('Timed out waiting for fixture');}
@@ -39,7 +40,7 @@ async function workerFixture(t,{id='forge.web-chat',builtin=true,permissions=[]}
   const directory=path.join(root,builtin?'bundled':'plugins',id);fs.mkdirSync(directory,{recursive:true});
   fs.writeFileSync(path.join(directory,'plugin.json'),JSON.stringify({schemaVersion:1,apiVersion:7,id,name:'Prediction fixture',version:'1.0.0',compatibility:{forge:['>=0.9.0 <0.10.0']},permissions:['backend.node','remote.control',...permissions],backend:{entry:'backend.cjs',scope:'global',methods:['rpc']}}));
   fs.writeFileSync(path.join(directory,'backend.cjs'),"exports.activate=forge=>forge.handle('rpc',args=>forge.request(args.method,args.args));");
-  const registry=new ForgeRegistry({root,bundledRoot:path.join(root,'bundled'),versions:{forge:'0.9.0',apiVersion:7,codex:'26.1120.5083.0'}});
+  const registry=new ForgeRegistry({root,bundledRoot:path.join(root,'bundled'),versions:{forge:forgeConfig.version,apiVersion:forgeConfig.apiVersion,codex:forgeConfig.codexVersion}});
   const api=new ForgeAPI5({registry,services:{remoteChat:f.service},nodePath:process.execPath});
   t.after(async()=>{await api.dispose();fs.rmSync(root,{recursive:true,force:true});});
   registry.recordReview(id);registry.setEnabled(id,true);await api.sync();

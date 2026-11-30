@@ -43,7 +43,7 @@ async function assessWithRpc({ call, subscribe, request, job, model, modelProvid
 
 async function runCodexReview({ executable, request, job, model, modelProvider, reasoningEffort, signal, timeoutMs = 90000 }) {
   if (signal?.aborted) throw Error('审批已取消');
-  const child = spawn(executable, ['app-server', '--listen', 'stdio://'], { cwd: job.cwd, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env } });
+  const child = spawn(executable, ['app-server', '--listen', 'stdio://', ...(process.env.CODEX_FORGE_MODEL_CATALOG ? ['-c', 'model_catalog_json=' + JSON.stringify(process.env.CODEX_FORGE_MODEL_CATALOG)] : [])], { cwd: job.cwd, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env } });
   let seq = 0, finished = false, failed;
   const controller = new AbortController();
   const pending = new Map(), listeners = new Set();
@@ -62,11 +62,12 @@ async function runCodexReview({ executable, request, job, model, modelProvider, 
     if (waiting) { clearTimeout(waiting.timer); pending.delete(value.id); value.error ? waiting.reject(Error(clean(value.error.message))) : waiting.resolve(value.result); }
     else for (const listener of listeners) listener(value);
   });
-  const call = (method, params) => new Promise((resolve, reject) => {
+  const rawCall = (method, params) => new Promise((resolve, reject) => {
     if (finished || failed || child.exitCode !== null || child.stdin.destroyed) { reject(failed || Error('Codex 审批进程已结束')); return; }
     const id = ++seq, timer = setTimeout(() => { pending.delete(id); reject(Error('Codex 审批接口超时：' + method)); }, 20000);
     pending.set(id, { resolve, reject, timer }); child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
   });
+  const routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model,signal:controller.signal}),call=routed.call;
   const abort = () => { fail(Error('Codex 审批已取消')); child.kill(); };
   signal?.addEventListener('abort', abort, { once: true });
   let deadline;
@@ -77,6 +78,7 @@ async function runCodexReview({ executable, request, job, model, modelProvider, 
     return await assessWithRpc({ call, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); }, request, job, model, modelProvider, reasoningEffort, signal: controller.signal });
   } finally {
     finished = true; clearTimeout(deadline); signal?.removeEventListener('abort', abort); fail(Error('Codex 审批已结束')); lines.close(); child.stdin.end(); child.kill();
+    await routed.close();
   }
 }
 module.exports = { runCodexReview, assessWithRpc, outputSchema, instructions };

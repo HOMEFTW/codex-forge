@@ -58,7 +58,7 @@ function install() {
     if (!Number.isSafeInteger(settings.maxChars) || !Number.isSafeInteger(settings.timeoutSeconds)) return null;
     return settings;
   };
-  const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
+  const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({modelSources: () => forge?.modelSources.list() || [], enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
     const state = [...states.values()].find(item => item.threadId && !item.win.isDestroyed());
     return state ? contexts.binding(state.threadId).cwd || null : null;
   }});
@@ -184,7 +184,7 @@ function install() {
       sessionPath:thread.path || previous.sessionPath,
       nativeIdle: thread.status?.type === 'active' ? false : thread.status?.type === 'idle' ? true : previous.nativeIdle,
     };
-    if (value.provider !== previous.provider) { value.providerKey = ''; value.identityAt = 0; }
+    if (value.provider !== previous.provider || value.model !== previous.model) { value.providerKey = ''; value.identityAt = 0; }
     const job = statistics.jobs.get(thread.id);
     if (job?.automatic && (job.context.model !== value.model || job.context.provider !== value.provider || job.context.effort !== value.effort)) statistics.cancelAutomatic(thread.id);
     informationContexts.set(thread.id,value);
@@ -202,8 +202,8 @@ function install() {
       saved.identityAt = Date.now();
       try {
         const result = await nativeCall(state, 'config/read', { includeLayers: false });
-        const account = requiresAccount(result.config, saved.provider) ? await nativeCall(state, 'account/read', { refreshToken: false }) : null;
-        saved.providerKey = providerIdentity(result.config, saved.provider, account);
+        const account = requiresAccount(result.config, saved.provider, saved.model) ? await nativeCall(state, 'account/read', { refreshToken: false }) : null;
+        saved.providerKey = providerIdentity(result.config, saved.provider, account, process.env, saved.model);
       } catch { saved.providerKey = ''; }
     }
     if (threadContext(event,state).threadId !== context.threadId) throw Error('当前对话已变化，请刷新信息统计');
@@ -503,7 +503,7 @@ function install() {
   if (process.versions.electron) {
     try { require('./native-features.cjs').applyNativeFeatures(forge.registry); }
     catch (error) { console.error('[Forge native features]', error.message); }
-    try { const result = applyFastModelSettings({ registry: forge.registry }); if (result.visibilityFallback) console.warn('[Forge models] 模型目录已变化，已恢复默认模型显示；请检查 Fast 与模型配置设置。'); }
+    try { const result = applyFastModelSettings({ registry: forge.registry, sources: forge.modelSources.list() }); if (result.visibilityFallback) console.warn('[Forge models] 模型目录已变化，已恢复默认模型显示；请检查 Fast 与模型配置设置。'); }
     catch (error) { console.error('[Forge models]', error.message); }
   }
   return { forge, states, store, todos, collaboration, contexts, skills, directHistory, predictions, nativePredictionPolicy, addMenu };

@@ -1,4 +1,5 @@
 import React, {useEffect,useState} from 'react';
+import ModelSources from './model-sources.jsx';
 
 export default function FastModelSettings({plugin,call}) {
   const [value,setValue]=useState(null),[models,setModels]=useState(null),[error,setError]=useState(''),[listError,setListError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false),[revision,setRevision]=useState(0);
@@ -43,6 +44,7 @@ export default function FastModelSettings({plugin,call}) {
       })}</div>}
       <button disabled={saving||empty||!models&&!listError} onClick={save}>{saving?'正在保存…':'保存设置'}</button>
       {notice&&<p role="status">{notice}</p>}
+      <ModelSources call={call}/>
     </>}
   </div>;
 }

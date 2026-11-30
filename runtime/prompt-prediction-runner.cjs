@@ -85,11 +85,12 @@ async function runLowPrediction({ executable, signal, timeoutMs = 30000, env = p
       if (waiting) { clearTimeout(waiting.timer); pending.delete(message.id); message.error ? waiting.reject(failure(message.error.code || 'PREDICTION_UNAVAILABLE', String(message.error.message || '预测不可用').slice(0, 300))) : waiting.resolve(message.result); }
       else for (const listener of listeners) listener(message);
     });
-    const call = (method, params) => new Promise((resolve, reject) => {
+    const rawCall = (method, params) => new Promise((resolve, reject) => {
       if (failed || ended || child.exitCode !== null || child.stdin.destroyed) { reject(failed || failure('PREDICTION_UNAVAILABLE', '预测进程已结束')); return; }
       const id = ++sequence, timer = setTimeout(() => stop(failure('TIMEOUT', '预测接口超时')), Math.min(timeoutMs, 15000));
       pending.set(id, { resolve, reject, timer }); child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
     });
+    const routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model:context.model,env,signal:controller.signal}),call=routed.call;
     deadline = setTimeout(() => stop(failure('TIMEOUT', '预测超时')), timeoutMs);
     try {
       if (signal?.aborted) throw signal.reason || failure('PREDICTION_CANCELLED', '预测已取消');
@@ -98,6 +99,7 @@ async function runLowPrediction({ executable, signal, timeoutMs = 30000, env = p
       return await lowPredictionWithRpc({ ...context, cwd, call, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }, signal: controller.signal, stop });
     } finally {
       ended = true; clearTimeout(deadline); signal?.removeEventListener('abort', abort); fail(failure('PREDICTION_CANCELLED', '预测已结束'));
+      await routed.close();
       lines.close(); child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy(); child.kill();
       let timer; await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 1000); })]); clearTimeout(timer);
     }

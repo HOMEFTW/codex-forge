@@ -7,6 +7,7 @@ import { patchSettingsPage, patchSettingsVisibility } from './native-settings-pa
 import { patchNativeTabs, patchNativeWorkspace } from './native-tabs-patch.mjs';
 import { patchFastAccess, patchModelCatalogArgs, patchOct27Network } from './native-fast-patch.mjs';
 import { patchNov09Main, patchNov09Metadata, patchNativePredictionPolicy } from './native-nov09-main.mjs';
+import { patchModelSources } from './native-model-sources-patch.mjs';
 import { patchNov23Network, patchNov23Metadata } from './native-nov23-main.mjs';
 import { patchNov25Network } from './native-nov25-main.mjs';
 import { patchRemoteApprovalHost, patchRemoteApprovalMain } from './native-remote-approvals.mjs';
@@ -104,6 +105,8 @@ for (const { member, entry, offset } of all) {
   if (!process.env.FAST_NO_PATCH && member === members.metadataGeneration) changed = Buffer.from((['nov23', 'nov25'].includes(nativeVersion) ? patchNov23Metadata : patchNov09Metadata)(original.toString()));
   if (!process.env.FAST_NO_PATCH && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchNativePredictionPolicy(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === members.networkHost) changed = Buffer.from(patchRemoteApprovalHost(original.toString(), changed.toString()));
+  if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === members.networkHost) changed = Buffer.from(patchModelSources(changed.toString()));
+
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchRemoteApprovalMain(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!changed.equals(original)) {
     assert(entry.integrity?.algorithm === 'SHA256');

@@ -11,6 +11,7 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
   const config = json(fs.existsSync(path.join(__dirname,'forge.config.json'))?path.join(__dirname,'forge.config.json'):path.join(__dirname,'../forge.config.json'));
   const root = process.env.CODEX_FORGE_HOME || path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'forge');
   const registry = new ForgeRegistry({ root, bundledRoot:fs.existsSync(path.join(__dirname,'plugins'))?path.join(__dirname,'plugins'):path.join(__dirname,'../plugins'), versions: { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion } });
+  const modelSources = new (require('./model-sources.cjs').ModelSources)({root,credentials:require('./model-sources.cjs').sourceCredentials()});
   const dsh = new DshCompatibilityLayer({ registry });
   require('./forge-content.cjs').registerPluginProtocol(registry,require('electron'));
   const pluginUpdates = require('./forge-plugin-updates.cjs'), pluginPlans = new Map();
@@ -83,6 +84,10 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
       case 'checkPluginUpdate': { const result=await pluginUpdates.checkPluginUpdate(registry,args.id);pluginPlans.set(args.id,result);broadcast();return result; }
       case 'stagePluginUpdate': { const result=await pluginUpdates.stagePluginUpdate(registry,pluginPlans.get(args.id));broadcast();return result; }
       case 'settings': return registry.settings(args.id);
+      case 'modelSources': return modelSources.list();
+      case 'saveModelSource': {const result=modelSources.save(args);broadcast();return result;}
+      case 'removeModelSource': {const result=modelSources.remove(args.id);broadcast();return result;}
+      case 'discoverSourceModels': return modelSources.discover(args.id);
       case 'fastModels': {
         check(args.enableTerra === undefined || typeof args.enableTerra === 'boolean', 'Terra 开关无效');
         return require('./model-catalog.cjs').modelOptions({ settings: { enableTerra: args.enableTerra !== false } });
@@ -250,6 +255,6 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
       default: throw new ForgeError('METHOD_NOT_FOUND', 'Forge API 不支持此操作');
     }
   }));
-  return { registry, api5,agentBridge,dispose:async()=>{await Promise.all([agentBridge?.dispose(),api5.dispose()]);},management: manageWithFallback, snapshot, page: page => ['forge-settings','forge-updates','forge-features','forge-changelog','forge-plugins','forge-extension-info','forge-output'].includes(page) || [...registry.entries.values()].some(e => registry.status(e.manifest.id).enabled && e.manifest.contributes?.panels?.some(v => pageId(e.manifest.id,v.id) === page)), enabled: id => registry.status(id).enabled };
+  return { registry, modelSources, api5,agentBridge,dispose:async()=>{await Promise.all([agentBridge?.dispose(),api5.dispose()]);},management: manageWithFallback, snapshot, page: page => ['forge-settings','forge-updates','forge-features','forge-changelog','forge-plugins','forge-extension-info','forge-output'].includes(page) || [...registry.entries.values()].some(e => registry.status(e.manifest.id).enabled && e.manifest.contributes?.panels?.some(v => pageId(e.manifest.id,v.id) === page)), enabled: id => registry.status(id).enabled };
 }
 module.exports = { installForge };

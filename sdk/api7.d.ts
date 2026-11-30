@@ -1,5 +1,8 @@
 import type {JsonObject, JsonValue, RequestOptions} from './api5.js';
 import type {RemoteChatCalls, RemoteChatBootstrap} from './api6.js';
+/** Optional display metadata on remoteChat.request model/list entries (Forge 0.9.1+).
+ * Send the entry's unchanged model alias when selecting; this model is display-only. */
+export interface RemoteModelSource {id:string;name:string;model:string}
 export interface RemotePromptPredictionCapability {version:1;state:'ready'|'disabled'|'paused'|'unavailable';reason:string|null;maxChars:number|null;timeoutMs:number|null}
 export interface RemotePromptPredictionState {
   clientId:string;threadId:string|null;generation:number;phase:'idle'|'offer'|'pending'|'suggestion'|'accepted'|'error';

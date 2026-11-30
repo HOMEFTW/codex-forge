@@ -7,6 +7,8 @@ const readline = require('node:readline');
 const { challenges } = require('./information-modeltrace.cjs');
 const { providerIdentity, requiresAccount } = require('./information-identity.cjs');
 const { normalizeModel } = require('./information-stats.cjs');
+const { decodeModel } = require('./model-sources.cjs');
+const sameModel = (one, two) => decodeModel(one) || decodeModel(two) ? one === two : normalizeModel(one) === normalizeModel(two);
 function prompt(count, language) {
   return language === 'zh' ?
     '直接选择 ' + count + ' 个 1 到 355（含边界）的整数。允许重复；不要排序、平衡频数、修复重复，也不要刻意构造等差规律。\n直接回答一个 JSON 整数数组，不要解释。不要调用工具、读文件、运行代码或让其他模型代答；不要继续之前的任务。' :
@@ -17,7 +19,7 @@ function verifyProbeThread(response, context) {
   if (thread?.ephemeral !== true || !thread.id || thread.id === context.threadId || thread.path || thread.forkedFromId) throw Error('客户端未创建可验证的临时检测会话，已停止检测');
   const model=response.model || thread.model, provider=response.modelProvider || response.provider || thread.modelProvider || thread.provider;
   const effort=response.reasoningEffort ?? response.effort ?? thread.reasoningEffort ?? thread.effort;
-  if (!model || normalizeModel(model)!==normalizeModel(context.model) || !provider || provider!==context.provider || context.effort && effort!==context.effort) throw Error('临时检测会话的模型设置无法确认或与当前对话不一致，已停止检测');
+  if (!model || !sameModel(model,context.model) || !provider || provider!==context.provider || context.effort && effort!==context.effort) throw Error('临时检测会话的模型设置无法确认或与当前对话不一致，已停止检测');
   return thread.id;
 }
 const nonToolItems=new Set(['userMessage','agentMessage','reasoning','hookPrompt','plan','contextCompaction','enteredReviewMode','exitedReviewMode']);
@@ -26,13 +28,13 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
   if (!context.probeCwd || !path.isAbsolute(context.probeCwd)) throw Error('缺少隔离检测目录');
   const metadata=await call('thread/read',{threadId:context.threadId,includeTurns:false}), thread=metadata?.thread;
   if (thread?.id !== context.threadId || thread.ephemeral || !thread.path) throw Error('请先保存当前对话，再运行检测');
-  if (thread.model && normalizeModel(thread.model) !== normalizeModel(context.model) || thread.modelProvider && thread.modelProvider !== context.provider) throw Error('当前模型设置已变化，请刷新后重试');
+  if (thread.model && !sameModel(thread.model,context.model) || thread.modelProvider && thread.modelProvider !== context.provider) throw Error('当前模型设置已变化，请刷新后重试');
   const config={ 'features.shell_tool':false, 'features.apply_patch_freeform':false, 'features.multi_agent':false, 'features.apps':false,
     'features.code_mode':false, 'features.code_mode_host':false, 'features.plugins':false, web_search:'disabled' };
   const original=await call('config/read',{includeLayers:false});
   if (context.providerKey) {
-    const account = requiresAccount(original.config, context.provider) ? await call('account/read', { refreshToken: false }) : null;
-    if (providerIdentity(original.config, context.provider, account) !== context.providerKey) throw Error('检测渠道或账号设置已变化，请刷新后重试');
+    const account = requiresAccount(original.config, context.provider, context.model) ? await call('account/read', { refreshToken: false }) : null;
+    if (providerIdentity(original.config, context.provider, account, process.env, context.model) !== context.providerKey) throw Error('检测渠道或账号设置已变化，请刷新后重试');
   }
   for (const name of Object.keys(original.config?.mcp_servers || {})) config['mcp_servers.'+name+'.enabled']=false;
   if (context.effort) config.model_reasoning_effort=context.effort;
@@ -122,11 +124,12 @@ async function runInformationProbe({ executable, timeoutMs=240000, signal, ...co
     if(waiting){clearTimeout(waiting.timer);pending.delete(value.id);value.error?waiting.reject(Error(value.error.message || '检测接口失败')):waiting.resolve(value.result);}
     else for(const listener of listeners)listener(value);
   });
-  const call=(method,params)=>new Promise((resolve,reject)=>{
+  const rawCall=(method,params)=>new Promise((resolve,reject)=>{
     if(failed || finished || child.exitCode!==null || child.stdin.destroyed){reject(failed || Error('检测进程已结束'));return;}
     const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(Error('检测接口超时：'+method));},45000);
     pending.set(id,{resolve,reject,timer});child.stdin.write(JSON.stringify({id,method,params})+'\n');
   });
+  const routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model:context.model,signal:controller.signal}),call=routed.call;
   const deadline=setTimeout(()=>{fail(Error('检测超时，请稍后重试'));child.kill();},timeoutMs);
   try {
     if(signal?.aborted)throw Error('检测已取消');
@@ -135,6 +138,7 @@ async function runInformationProbe({ executable, timeoutMs=240000, signal, ...co
     return await probeWithRpc({...context,call,subscribe:listener=>{listeners.add(listener);return()=>listeners.delete(listener);},signal:controller.signal,probeCwd});
   } finally {
     finished=true;clearTimeout(deadline);signal?.removeEventListener('abort',kill);fail(Error('检测已结束'));lines.close();
+    await routed.close();
     child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();child.kill();
     let exitTimer;
     try { await Promise.race([exited,new Promise(resolve=>{exitTimer=setTimeout(resolve,1000);})]); }

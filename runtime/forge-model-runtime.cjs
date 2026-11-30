@@ -13,7 +13,7 @@ class ForgeNativeModels {
     const timeoutMs=args.timeoutMs??120000;need(Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=600000,'模型超时无效');
     const model=args.model||context.model;need(typeof model==='string'&&model.length>0&&model.length<=200,'模型 ID 无效');
     if(signal?.aborted)throw new ForgeError('CANCELLED','模型调用已取消');
-    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'forge-api5-sample-')),queue=[],pending=new Map(),early=[];let child,lines,wake,sequence=0,threadId,turnId,ended=false,error,seenDelta=false,textBytes=0,totalBytes=0;
+    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'forge-api5-sample-')),queue=[],pending=new Map(),early=[];let child,lines,wake,routed,sequence=0,threadId,turnId,ended=false,error,seenDelta=false,textBytes=0,totalBytes=0;
     const controller=new AbortController();
     const abort=()=>fail(signal?.reason instanceof ForgeError?signal.reason:new ForgeError('CANCELLED','模型调用已取消'));
     const fail=value=>{error||=value;ended=true;controller.abort(error);for(const item of pending.values()){clearTimeout(item.timer);item.reject(error);}pending.clear();child?.kill();wake?.();};
@@ -43,7 +43,8 @@ class ForgeNativeModels {
         const waiting=pending.get(message.id);if(waiting){clearTimeout(waiting.timer);pending.delete(message.id);message.error?waiting.reject(new ForgeError('MODEL_ERROR',String(message.error.message||'模型请求失败').slice(0,500))):waiting.resolve(message.result);return;}
         notification(message);
       });
-      const call=(method,params)=>new Promise((resolve,reject)=>{if(error||controller.signal.aborted)return reject(error||controller.signal.reason);const id=++sequence,deadline=setTimeout(()=>fail(new ForgeError('TIMEOUT','模型协议调用超时')),15000);pending.set(id,{resolve,reject,timer:deadline});child.stdin.write(JSON.stringify({id,method,params})+'\n');});
+      const rawCall=(method,params)=>new Promise((resolve,reject)=>{if(error||controller.signal.aborted)return reject(error||controller.signal.reason);const id=++sequence,deadline=setTimeout(()=>fail(new ForgeError('TIMEOUT','模型协议调用超时')),15000);pending.set(id,{resolve,reject,timer:deadline});child.stdin.write(JSON.stringify({id,method,params})+'\n');});
+      routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model,env:this.env,signal:controller.signal});const call=routed.call;
       await call('initialize',{clientInfo:{name:'codex_forge_api5',version:'0.7.4'},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
       const original=await call('config/read',{includeLayers:false}),config={model_reasoning_effort:effort,web_search:'disabled'};
       for(const name of ['shell_tool','unified_exec','multi_agent','apps','code_mode','code_mode_host','plugins','hooks','computer_use','browser_use','browser_use_external','skill_search','sleep_tool','goals','workspace_dependencies','view_image'])config['features.'+name]=false;
@@ -56,6 +57,7 @@ class ForgeNativeModels {
       while(!ended||queue.length){if(queue.length){const item=queue.shift();textBytes-=Buffer.byteLength(JSON.stringify(item));yield item;}else await new Promise(resolve=>{wake=resolve;});}
       if(error)throw error;
     }finally{
+      await routed?.close();
       ended=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();for(const item of pending.values()){clearTimeout(item.timer);item.reject(new ForgeError('CANCELLED','模型调用已结束'));}pending.clear();lines?.close();child?.stdin?.destroy();child?.stdout?.destroy();child?.stderr?.destroy();child?.kill();
       if(child&&child.exitCode===null)await new Promise(resolve=>{const deadline=setTimeout(resolve,1000);child.once('exit',()=>{clearTimeout(deadline);resolve();});});
       const absolute=path.resolve(directory),base=path.resolve(os.tmpdir());if(absolute.startsWith(base+path.sep)&&path.basename(absolute).startsWith('forge-api5-sample-'))await fs.promises.rm(directory,{recursive:true,force:true,maxRetries:3,retryDelay:50}).catch(()=>{});

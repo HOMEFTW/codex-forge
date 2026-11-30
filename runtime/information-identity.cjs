@@ -1,10 +1,17 @@
 'use strict';
 const crypto = require('node:crypto');
-const requiresAccount = (config, provider) => provider === 'openai' || config?.model_providers?.[provider]?.requires_openai_auth === true;
+const path = require('node:path'), os = require('node:os');
+const { ModelSources, decodeModel } = require('./model-sources.cjs');
+const requiresAccount = (config, provider, model) => !decodeModel(model) && (provider === 'openai' || config?.model_providers?.[provider]?.requires_openai_auth === true);
 
 // Only this digest leaves the host. Credentials, endpoints and account metadata
 // are never included in the statistics IPC or persisted result records.
-function providerIdentity(config, provider, account, environment = process.env) {
+function providerIdentity(config, provider, account, environment = process.env, model) {
+  const source = decodeModel(model);
+  if (source) {
+    const root = environment.CODEX_FORGE_HOME || path.join(environment.CODEX_HOME || path.join(os.homedir(), '.codex'), 'forge');
+    return new ModelSources({ root }).identity(source.id);
+  }
   if (!config || !provider) return '';
   const settings = config.model_providers?.[provider];
   if (!settings && provider !== 'openai') return '';

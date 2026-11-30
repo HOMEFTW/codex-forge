@@ -1,5 +1,15 @@
 # API 7：网页插件与预测
 
+## 0.9.1 多 API 来源模型
+
+`remoteChat.request` 的 `model/list` 继续返回原生分页、模型标识及思考/速度能力。额外来源条目追加可选 `modelSource: {id, name, model}`：`id` 是来源 ID，`name` 为完整来源名，`model` 为仅用于展示的原模型 ID；默认来源不带该字段。同名来源应按 ID 区分，名称可以包含“ · ”。
+
+选择模型时，`thread/start`、`turn/start` 和 `collaborationMode.settings.model` 必须原样传条目的 `model`（`forge-source/<来源ID>/<base64url模型ID>`），不要发送 `modelSource.model`。来源地址、Key、密文及凭据状态不返回网页；新增/管理 Key 仍在桌面进行。已删除或停用来源的陈旧条目不自动切换其他 Key。缺少可选字段的旧宿主继续使用原目录，不增加方法、权限或 API 版本。
+
+```json
+{"id":"forge-source/aaaaaaaaaaaaaaaaaaaaaaaa/Z3B0LTYuMi1zb2w","model":"forge-source/aaaaaaaaaaaaaaaaaaaaaaaa/Z3B0LTYuMi1zb2w","displayName":"工作 · Key · gpt-6.2-sol","modelSource":{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","name":"工作 · Key","model":"gpt-6.2-sol"}}
+```
+
 Forge 0.9.0 / API 7 将现有插件面板提供给已配对的网页。API 1–6 原有调用、存储与兼容规则保留；只有声明 API 7 的插件可登记网页面板。网页入口通过已审阅、已启用的内置 `forge.web-chat` global Node backend 代理。普通插件的权限仍由自身清单决定。
 
 ## 插件注册

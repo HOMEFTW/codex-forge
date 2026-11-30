@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const { analyzeGlobalOutputs, modelClass, samplingContext, ENGINE_VERSION, bank, provenance } = require('./information-modeltrace.cjs');
 const { SessionObservation } = require('./information-observation.cjs');
+const { decodeModel } = require('./model-sources.cjs');
 
 const MAX_LINE = 32 * 1024 * 1024;
 const MAX_READ_PER_REFRESH = 64 * 1024 * 1024;
@@ -28,6 +29,7 @@ const count = value => typeof value === 'number' && !Number.isNaN(value)
   : 0;
 
 function normalizeModel(value) {
+  try { value = decodeModel(value)?.model || value; } catch { /* Invalid historical labels remain plain labels. */ }
   return String(value || '')
     .trim()
     .toLowerCase()

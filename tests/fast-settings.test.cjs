@@ -11,7 +11,7 @@ function mount(call) {
     useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},
     useEffect(effect,deps){const i=cursor++,prior=slots[i];if(!prior||deps.some((d,n)=>!Object.is(d,prior[n]))){slots[i]=deps;pending.push(effect);}}};
   const code=transformSync(fs.readFileSync(path.join(__dirname,'../ui/fast-settings.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code;
-  const sandbox={module:{exports:{}},require:id=>{assert.equal(id,'react');return react;}};
+  const sandbox={module:{exports:{}},require:id=>{if(id==='./model-sources.jsx')return {default:()=>null};assert.equal(id,'react');return react;}};
   vm.runInNewContext(code,sandbox);
   return async()=>{let tree;for(let i=0;i<3;i++){cursor=0;tree=sandbox.module.exports.default({plugin:{id:'forge.fast',enabled:true},call});for(const effect of pending.splice(0))effect();await Promise.resolve();}return tree;};
 }

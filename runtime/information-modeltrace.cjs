@@ -27,7 +27,10 @@ function aliases(model) {
   if (model.id === 'claude-haiku-4.5') return [model.id, 'claude-haiku-4-5', 'claude-haiku-4-5-20251001'];
   return [...new Set([model.id, ...(model.id.startsWith('claude-') ? [model.id.replaceAll('.', '-')] : [])])];
 }
-function modelClass(name) { return bank.models.find(model => aliases(model).some(alias => normalize(alias) === normalize(name))); }
+function modelClass(name) {
+  try { name = require('./model-sources.cjs').decodeModel(name)?.model || name; } catch {}
+  return bank.models.find(model => aliases(model).some(alias => normalize(alias) === normalize(name)));
+}
 
 function analyzeGlobalOutputs(outputs, selectedBank = bank) {
   const analysis = analyzeSharedOutputs(outputs, selectedBank, detector, { allowPartial: true });

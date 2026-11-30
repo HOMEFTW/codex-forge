@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const {encodeModel}=require('./model-sources.cjs');
 const MODEL = 'gpt-6.1-sol';
 const CONTEXT_WINDOW = 500_000;
 const TERRA_MODEL = 'gpt-6.1-terra';
@@ -122,7 +123,7 @@ function validateModelSelection(settings, options = {}) {
 }
 
 // Build a Forge-owned overlay, never change the user's config or model cache.
-function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {} } = {}) {
+function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[] } = {}) {
   const { source, catalog } = readModelCatalog({ codexHome, catalogPath });
   const { models, target, derived } = configuredModels(catalog, settings);
   const hidden = new Set(settings.hiddenModels || []), selectable = models.filter(model => model.visibility !== 'hide');
@@ -130,6 +131,15 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
   // usable in that case; settings stay intact so the user can revise the selection.
   const visibilityFallback = selectable.length > 0 && selectable.every(model => hidden.has(model.slug));
   if (!visibilityFallback) for (const model of models) if (hidden.has(model.slug)) model.visibility = 'hide';
+  if(sources.some(s=>s.enabled&&s.models.length)){
+    const template=models.find(m=>m.slug==='gpt-6.2-sol')||models.find(m=>m.visibility!=='hide');
+    if(!template)throw Error('请先获取默认来源的模型目录');
+    for(const source of sources.filter(s=>s.enabled))for(const id of source.models){
+      const known=models.find(m=>m.slug===id)||template;
+      models.push({...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:'list',supported_in_api:true,upgrade:null,availability_nux:null,
+        ...(!models.some(m=>m.slug===id)?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{})});
+    }
+  }
   const content = JSON.stringify({ ...catalog, models }, null, 2);
   fs.mkdirSync(root, { recursive: true });
   const file = path.join(root, 'model-catalog-500k.json');
@@ -141,7 +151,7 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
   return { path: file, source, model: target ? MODEL : null, contextWindow: target ? CONTEXT_WINDOW : null, effectiveWindow: target ? 475_000 : null, derived, visibilityFallback };
 }
 
-function applyFastModelSettings({ registry, codexHome, env = process.env }) {
+function applyFastModelSettings({ registry, codexHome, env = process.env, sources=[] }) {
   // Never inherit a stale overlay or Fast flag when settings cannot be read.
   delete env.CODEX_FORGE_MODEL_CATALOG;
   env.CODEX_FORGE_FAST = '0';
@@ -151,7 +161,7 @@ function applyFastModelSettings({ registry, codexHome, env = process.env }) {
     const settings = enabled ? registry.settings('forge.fast') : { defaultSpeed: 'native', enableTerra: false, enable62Models: false, hiddenModels: [] };
     env.CODEX_FORGE_FAST = enabled ? '1' : '0';
     env.CODEX_FORGE_SPEED = settings.defaultSpeed;
-    const result = prepareModelCatalog({ codexHome, root: registry.root, settings });
+    const result = prepareModelCatalog({ codexHome, root: registry.root, settings, sources:enabled?sources:[] });
     env.CODEX_FORGE_MODEL_CATALOG = result.path;
     return result;
   } catch (error) { delete env.CODEX_FORGE_MODEL_CATALOG; throw error; }
