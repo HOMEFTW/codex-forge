@@ -2,22 +2,24 @@
 
 Codex Forge 是面向 Windows Codex 客户端的第三方插件宿主，将模型配置、信息统计、记忆管理、画布、待办和智能体协作集中到原生界面中。它为内置及独立插件提供统一的安装管理、设置入口、会话输出和版本兼容检查。
 
-当前版本 **0.9.2 / Forge API 7**，适配官方客户端 **26.1120.5083.0（Windows x64，MSIX 身份版本）**。[适配与验证说明](docs/CLIENT-26.1120.5083.0.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
+当前版本 **0.9.3 / Forge API 7**，适配官方客户端 **26.1120.5083.0（Windows x64，MSIX 身份版本）**。[适配与验证说明](docs/CLIENT-26.1120.5083.0.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
 
 [下载安装包](https://github.com/HOMEFTW/codex-forge/releases/latest) · [更新日志与版本索引](docs/CHANGELOG.md) · [从零开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md) · [API 参考](docs/PLUGIN-API.md)
 
 支持[多个 API Key 与模型来源](docs/multi-api-sources.md)，可组合订阅或默认 API 与额外 Responses Key，并在客户端或配套网页按来源选择模型。
 
-| 下载 0.9.2 | 用途 |
-| --- | --- |
-| [Windows MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/Codex-Forge-0.9.2-Windows.msi) | 推荐用于首次安装及已有安装版升级。 |
-| [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/Codex-Forge-0.9.2-Windows-Portable.zip) | 解压后运行，无需 MSI 安装。 |
-| [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/Codex-Forge-0.9.2-Updater.exe) | 可选备用工具，选择已有 Forge 安装目录后检查、下载或修复。 |
-| [Codeg 技能包 0.2.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/Codeg-Skills-0.2.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
-| [星枢 Nexus 0.4.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/Nexus-0.4.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
-| [智能体 MCP 连接器 1.0.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/codex-forge-agent-connector-1.0.0.tgz) | 可选独立包；客户端已内置连接器，可在智能体协作页面配置接入。 |
+0.9.3 修复网页新建对话自动命名：首条消息被后端接受后，客户端在后台生成并保存短标题，网页和桌面同步显示。现有网页与中转服务可继续使用，安装新版客户端并完整重启后生效。
 
-[SHA-256 校验文件](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.2/SHA256SUMS.txt) · [完整发布说明](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.2)
+| 下载 0.9.3 | 用途 |
+| --- | --- |
+| [Windows MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codex-Forge-0.9.3-Windows.msi) | 推荐用于首次安装及已有安装版升级。 |
+| [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codex-Forge-0.9.3-Windows-Portable.zip) | 解压后运行，无需 MSI 安装。 |
+| [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codex-Forge-0.9.3-Updater.exe) | 可选备用工具，选择已有 Forge 安装目录后检查、下载或修复。 |
+| [Codeg 技能包 0.2.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codeg-Skills-0.2.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
+| [星枢 Nexus 0.4.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Nexus-0.4.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
+| [智能体 MCP 连接器 1.0.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/codex-forge-agent-connector-1.0.0.tgz) | 可选独立包；客户端已内置连接器，可在智能体协作页面配置接入。 |
+
+[SHA-256 校验文件](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/SHA256SUMS.txt) · [完整发布说明](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.3)
 
 Forge API 7 提供网页插件注册、受控面板与接口调用，以及复用桌面设置的网页草稿预测，详见 [API 7 契约](docs/API-7-WEB-PLUGINS.md)。Forge API 6 提供受权限控制的远程聊天接口，内置网页聊天插件复用正在运行的桌面连接。详见 [API 6 契约与升级](docs/API-6-REMOTE-CHAT.md)。已有 API 5 提供插件市场、多来源目录、公共业务服务、会话与模型接口、可信 Node 后端、工具、钩子、流式取消、后台任务、界面插槽、主题及快捷键。详见 [API 5 迁移](docs/API-5-MIGRATION.md)、[SDK](docs/API-5-SDK.md) 与 [实现和验收](docs/API-5-IMPLEMENTATION.md)。API 1–6 的既有协议继续兼容，插件作者仍需声明覆盖目标 Forge 版本的兼容范围。
 

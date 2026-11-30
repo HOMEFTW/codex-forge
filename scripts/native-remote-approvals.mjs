@@ -11,6 +11,7 @@ export function patchRemoteApprovalHost(original, patched = original) {
   };
   const open = 'openClient(){return this.#el(),new u_(()=>(this.#el(),this.#ei),"client",this.#Z)}';
   replace(open, open + 'openForgeRemoteApprovals(){return this.#el(),require(require("node:path").join(process.resourcesPath,"fast-extension/remote-approvals-native.cjs")).open({manager:this.#ei,router:this.#es,assertCurrent:this.#el,lease:iK})}');
+  replace(open, open + 'openForgeRemoteTitles(){return this.#el(),require(require("node:path").join(process.resourcesPath,"fast-extension/remote-titles-native.cjs")).open({manager:this.#ei,assertCurrent:this.#el})}');
   // The extra authorizer is evaluated by native sendThreadResponse immediately
   // before its existing admission/connection guard and transport send.
   replace('async sendResponse(e,t,r=!1){let n=this.requests.get(t.id);', 'async sendResponse(e,t,r=!1,forgeAuthorize){let n=this.requests.get(t.id);');
@@ -24,5 +25,5 @@ export function patchRemoteApprovalMain(original, patched, spec) {
   assert.equal(createHash('sha256').update(original).digest('hex'), spec.sha256, 'Remote approval main module changed');
   const anchor = 'this.appServerManagersService=new P$(this.hostAppServerManagers,this.hostAppServerAccounts)';
   assert.equal(patched.split(anchor).length, 2, 'Remote approval manager registry anchor changed');
-  return patched.replace(anchor, anchor + ',this.disposables.add(require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).attachNativeRemoteApprovals(this.hostAppServerManagers))');
+  return patched.replace(anchor, anchor + ',this.disposables.add(require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).attachNativeRemoteApprovals(this.hostAppServerManagers,this.threadMetadataGeneration))');
 }

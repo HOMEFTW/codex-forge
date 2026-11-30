@@ -1,5 +1,13 @@
 # Forge 验证记录
 
+## 0.9.3 / API 7 网页自动命名（2026-11-30）
+
+- 复用当前官方基线 `26.1120.5083.0`；宿主在网页首轮被接受后异步调用原生标题服务。定向 **29/29** 通过，覆盖一次触发、首轮失败重试、现有会话、缓存加载、网页/桌面手动改名、账户与权限变化、空结果回退，以及审批订阅就绪重同步期间保留命名任务。
+- `scripts/check-remote-thread-titles.cjs` 使用现有网页 relay/connector、已安装 Codex CLI、官方 RPC 库和原生 `setThreadTitle`，在隔离配置及本机 Responses 模拟服务中验证网页新建、标题生成/保存、列表读取和改名通知。普通回复及标题各请求一次本机模型替身。会话缓存的读取由隔离测试适配层提供，正式 utility 的完整缓存实现未在运行中的生产客户端执行。
+- 原生主进程/utility 补丁经固定官方模块 SHA-256 和唯一锚点校验；生成的 ASAR 完成语法及注入点检查。运行中的客户端和正式网页保持本次验证前状态；更新客户端并完整重启后生效。
+- 初次高并发全量有一项既有 150ms 采样测试超时；并发 2 时既有多来源订阅测试出现一次完成事件等待超时，该测试单独复测通过。最终时序补丁后的串行全量 **748/748 通过，0 失败、0 跳过**。命令为 `node --test --test-concurrency=1 tests/*.test.cjs`，隔离后端由 `FORGE_NATIVE_CODEX` 指向已安装 CLI；记录见本地 `output/release-093/tests-release-final.log`。
+- 仓库 `tests/UpdaterTests.cs` 的独立更新器夹具仍以 API 6 为成功条件，当前更新器使用 API 7，原命令因夹具期望过时失败。本次在 `output/release-093/UpdaterTests-API7.cs` 独立副本修正接受版本、插件范围和未来版本断言，**61 项** 通过。生产更新器逻辑沿用既有 API 7 行为。
+
 ## 0.9.0 / API 7 网页插件与预测（2026-11-30）
 
 - 截图与离线市场最终集成后的 `node --test --test-concurrency=2 tests/*.test.cjs`：**716/716 通过，0 跳过**。设置 `FORGE_NATIVE_CODEX` 为已核验官方客户端，仅在隔离 CODEX_HOME 和本地模型替身中运行；正式账户、客户端、配对与公网服务未修改。日志为本地 `output/api7-preview/offline-final-all-tests.log`。

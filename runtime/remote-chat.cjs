@@ -94,9 +94,10 @@ class RemoteChat {
   constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
     Object.assign(this, {defaultCwd, enabled, modelSources, maxEvents, maxBytes});
     this.connection = null; this.disposers = []; this.waiters = new Set(); this.sequence = 0;
-    this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.reset();
+    this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.titleTasks = new Map(); this.reset();
   }
-  reset() {
+  reset({preserveTitles = false} = {}) {
+    if (!preserveTitles) { this.titleTasks.clear(); this.titleEpoch = (this.titleEpoch || 0) + 1; }
     this.webPlugins?.reset();
     this.predictions?.reset();
     this.epoch = crypto.randomUUID(); this.queue = []; this.bytes = 0; this.floor = this.sequence;
@@ -104,6 +105,32 @@ class RemoteChat {
   }
   wake() { for (const wake of [...this.waiters]) wake(); }
   connected() { return !!this.connection && (!this.connection.getConnectionState || this.connection.getConnectionState() === 'connected'); }
+  setTitleService(service) { this.titleService = service; }
+  async nameThread(record, input) {
+    const {threadId, epoch, connection} = record, instance = this.managerInstance;
+    const current = () => {
+      record.check?.();
+      need(this.enabled() && this.connected() && this.titleEpoch === epoch && this.connection === connection && this.titleTasks.get(threadId) === record && instance && this.managers?.getCurrent('local') === instance, '标题任务已过期', 'STALE_CONNECTION');
+      return true;
+    };
+    try {
+      current();
+      const text = input.filter(item => item.type === 'text').map(item => item.text).join('\n').trim().slice(0, 2000);
+      if (!text) return;
+      const provisional = text.replace(/\s+/g, ' ').slice(0, 60).trim();
+      const bridge = await instance.resource.control.openForgeRemoteTitles();
+      current();
+      const prepared = await bridge.prepare({threadId,provisional},current);
+      if (!prepared) return;
+      current();
+      const generated = await this.titleService.generateTitle({hostId:'local',prompt:require('./thread-title-prompt.cjs').titlePrompt(text),cwd:prepared.cwd,serviceName:prepared.serviceName,readOnlyAppToolAllowlist:[]});
+      current();
+      record.state = 'writing';
+      await bridge.commit({threadId,title:generated?.title?.trim() || provisional,expectedTitle:prepared.expectedTitle},current);
+    } catch (error) {
+      if (error.code !== 'STALE_CONNECTION') connection.logger?.warning('Forge remote title generation failed', {safe:{threadId},sensitive:{error}});
+    } finally { if (this.titleTasks.get(threadId) === record) this.titleTasks.delete(threadId); }
+  }
   setScreenshotHost(host) { this.screenshots=host; }
   screenshotStatus(allowed=false) {
     if(!allowed)return {version:1,state:'unavailable',reason:'请在桌面审阅并启用网页聊天的 desktop.capture 截图权限'};
@@ -145,11 +172,11 @@ class RemoteChat {
       this.approvalBridge = bridge; this.approvalLease = subscription; this.approvalsAvailable = true;
       // A browser may have bootstrapped while this RPC subscription was opening.
       // Signal its existing resync path, then restore all current native requests.
-      this.reset();
+      this.reset({preserveTitles:true});
       await this.refreshApprovals();
     } catch { if (current()) {
       this.approvalLease?.[Symbol.dispose]?.(); this.approvalLease = null; this.approvalBridge = null;
-      this.approvalsAvailable = false; this.reset();
+      this.approvalsAvailable = false; this.reset({preserveTitles:true});
     } }
   }
   syncApprovals(requests) {
@@ -230,6 +257,7 @@ class RemoteChat {
   publicRequest(record) { return {id: record.id, method: record.method, params: record.params, ...record.remoteApproval ? {remoteApproval:record.remoteApproval} : {}}; }
   observe({method, params = {}}) {
     if (!/^(?:thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
+    if (/^thread\/(?:closed|deleted|archived)$/.test(method) || method === 'thread/name/updated' && this.titleTasks.get(params.threadId)?.state !== 'writing') this.titleTasks.delete(params.threadId);
     if (method === 'serverRequest/resolved') {
       const record = [...this.pending.values()].find(item => item.nativeId === params.requestId);
       if (record) { record.retired = true; this.pending.delete(record.id); this.push(method, {...params, requestId: record.id}); }
@@ -282,7 +310,15 @@ class RemoteChat {
   async request({method, params = {}}, options) {
     params = clone(params); validateRequest(method, params);
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
+    if (this.titleService && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
+    if (['thread/name/set','thread/archive','thread/delete'].includes(method)) this.titleTasks.delete(params.threadId);
     const result = await this.call(method, params, options);
+    if (this.titleService && method === 'thread/start' && result.thread?.id && !result.thread.ephemeral && !result.thread.parentThreadId && !result.thread.forkedFromId) {
+      const threadId = result.thread.id;
+      this.titleTasks.set(threadId,{threadId,epoch:this.titleEpoch,connection:this.connection,state:'pending'});
+    }
+    const title = method === 'turn/start' && this.titleTasks.get(params.threadId);
+    if (title?.state === 'pending') { title.state = 'generating'; title.check = options?.check; title.task = this.nameThread(title,params.input); }
     if (method === 'model/list' && Array.isArray(result.data)) {
       const sources = this.modelSources(), {decodeModel} = require('./model-sources.cjs');
       result.data = result.data.map(entry => {

@@ -23,7 +23,7 @@ const { NativePredictionPolicy } = require('./native-prediction-policy.cjs');
 let activePredictionPolicy;
 function attachNativePredictionPolicy(options) { return activePredictionPolicy.attach(options); }
 let activeRemoteChat;
-function attachNativeRemoteApprovals(managers) { return activeRemoteChat.attachManagers(managers); }
+function attachNativeRemoteApprovals(managers, metadata) { activeRemoteChat.setTitleService(metadata); return activeRemoteChat.attachManagers(managers); }
 const { applyFastModelSettings } = require('./model-catalog.cjs');
 const defaultTarget = () => ({ agent: 'codex', model: '', reasoningEffort: '' });
 function install() {

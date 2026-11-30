@@ -12,7 +12,7 @@ function loopback(rpc, bridge) {
     };
   }
   const a=endpoint(),b=endpoint();a.peer=b;b.peer=a;
-  class Control extends rpc.TF {openForgeRemoteApprovals(){return bridge;}}
+  class Control extends rpc.TF {openForgeRemoteApprovals(){return bridge;}openForgeRemoteTitles(){return bridge;}}
   const server=new rpc.oB(b,new Control()),client=new rpc.oB(a);
   return {control:client.getRemoteMain(),close(){a.abort();b.abort();},server,client};
 }
