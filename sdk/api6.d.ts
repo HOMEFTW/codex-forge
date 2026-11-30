@@ -4,7 +4,7 @@ export interface RemoteChatEvent {sequence:number;method:string;params:JsonObjec
 /** id is an opaque host token, not the native JSON-RPC id. */
 export interface RemoteChatRequest {id:string;method:string;params:JsonObject & {threadId:string};remoteApproval?:{supported:boolean;reason:string|null}}
 export interface RemoteChatBootstrap {
-  apiVersion:6;capabilityVersion:1;hostId:'local';connected:boolean;connectionEpoch:string;cursor:number;
+  apiVersion:6|7;capabilityVersion:1;hostId:'local';connected:boolean;connectionEpoch:string;cursor:number;
   defaults:{model:string|null;effort:string|null;serviceTier:string|null;cwd:string|null};
   methods:RemoteChatMethod[];approvalMethods:string[];
   approvalStatus?:{state:'ready'|'unavailable';reason:string|null};

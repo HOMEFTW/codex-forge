@@ -170,6 +170,18 @@
           },
           "currentAccountOnly": {
             "type": "boolean"
+          },
+          "ancestorThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object",

@@ -22,9 +22,9 @@ test('built-in web chat requires review and serves its complete panel under the 
   assert.match(response.headers.get('Content-Security-Policy'),/script-src 'unsafe-inline';/);
   assert.match(response.headers.get('Content-Security-Policy'),/connect-src 'none';/);
   assert.doesNotMatch(html,/<script\b[^>]*\bsrc\s*=/i);
-  assert.match(html,/apiVersion: 6,/);
+  assert.match(html,/apiVersion: 7,/);
   assert.match(html,/backend\.call\(['"]status['"]/);
-  assert(registry.get(id).manifest.contributes.sidebar.some(item=>item.panel==='main'));
+  assert.equal(registry.get(id).manifest.contributes.sidebar,undefined);
 });
 
 test('web-chat background events survive the configure RPC returning in a real worker',async t=>{

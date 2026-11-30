@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Codex Forge Plugin (API 1-6)",
+  "title": "Codex Forge Plugin (API 1-7)",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -23,9 +23,10 @@
         3,
         4,
         5,
-        6
+        6,
+        7
       ],
-      "default": 6
+      "default": 7
     },
     "id": {
       "type": "string",
@@ -124,7 +125,9 @@
           "theme.register",
           "shortcuts",
           "settings.write",
-          "remote.control"
+          "remote.control",
+          "web.register",
+          "desktop.capture"
         ]
       }
     },
@@ -194,7 +197,9 @@
                       "events",
                       "panels",
                       "ui",
-                      "remote-chat"
+                      "remote-chat",
+                      "web-plugins",
+                      "desktop-screenshot"
                     ]
                   }
                 }
@@ -408,6 +413,39 @@
                   "global",
                   "session"
                 ]
+              }
+            }
+          }
+        },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "panels"
+          ],
+          "properties": {
+            "panels": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "methods": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "events": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
               }
             }
           }
@@ -823,6 +861,14 @@
   },
   "allOf": [
     {
+      "if":{"properties":{"permissions":{"contains":{"const":"desktop.capture"}}}},
+      "then":{"required":["backend"],"properties":{"id":{"const":"forge.web-chat"},"apiVersion":{"const":7},"permissions":{"allOf":[{"contains":{"const":"remote.control"}},{"contains":{"const":"backend.node"}}]},"backend":{"required":["scope"],"properties":{"scope":{"const":"global"}}}}}
+    },
+    {
+      "if": {"required":["contributes"],"properties":{"contributes":{"required":["web"]}}},
+      "then": {"properties":{"apiVersion":{"const":7},"permissions":{"contains":{"const":"web.register"}}}}
+    },
+    {
       "if": {
         "properties": {
           "permissions": {
@@ -881,7 +927,8 @@
           "apiVersion": {
             "enum": [
               5,
-              6
+              6,
+              7
             ]
           }
         }
@@ -898,7 +945,8 @@
           "apiVersion": {
             "enum": [
               5,
-              6
+              6,
+              7
             ]
           },
           "permissions": {
@@ -928,7 +976,10 @@
         ],
         "properties": {
           "apiVersion": {
-            "const": 6
+            "enum": [
+              6,
+              7
+            ]
           },
           "permissions": {
             "contains": {
@@ -944,6 +995,24 @@
                 "const": "global"
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "contains": {
+              "const": "web.register"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "apiVersion": {
+            "const": 7
           }
         }
       }

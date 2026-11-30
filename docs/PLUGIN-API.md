@@ -1,4 +1,4 @@
-API 6 远程聊天及 0.8.0 兼容规则见 [远程聊天契约](API-6-REMOTE-CHAT.md)。以下既有 API 1–5 接口继续保留。
+API 7 的网页注册、面板/方法/事件、默认网页接口与预测桥见 [网页插件契约](API-7-WEB-PLUGINS.md)。API 6 远程聊天见 [远程聊天契约](API-6-REMOTE-CHAT.md)。以下既有 API 1–6 接口继续保留。
 
 # Forge API 5
 

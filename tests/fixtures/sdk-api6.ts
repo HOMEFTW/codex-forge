@@ -1,6 +1,6 @@
 import type {ForgeAPI, ForgeRemoteChatBackend, RemoteChatBootstrap, RemoteChatEvents} from '../../sdk/index.js';
 declare const forge:ForgeAPI;
-const api:6=forge.apiVersion;
+const api:7=forge.apiVersion;
 declare const backend:ForgeRemoteChatBackend;
 backend.request('remoteChat.bootstrap',{}).then((value:RemoteChatBootstrap)=>value.defaults.model);
 backend.request('remoteChat.events',{after:1,waitMs:20000,connectionEpoch:'epoch'}).then((value:RemoteChatEvents)=>value.reset);

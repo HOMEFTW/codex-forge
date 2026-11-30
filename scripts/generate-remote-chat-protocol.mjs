@@ -7,7 +7,7 @@ if (!source) throw Error('Usage: node scripts/generate-remote-chat-protocol.mjs 
 const definitions = {
   'model/list': ['ModelListParams', 'cursor limit includeHidden'],
   'project/list': ['ProjectListParams', 'cursor limit sortDirection sortKey'],
-  'thread/list': ['ThreadListParams', 'cursor limit archived cwd projectId searchTerm sortDirection sortKey modelProviders sourceKinds currentAccountOnly'],
+  'thread/list': ['ThreadListParams', 'cursor limit archived cwd projectId searchTerm sortDirection sortKey modelProviders sourceKinds currentAccountOnly ancestorThreadId parentThreadId'],
   'thread/read': ['ThreadReadParams', 'threadId includeTurns'],
   'thread/turns/list': ['ThreadTurnsListParams', 'threadId cursor limit sortDirection itemsView'],
   'thread/items/list': ['ThreadItemsListParams', 'threadId turnId cursor limit sortDirection deferOutput'],

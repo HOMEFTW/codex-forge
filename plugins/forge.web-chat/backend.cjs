@@ -3884,9 +3884,9 @@ function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), ".codex", "forge-web", "connection.json");
   const transfers = createTransfers(path.join(path.dirname(connectionFile), "transfers"));
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
-  const completed = /* @__PURE__ */ new Map();
+  const completed = /* @__PURE__ */ new Map(), predictionViews = /* @__PURE__ */ new Set(), pluginClients = /* @__PURE__ */ new Set();
   let attempts = 0;
-  const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || "", error: failure, apiVersion: 6 });
+  const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || "", error: failure, apiVersion: 7 });
   const send = (value) => {
     if (socket?.readyState === WebSocket.OPEN) {
       if (socket.bufferedAmount > 8 * 1024 * 1024) socket.close(1013);
@@ -3900,10 +3900,42 @@ function createConnector(forge, options = {}) {
     if (typeof value.token !== "string" || value.token.length < 32 || value.token.length > 256) throw Error("\u8BBE\u5907\u8FDE\u63A5\u4EE4\u724C\u65E0\u6548");
     return { url: url.origin, token: value.token };
   };
-  async function dispatch(method, params) {
-    if (method === "bootstrap") return { ...await forge.request("remoteChat.bootstrap", {}), fileTransfer: capability };
+  async function closePrediction(clientId) {
+    if (!predictionViews.delete(clientId)) return;
+    await forge.request("remoteChat.prediction", { action: "close", clientId }).catch(() => {
+    });
+  }
+  const closePredictions = () => Promise.all([...predictionViews].map(closePrediction));
+  async function closePlugins(clientId) {
+    if (!pluginClients.delete(clientId)) return;
+    await forge.request("remoteChat.plugins", { action: "close", clientId }).catch(() => {
+    });
+  }
+  const closePluginClients = () => Promise.all([...pluginClients].map(closePlugins));
+  async function dispatch(method, params, clientId) {
+    if (method === "bootstrap") {
+      const boot = await forge.request("remoteChat.bootstrap", {});
+      if (boot.promptPrediction && !clientId) boot.promptPrediction = { ...boot.promptPrediction, state: "unavailable", reason: "\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D0\u793A\u8BCD\u9884\u6D4B" };
+      if (boot.webPlugins && !clientId) boot.webPlugins = { version: 1, state: "unavailable", reason: "\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D2\u4EF6" };
+      return { ...boot, fileTransfer: capability };
+    }
+    if (method === "prediction") {
+      if (typeof clientId !== "string" || !/^[a-f0-9-]{36}$/.test(clientId)) throw Error("\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D0\u793A\u8BCD\u9884\u6D4B");
+      if (params?.action === "close") {
+        await closePrediction(clientId);
+        return { closed: true };
+      }
+      predictionViews.add(clientId);
+      return forge.request("remoteChat.prediction", { ...params, clientId });
+    }
+    if (method === "plugins") {
+      if (typeof clientId !== "string" || !/^[a-f0-9-]{36}$/.test(clientId)) throw Error("\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D2\u4EF6");
+      pluginClients.add(clientId);
+      return forge.request("remoteChat.plugins", { ...params, clientId });
+    }
     if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params || {});
     if (method === "pending") return forge.request("remoteChat.pending", {});
+    if (method === "screenshot") return forge.request("remoteChat.screenshot", params);
     if (method === "respond") return forge.request("remoteChat.respond", params);
     if (method === "attachment/read") return readAttachment(forge, params);
     if (!CALLS.has(method)) throw Object.assign(Error("\u4E0D\u652F\u6301\u7684\u804A\u5929\u64CD\u4F5C"), { code: "METHOD_NOT_FOUND" });
@@ -3931,7 +3963,11 @@ function createConnector(forge, options = {}) {
         cursor = page.cursor;
         epoch = page.connectionEpoch;
         if (page.reset) send({ type: "reset" });
-        for (const event of page.events) send({ type: "event", event });
+        for (const event of page.events) {
+          if (["promptPrediction/update", "webPlugins/event", "webPlugins/invalidated"].includes(event.method)) {
+            if (predictionViews.has(event.params?.clientId) || pluginClients.has(event.params?.clientId)) send({ type: "event", event, clientId: event.params.clientId });
+          } else send({ type: "event", event });
+        }
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -3973,12 +4009,17 @@ function createConnector(forge, options = {}) {
           ws.close(1007);
           return;
         }
+        if (message.type === "browser/closed") {
+          void closePrediction(message.clientId);
+          void closePlugins(message.clientId);
+          return;
+        }
         if (message.type !== "call") return;
-        const { id, requestId, method, params } = message;
-        const signature = crypto.createHash("sha256").update(JSON.stringify({ method, params })).digest("hex");
+        const { id, requestId, method, params, clientId } = message;
+        const signature = crypto.createHash("sha256").update(JSON.stringify({ method, params, clientId })).digest("hex");
         const previous = completed.get(requestId);
         if (previous && previous.signature !== signature) return send({ type: "reply", id, error: { code: "REQUEST_ID_CONFLICT", message: "\u91CD\u590D\u8BF7\u6C42\u5185\u5BB9\u4E0D\u4E00\u81F4" } });
-        const promise = previous?.promise || dispatch(method, params).then((result) => ({ result }), (error) => ({ error: errorValue(error) }));
+        const promise = previous?.promise || dispatch(method, params, clientId).then((result) => ({ result }), (error) => ({ error: errorValue(error) }));
         if (!previous) {
           completed.set(requestId, { signature, promise });
           if (completed.size > 256) completed.delete(completed.keys().next().value);
@@ -3995,6 +4036,8 @@ function createConnector(forge, options = {}) {
         connecting = false;
         controller?.abort();
         socket = null;
+        void closePredictions();
+        void closePluginClients();
         schedule();
       });
     } catch (error) {
@@ -4013,6 +4056,7 @@ function createConnector(forge, options = {}) {
     ws?.close(1e3, "\u63D2\u4EF6\u5DF2\u505C\u7528");
     ws?.terminate();
     connecting = false;
+    await Promise.all([closePredictions(), closePluginClients()]);
   }
   async function configure(value) {
     const next = validate(value);

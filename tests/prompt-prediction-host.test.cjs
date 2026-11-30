@@ -136,7 +136,7 @@ test('late private context replies after cancellation never leak into the render
 
 test('prediction capability stays builtin-only and invalid settings fail before saving',async t=>{
  const h=harness(t);await h.initialize();const registry=h.service.forge.registry,manifest=registry.get('forge.prompt-prediction').manifest,{validate}=require('../runtime/forge-manifest.cjs');
- assert.throws(()=>validate({...manifest,id:'test.predict'},'.'),/仅限内置/);assert.throws(()=>validate({...manifest,id:'forge.other'},'.',{builtin:true}),/仅限内置/);assert.throws(()=>validate({...manifest,apiVersion:3},'.',{builtin:true}),/仅限内置/);
+ assert.throws(()=>validate({...manifest,id:'test.predict'},'.'),/仅限内置/);assert.throws(()=>validate({...manifest,id:'forge.other'},'.',{builtin:true}),/仅限内置/);assert.throws(()=>validate({...manifest,apiVersion:3},'.',{builtin:true}),/仅限内置|需要 API/);
  const settings=registry.settings(manifest.id);assert.throws(()=>registry.settings(manifest.id,{...settings,maxChars:320.5}),/整数/);assert.throws(()=>registry.settings(manifest.id,{...settings,timeoutSeconds:1.5}),/整数/);assert.throws(()=>registry.settings(manifest.id,{...settings,prompt:'   '}),/不能为空/);assert.deepEqual(registry.settings(manifest.id),settings);
 });
 

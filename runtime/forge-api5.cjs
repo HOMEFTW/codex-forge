@@ -7,7 +7,9 @@ const {ForgeIO}=require('./forge-api5-io.cjs');
 const {ForgeMarketplace}=require('./forge-plugin-market.cjs');
 const {ForgeNativeModels}=require('./forge-model-runtime.cjs');
 const contract=require('./forge-api5-contract.cjs');
-const remoteContract=require('./forge-api6-contract.cjs');
+const api7=require('./forge-api7-contract.cjs');
+const api6=require('./forge-api6-contract.cjs');
+const remoteContract={methods:{...api6.methods,...Object.fromEntries(Object.entries(api7.methods).filter(([method])=>method.startsWith('remoteChat.')))},capabilities:api6.capabilities};
 const backendOrigin=Symbol('trusted backend request');
 const {granted}=require('./forge-capabilities.cjs');
 const need=(value,message,code='INVALID_ARGUMENT')=>{if(!value)throw new ForgeError(code,message);};
@@ -31,6 +33,7 @@ class ForgeAPI5 {
     this.backends=backendManager||new ForgeBackendManager({registry,root,nodePath,request:(id,method,args,context,options)=>this.backendRequest(id,method,args,context,options),onEvent:event=>this.backendEvent(event)});
     this.tasks=taskRuntime||new ForgeTaskRuntime({root:path.join(root,'tasks'),isEnabled:id=>this.registry.status(id).enabled,execute:async({pluginId,method,args,context,signal})=>{this.permission(pluginId,'jobs.manage');const entry=this.registry.get(pluginId);need(entry.manifest.contributes?.jobs?.some(job=>(job.method||job.name)===method),'任务方法未声明','PERMISSION_DENIED');return this.backends.call(pluginId,method,args,{...context,backgroundTask:true},{signal});},onEvent:event=>this.backendEvent(event)});
     if(services.toolContext){this.broker=new(require('./forge-api5-broker.cjs').ForgePluginBroker)({root,tools:()=>this.backends.tools(),callTool:(name,args,context,options)=>this.callTool(name,args,context,options),contextFor:services.toolContext});this.brokerReady=this.broker.start().catch(error=>this.logHostError(error));}
+    if(services.remoteChat){this.web=new(require('./web-plugins.cjs').WebPlugins)({api:this,remote:services.remoteChat,assetsRoot:services.webAssetsRoot});services.remoteChat.webPlugins=this.web;}
     this.sync().catch(error=>this.logHostError(error));
   }
   logHostError(error){console.error('[Forge API5]',error.code||'INTERNAL_ERROR',String(error.message).slice(0,500));}
@@ -71,6 +74,7 @@ class ForgeAPI5 {
     for(const [token,frame]of this.frames){const entry=this.registry.entries.get(frame.id);if(!entry||!this.registry.status(frame.id).enabled||entry.fingerprint!==frame.fingerprint){this.frames.delete(token);for(const [owner,item]of this.owners)if(item.frameToken===token){this.rpc.disposeOwner(owner);this.owners.delete(owner);}}}
     for(const map of [this.ui.themes,this.ui.shortcuts])for(const [key,item]of map)if(!this.registry.status(item.pluginId).enabled)map.delete(key);
     await this.backends.sync();
+    this.web?.sync();
   }
   backendEvent(event){if(event.type==='backend.log'){try{this.appendLog(event.pluginId,event);}catch(error){this.logHostError(error);}}else this.broker?.publish();for(const state of this.states.values())this.notify(state,{type:'forge-api5-change',event});}
   requiresThread(id,method,args){
@@ -99,10 +103,11 @@ class ForgeAPI5 {
     return this.rpc.run(context.owner,request.requestId,signal=>this.dispatch(request.id,method,args,context,{signal}),request.options||{});
   }
   authorize(id,method){
-    const entry=this.registry.get(id),legacy={'storage.get':'storage','storage.set':'storage','storage.delete':'storage','settings.get':'settings','nexus.request':'nexus'},capability=remoteContract.methods[method]||contract.methods[method]||legacy[method];
+    const entry=this.registry.get(id),legacy={'storage.get':'storage','storage.set':'storage','storage.delete':'storage','settings.get':'settings','nexus.request':'nexus'},capability=api7.methods[method]||remoteContract.methods[method]||contract.methods[method]||legacy[method];
+    if(Object.hasOwn(api7.methods,method))need(entry.manifest.apiVersion>=7,'此接口需要 API 7','CAPABILITY_UNAVAILABLE');
     if(['metadata.get','context.get','capabilities.get'].includes(method))return entry;need(capability,'未知 API 5 方法','METHOD_NOT_FOUND');
     const reason=granted(entry.manifest,method);need(!reason,reason,'CAPABILITY_UNAVAILABLE');
-    if(capability==='settings')this.permission(id,'settings');else{const permission=(remoteContract.capabilities[capability]||contract.capabilities[capability])?.permission;if(permission)this.permission(id,permission);}
+    if(capability==='settings')this.permission(id,'settings');else{const permission=(api7.capabilities[capability]||remoteContract.capabilities[capability]||contract.capabilities[capability])?.permission;if(permission)this.permission(id,permission);}
     return entry;
   }
   stream(id,method,args,context,{signal}){
@@ -151,9 +156,12 @@ class ForgeAPI5 {
   async dispatch(id,method,args={},context={},options={}){
     object(args);const entry=this.authorize(id,method);options.signal?.throwIfAborted();
     if(Object.hasOwn(remoteContract.methods,method)){
-      const check=()=>{const current=this.permission(id,'backend.node','remote.control');need(options[backendOrigin]===true&&current.manifest.apiVersion===6&&current.manifest.backend?.scope==='global'&&this.registry.reviewed(id),'远程聊天仅限已审阅的 API 6 全局 Node 后端','PERMISSION_DENIED');need(current.fingerprint===entry.fingerprint,'插件内容已变化','PLUGIN_CHANGED');};
-      check();const value=await this.available('remoteChat').dispatch(method,args,{signal:options.signal,check});check();return value;
+      const worker=this.backends.workers.get(id);
+      const check=()=>{const current=this.permission(id,'backend.node','remote.control');need(options[backendOrigin]===true&&current.manifest.apiVersion>=6&&current.manifest.backend?.scope==='global'&&this.registry.reviewed(id),'远程聊天仅限已审阅的 API 6+ 全局 Node 后端','PERMISSION_DENIED');need(current.fingerprint===entry.fingerprint,'插件内容已变化','PLUGIN_CHANGED');if(['remoteChat.prediction','remoteChat.plugins','remoteChat.screenshot'].includes(method))need(current.builtin&&id==='forge.web-chat'&&worker&&worker===this.backends.workers.get(id),'网页桥仅限内置网页聊天的当前后端','PERMISSION_DENIED');if(method==='remoteChat.screenshot')this.permission(id,'desktop.capture');};
+      const desktopScreenshotAllowed=entry.builtin&&id==='forge.web-chat'&&entry.manifest.apiVersion>=7&&!!worker&&entry.manifest.permissions.includes('desktop.capture')&&!granted(entry.manifest,'remoteChat.screenshot');
+      check();const value=await this.available('remoteChat').dispatch(method,args,{signal:options.signal,check,desktopScreenshotAllowed});check();return value;
     }
+    if(method==='web.publish'){need(this.web,'网页插件桥尚未连接','CAPABILITY_UNAVAILABLE');return this.web.publish(id,args,context);}
     if(method.startsWith('storage.'))return this.registry.storage(id,method.split('.')[1],args.key,args.value);
     if(method==='settings.get')return this.registry.settings(id);
     if(method==='metadata.get')return entry.manifest;
@@ -256,6 +264,6 @@ class ForgeAPI5 {
   }
   uiSnapshot(context){const selected=json(path.join(this.root,'api5-ui.json'),{}).theme;return {theme:this.ui.themes.get(selected)||null,shortcuts:[...this.ui.shortcuts.values()],toolViews:context?[...this.toolViews.values()].filter(item=>item.threadId===context.threadId&&item.windowId===context.windowId):[]};}
   dispose(){return this.disposing??=this.close();}
-  async close(){this.broker?.stopPublishing();for(const value of this.nativeHooks.values()){clearTimeout(value.timer);value.controller.abort();}this.nativeHooks.clear();for(const subscription of this.events)subscription.close();await this.rpc.dispose();await this.tasks.dispose();await this.backends.dispose();await this.brokerReady;await this.broker?.dispose();this.frames.clear();this.owners.clear();}
+  async close(){this.web?.reset();this.broker?.stopPublishing();for(const value of this.nativeHooks.values()){clearTimeout(value.timer);value.controller.abort();}this.nativeHooks.clear();for(const subscription of this.events)subscription.close();await this.rpc.dispose();await this.tasks.dispose();await this.backends.dispose();await this.brokerReady;await this.broker?.dispose();this.frames.clear();this.owners.clear();}
 }
 module.exports={ForgeAPI5};

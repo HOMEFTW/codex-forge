@@ -5,7 +5,7 @@ const { CAPABILITIES, normalize: normalizeCapabilities } = require('./forge-capa
 const { SLOTS } = require('./forge-slots.cjs');
 const { ForgeError } = require('./forge-errors.cjs');
 const api5 = require('./forge-api5-contract.cjs');
-const permissions = new Set(['remote.control', ...api5.permissions, 'panels', 'sidebar', 'toolbar', 'composer', 'ui', 'devtools', 'conversation.read', 'conversation.title', 'conversation.predict', 'output', 'browser', 'storage', 'settings', 'network', 'events', 'dsh', 'dsh.manage', 'nexus.read', 'nexus.write', 'nexus.script']);
+const permissions = new Set([...require('./forge-api7-contract.cjs').permissions, 'remote.control', ...api5.permissions, 'panels', 'sidebar', 'toolbar', 'composer', 'ui', 'devtools', 'conversation.read', 'conversation.title', 'conversation.predict', 'output', 'browser', 'storage', 'settings', 'network', 'events', 'dsh', 'dsh.manage', 'nexus.read', 'nexus.write', 'nexus.script']);
 const surfaces = ['sidebar', 'toolbar', 'composer'];
 const idPattern = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const localId = /^[a-zA-Z][\w-]{0,79}$/;
@@ -25,7 +25,7 @@ function safeFile(root, relative) {
 function validate(input, root, { builtin = false } = {}) {
   check(input && typeof input === 'object' && !Array.isArray(input), '插件清单必须为对象');
   const m = JSON.parse(JSON.stringify(input));
-  check(m.schemaVersion === 1 && [1, 2, 3, 4, 5, 6].includes(m.apiVersion), '不支持的清单或 API 版本');
+  check(m.schemaVersion === 1 && [1, 2, 3, 4, 5, 6, 7].includes(m.apiVersion), '不支持的清单或 API 版本');
   check(idPattern.test(m.id) && m.id.length <= 100, '插件 ID 使用 publisher.name 格式');
   check(builtin || !m.id.startsWith('forge.'), 'forge.* 是内置插件保留命名空间');
   check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, '插件名称无效');
@@ -38,7 +38,8 @@ function validate(input, root, { builtin = false } = {}) {
   check(!m.permissions.includes('nexus.script') || m.permissions.includes('nexus.read') && !m.permissions.includes('network'), 'nexus.script 需要 nexus.read，且不能同时使用 network 权限');
   check(!m.permissions.includes('devtools') || (builtin && m.id === 'forge.devtools'), 'devtools 仅限内置 forge.devtools 插件');
   check(!m.permissions.includes('conversation.predict') || (builtin && m.apiVersion >= 4 && m.id === 'forge.prompt-prediction' && m.permissions.includes('conversation.read') && m.permissions.includes('composer')), 'conversation.predict 仅限内置 forge.prompt-prediction，且需要 conversation.read 和 composer 权限');
-  if(m.permissions.includes('remote.control')) check(m.apiVersion===6 && m.permissions.includes('backend.node') && m.backend?.scope==='global', 'remote.control 需要 API 6、backend.node 和 global 后端');
+  if(m.permissions.includes('remote.control')) check(m.apiVersion>=6 && m.permissions.includes('backend.node') && m.backend?.scope==='global', 'remote.control 需要 API 6、backend.node 和 global 后端');
+  if(m.permissions.includes('desktop.capture')) check(builtin && m.id==='forge.web-chat' && m.apiVersion>=7 && m.permissions.includes('remote.control') && m.permissions.includes('backend.node') && m.backend?.scope==='global', 'desktop.capture 仅限 API 7 内置 forge.web-chat 的 remote.control global 后端');
   if(m.backend){
     check(m.apiVersion>=5&&m.permissions.includes('backend.node'),'插件后端需要 API 5 和 backend.node');
     check(m.backend&&typeof m.backend==='object'&&!Array.isArray(m.backend)&&Object.keys(m.backend).every(key=>['entry','methods','scope'].includes(key)),'后端声明无效');
@@ -149,6 +150,15 @@ function validate(input, root, { builtin = false } = {}) {
   if(m.update){check(!builtin,'内置插件随 Forge 更新');const u=m.update;check(['github','server'].includes(u.provider),'更新源无效');if(u.provider==='github')check(/^[\w.-]+\/[\w.-]+$/.test(u.repository),'更新仓库无效');else{const url=new URL(u.manifestUrl);check(url.protocol==='https:'&&!url.username&&!url.password,'更新源需为无凭据的 HTTPS URL');}}
   if(commands.size&&!builtin)check(m.entry,'命令需要运行时入口');
   if(c.settings)check(m.permissions.includes('settings'),'缺少 settings 权限');
+  if(m.permissions.includes('web.register'))check(m.apiVersion>=7,'web.register 需要 API 7');
+  if(c.web!==undefined){
+    check(m.apiVersion>=7&&m.permissions.includes('web.register'),'网页注册需要 API 7 和 web.register');
+    check(c.web&&typeof c.web==='object'&&!Array.isArray(c.web)&&Object.keys(c.web).every(key=>['panels','methods','events'].includes(key)),'网页声明字段无效');
+    for(const key of ['panels','methods','events']){const items=c.web[key]??[];check(Array.isArray(items)&&items.length<=64&&new Set(items).size===items.length&&items.every(value=>typeof value==='string'),'网页贡献列表无效');}
+    check(Array.isArray(c.web.panels)&&c.web.panels.every(id=>views.has(id)),'网页面板必须引用本插件面板');
+    check((c.web.methods||[]).every(name=>m.backend?.methods?.includes(name)),'网页方法必须引用已声明后端方法');
+    check((c.web.events||[]).every(name=>events.has(name)),'网页事件必须引用本插件已声明事件');
+  }
   validateSettings(m,{});
   return m;
 }

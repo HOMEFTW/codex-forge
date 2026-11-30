@@ -63,6 +63,7 @@ function install() {
     return state ? contexts.binding(state.threadId).cwd || null : null;
   }});
   activeRemoteChat = remoteChat;
+  remoteChat.setScreenshotHost(new (require('./desktop-screenshot.cjs').DesktopScreenshot)(require('electron')));
   const nativePredictionPolicy = new NativePredictionPolicy(() => predictions.nativeChanged(), event => {
     predictions.observeNotification(event.method, event.params);
     statistics.observeNotification(event.method, event.params);
@@ -89,8 +90,9 @@ function install() {
             ...value.diagnostics, lastAttempt: safeAttempt(value.diagnostics.lastAttempt), recentAttempts: value.diagnostics.recentAttempts.map(safeAttempt) }));
         } catch (error) { console.warn('[Forge prediction diagnostics]', error.code || 'WRITE_FAILED'); }
       }
-    }, nativeStatus: () => nativePredictionPolicy.snapshot(),
+    }, nativeStatus: () => nativePredictionPolicy.snapshot(), statusChanged: () => remoteChat.predictions?.statusChanged(),
     available: state => !!state.bridge || typeof nativePredictionPolicy.connection?.sendAppServerRequest === 'function' });
+  remoteChat.setPredictionHost(predictions);
   let predictionSettingsKey = '';
   const refreshPredictionSettings = () => {
     const next = JSON.stringify(predictionSettings());
@@ -352,7 +354,7 @@ function install() {
     return states.get(win.id);
   }
   ipcMain.handle('forge:prediction', (event, request) => predictions.request(host(event), request));
-  function notify(state, payload) { if (!state.win.isDestroyed()) state.win.webContents.send('fast-ext:changed', payload); }
+  function notify(state, payload) { if (!state.win.isDestroyed()) state.win.webContents.send('fast-ext:changed', payload);if(payload.type==='refresh'||payload.type==='forge-refresh')forge?.api5?.web?.changed(payload.type); }
   function panelState(state) { return state?.visible ? { mode: state.mode, page: state.page, ...canvasSessions.current(state) } : null; }
   function choose() {
     const focused = BrowserWindow.getFocusedWindow();
@@ -491,7 +493,7 @@ function install() {
     services:{canvas:store,todos,skills,memory:codexMemory,statistics,collaboration,remoteChat,
       agentCall:require('./collaboration-bridge.cjs').createConversationCall({states,contexts,directHistory,nativeCall:(state,method,params,options)=>nativeCall(state,method,params,{...options,hostConnection:true}),available:state=>!!state.bridge||typeof nativePredictionPolicy.connection?.sendAppServerRequest==='function'}),
       toolContext:value=>{if(!value.threadId)throw Error('插件工具缺少原生对话绑定');const binding=contexts.binding(value.threadId);if(!binding.cwd)throw Error('插件工具对话未绑定工作目录');const state=[...states.values()].find(item=>item.threadId===value.threadId);return {threadId:value.threadId,cwd:binding.cwd,...(state?{windowId:state.win.webContents.id,generation:state.api5Generation||0}:{})};},
-      statisticsContext:context=>informationContext({sender:context.state.win.webContents},context.state),
+      statisticsContext:async context=>{if(context.state)return informationContext({sender:context.state.win.webContents},context.state);if(context.source==='web'){const value=context.threadId?await remoteChat.request({method:'thread/read',params:{threadId:context.threadId,includeTurns:false}}):{};return {...context,model:value.model||value.thread?.model,provider:value.modelProvider||value.thread?.modelProvider,effort:value.reasoningEffort||value.thread?.reasoningEffort};}return context;},
       modelContext:async context=>{const value=await informationContext({sender:context.state.win.webContents},context.state);return {...context,model:value.model,provider:value.provider,effort:value.effort};}},
     onRegistryChange:() => { refreshPredictionSettings(); statistics.settingsChanged(); }});
   let forgeQuitReady=false,forgeQuitting=false;

@@ -4,9 +4,52 @@
     {
       "id": "homeftw.nexus",
       "name": "星枢 Nexus",
-      "description": "Obsidian 笔记阅读与编辑、双链、搜索、图谱与数据库。安装前按最新正式发行清单检查 Forge 与 API 兼容性。",
-      "tags": ["知识库", "Obsidian", "笔记"],
-      "update": {"provider": "github", "repository": "HOMEFTW/codex-forge-nexus"}
+      "description": "Obsidian 笔记阅读与编辑、双链、搜索、图谱与数据库。可使用随客户端附带的离线插件包。",
+      "tags": [
+        "知识库",
+        "Obsidian",
+        "笔记"
+      ],
+      "update": {
+        "provider": "github",
+        "repository": "HOMEFTW/codex-forge-nexus"
+      },
+      "version": "0.4.0",
+      "apiVersion": 7,
+      "compatibility": {
+        "forge": [
+          ">=0.9.0 <0.10.0"
+        ]
+      },
+      "dependencies": {},
+      "offlinePackage": {
+        "file": "packages/Nexus-0.4.0.zip",
+        "bytes": 2883781,
+        "sha256": "6f8552ed781bb6756fd90a89f91f425d431ecec99184b8fda8338d8f2ddc9b05"
+      }
+    },
+    {
+      "id": "homeftw.codeg-skills",
+      "name": "Codeg 技能包",
+      "description": "四组 37 项技能及完整参考资源，按智能体分别启用。可使用随客户端附带的离线插件包。",
+      "tags": [
+        "技能",
+        "Codeg",
+        "协作"
+      ],
+      "version": "0.2.0",
+      "apiVersion": 7,
+      "compatibility": {
+        "forge": [
+          ">=0.9.0 <0.10.0"
+        ]
+      },
+      "dependencies": {},
+      "offlinePackage": {
+        "file": "packages/Codeg-Skills-0.2.0.zip",
+        "bytes": 1589136,
+        "sha256": "aa28afa3a1a247ad3b3de08b42a9fc9498197ebdb21275ff7f86da2b7c9413a6"
+      }
     }
   ]
 }

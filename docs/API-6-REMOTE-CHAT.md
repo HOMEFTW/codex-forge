@@ -39,7 +39,7 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 | --- | --- |
 | `model/list` | cursor、limit、includeHidden |
 | `project/list` | cursor、limit、sortDirection、sortKey |
-| `thread/list` | cursor、limit、archived、cwd、projectId、searchTerm、sortDirection、sortKey、modelProviders、sourceKinds、currentAccountOnly |
+| `thread/list` | cursor、limit、archived、cwd、projectId、searchTerm、sortDirection、sortKey、modelProviders、sourceKinds、currentAccountOnly；0.9.0 宿主另支持 ancestorThreadId、parentThreadId（非 null 时互斥） |
 | `thread/read` | threadId、includeTurns |
 | `thread/turns/list` | threadId、cursor、limit、sortDirection、itemsView |
 | `thread/items/list` | threadId、turnId、cursor、limit、sortDirection、deferOutput |
@@ -120,6 +120,8 @@ await forge.request('remoteChat.respond', {
 响应调用 manager 的公共审批方法，经原有 router、admission、`handleClientResponse` / `sendThreadResponse` 发送；最终发送前再次检查远端授权及原生账户/连接绑定。仅发送成功后应用原生审批界面完成状态；发送失败保留可处理的请求。桌面/远端并发不会重复交付。错误 threadId、过期、连接切换、停用或撤权会拒绝。
 
 `approvalStatus.state:'unavailable'` 时显示 reason；旧构建可能只有 `approvalMethods:[]`，也应提示到桌面处理。缺少 remoteApproval 的旧协议仍保留原有限制，特别是 codex_apps 接受只允许桌面处理。
+
+网页插件与提示词预测接口从 API 7 提供，见 [API 7 契约](API-7-WEB-PLUGINS.md)。API 6 的既有远程聊天方法保持兼容。
 
 ## 本地构建与升级
 

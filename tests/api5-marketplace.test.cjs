@@ -31,6 +31,45 @@ function noInstall(f) {
   assert.equal(fs.existsSync(path.join(f.registry.root, 'plugins', 'test.market')), false);
   assert.equal(fs.readdirSync(f.registry.root).some(name => name.startsWith('.market-')), false, 'failed imports must remove staging');
 }
+
+function offlineFixture(t,changes={}){
+  const f=fixture(t,changes),file=path.join(f.root,'marketplace/packages/plugin.forge-plugin.json');fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,f.bytes);
+  const entry={...f.catalog.plugins[0],version:f.release.version,apiVersion:f.release.apiVersion,compatibility:f.release.compatibility,offlinePackage:{file:'packages/plugin.forge-plugin.json',bytes:f.bytes.length,sha256:crypto.createHash('sha256').update(f.bytes).digest('hex')}};
+  f.market.bundledCatalog=path.join(f.root,'marketplace/catalog.json');fs.writeFileSync(f.market.bundledCatalog,JSON.stringify({schemaVersion:1,plugins:[entry]}));f.market.setSources([]);
+  f.market.fetchImpl=async()=>{throw Error('Offline install attempted network access');};return {...f,entry,file};
+}
+test('bundled marketplace installs a verified offline package without network and leaves it disabled',async t=>{
+  const f=offlineFixture(t,{manifest:{update:undefined},entry:{update:undefined}}),catalog=await f.market.catalog();assert.equal(catalog.errors.length,0);
+  assert.equal(catalog.plugins[0].compatible,true);const installed=await f.market.install({id:'test.market',source:'bundled'});
+  assert.equal(installed.id,'test.market');assert.equal(f.registry.status(installed.id).enabled,false);assert.equal(f.registry.reviewed(installed.id),false);
+  assert.equal(fs.readFileSync(path.join(f.registry.get(installed.id,false).root,'asset.txt'),'utf8'),'installed payload');
+});
+test('offline packages retain digest, manifest identity, compatibility and path checks',async t=>{
+  for(const kind of ['digest','identity','compatibility','path']){
+    const f=offlineFixture(t,kind==='identity'?{manifest:{version:'2.0.0'}}:{});
+    if(kind==='digest'){const bytes=fs.readFileSync(f.file);bytes[bytes.length-1]^=1;fs.writeFileSync(f.file,bytes);}
+    if(kind==='compatibility')f.entry.compatibility={forge:['>=9.0.0']};
+    if(kind==='path')f.entry.offlinePackage.file='../outside.forge-plugin.json';
+    fs.writeFileSync(f.market.bundledCatalog,JSON.stringify({schemaVersion:1,plugins:[f.entry]}));
+    if(kind==='path'){const catalog=await f.market.catalog();assert.match(catalog.errors[0].message,/离线安装包路径/);}
+    const reason={digest:/SHA-256/,identity:/包内清单/,compatibility:/Forge|forge/,path:/唯一.*目录/}[kind];
+    await assert.rejects(f.market.install({id:'test.market',source:'bundled'}),reason);noInstall(f);
+  }
+});
+test('external catalogs cannot claim offline files or the reserved bundled source',async t=>{
+  const f=fixture(t);f.catalog.plugins[0].offlinePackage={file:'packages/plugin.zip',bytes:1,sha256:'0'.repeat(64)};
+  const catalog=await f.market.catalog();assert.equal(catalog.plugins.length,0);assert.match(catalog.errors[0].message,/仅客户端内置目录/);
+  assert.throws(()=>f.market.setSources([{id:'bundled',url:f.source.url}]),/保留/);
+});
+
+test('offline install retains cancellation, authority and update-source checks',async t=>{
+  const cancelled=offlineFixture(t),controller=new AbortController();controller.abort();
+  await assert.rejects(cancelled.market.install({id:'test.market',source:'bundled'},{signal:controller.signal}),{name:'AbortError'});noInstall(cancelled);
+  const revoked=offlineFixture(t);
+  await assert.rejects(revoked.market.install({id:'test.market',source:'bundled'},{revalidate(){if(fs.readdirSync(revoked.registry.root).some(name=>name.startsWith('.market-')))throw Object.assign(Error('revoked fixture'),{code:'PERMISSION_DENIED'});}}),{code:'PERMISSION_DENIED'});noInstall(revoked);
+  const moved=offlineFixture(t,{manifest:{update:{provider:'server',manifestUrl:'https://other.fixture/release.json'}}});
+  await assert.rejects(moved.market.install({id:'test.market',source:'bundled'}),/更换.*来源/);noInstall(moved);
+});
 test('API5 marketplace installs a verified JSON package into the real registry and waits for permission review', async t => {
   const f = fixture(t);
   const catalog = await f.market.catalog({ query: 'MATH' }); assert.equal(catalog.plugins.length, 1);

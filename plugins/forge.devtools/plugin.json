@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "apiVersion": 6,
-  "version": "0.8.2",
+  "apiVersion": 7,
+  "version": "0.9.0",
   "compatibility": {
     "codex": [
       "26.1106.6628.0",
@@ -18,14 +18,14 @@
       "26.1120.5083.0"
     ],
     "forge": [
-      "0.8.2"
+      "0.9.0"
     ]
   },
   "permissions": [
     "panels",
-    "sidebar",
     "ui",
-    "devtools"
+    "devtools",
+    "web.register"
   ],
   "capabilities": [
     {
@@ -34,6 +34,10 @@
     },
     {
       "name": "ui",
+      "version": 1
+    },
+    {
+      "name": "web-plugins",
       "version": 1
     }
   ],
@@ -48,13 +52,13 @@
         "entry": "panel.html"
       }
     ],
-    "sidebar": [
-      {
-        "id": "open",
-        "title": "开发者工具",
-        "panel": "main"
-      }
-    ]
+    "web": {
+      "panels": [
+        "main"
+      ],
+      "methods": [],
+      "events": []
+    }
   },
   "changelog": [
     {

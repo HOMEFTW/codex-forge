@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "apiVersion": 6,
-  "version": "0.8.2",
+  "apiVersion": 7,
+  "version": "0.9.0",
   "compatibility": {
     "codex": [
       "26.1106.6628.0",
@@ -18,14 +18,18 @@
       "26.1120.5083.0"
     ],
     "forge": [
-      "0.8.2"
+      "0.9.0"
     ]
   },
   "permissions": [
     "panels",
     "settings",
     "conversation.read",
-    "sidebar"
+    "sidebar",
+    "web.register",
+    "collaboration.read",
+    "collaboration.run",
+    "settings.write"
   ],
   "capabilities": [
     {
@@ -38,6 +42,14 @@
     },
     {
       "name": "ui",
+      "version": 1
+    },
+    {
+      "name": "collaboration",
+      "version": 1
+    },
+    {
+      "name": "web-plugins",
       "version": 1
     }
   ],
@@ -208,6 +220,13 @@
         "title": "智能体协作",
         "panel": "main"
       }
-    ]
+    ],
+    "web": {
+      "panels": [
+        "main"
+      ],
+      "methods": [],
+      "events": []
+    }
   }
 }

@@ -89,6 +89,7 @@ function CanvasApp() {
   const [canvases, setCanvases] = useState([]), [doc, setDoc] = useState(null), [nodes, setNodes] = useState([]), [edges, setEdges] = useState([]);
   const [selected, setSelected] = useState(null), [edgeId, setEdgeId] = useState(null), [mode, setMode] = useState('right'), [page, setPage] = useState('canvas'), [notes, setNotes] = useState(null);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [notice, setNotice] = useState(null), [threadId, setThreadId] = useState(null);
+  const [webInfo,setWebInfo]=useState(null);
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false }), [historyNotice, setHistoryNotice] = useState(''), [loading, setLoading] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(null), [lastDeleted, setLastDeleted] = useState(null), [changingCanvas, setChangingCanvas] = useState(false);
   const [changingContext, setChangingContext] = useState(false), activeThread = useRef(null), contextTransition = useRef(false);
@@ -202,6 +203,7 @@ function CanvasApp() {
   useEffect(() => {
     const initialNavigation = navigationSequence.current;
     api.request('bootstrap').then(async value => {
+      setWebInfo(value.webInfo||null);
       setCanvases(value.canvases); setNotes(value.notes);
       if (initialNavigation !== navigationSequence.current) return;
       setMode(value.panel?.mode || 'right'); setPage(value.panel?.page || 'canvas');
@@ -332,6 +334,7 @@ function CanvasApp() {
   const close = async () => { if (await flushEditor()) api.request('close').catch(failure => setError(errorText(failure))); };
   const onMode = async () => { const value = await api.request('mode', { mode: mode === 'right' ? 'expanded' : 'right' }); setMode(value.mode); };
   const panelProps = { api, threadId, mode, onMode, onClose: close };
+  if (page==='web-status') return <main className="forge-page"><header><h1>{webInfo?.title}</h1><button onClick={close}>关闭</button></header><p>Forge {webInfo?.versions?.forge} · API {webInfo?.versions?.apiVersion}</p><p>{webInfo?.connected?'桌面连接已就绪':'桌面连接尚未就绪'}</p>{webInfo?.limitations?.map(text=><p key={text}>{text}</p>)}{webInfo?.plugins?.map(plugin=><p key={plugin.id}>{plugin.id} · {plugin.enabled?'已启用':'已停用'} {plugin.reasons.join('；')}</p>)}</main>;
   if (page.startsWith('forge-')) return <ForgePanel api={api} page={page} onClose={close}/>;
   if (page === 'todos') return <TodosPanel key={threadId || 'personal'} {...panelProps}/>;
   if (page === 'collaboration') return <CollaborationPanel key={threadId || 'settings'} {...panelProps}/>;

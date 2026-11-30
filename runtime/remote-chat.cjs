@@ -38,7 +38,8 @@ function validateRequest(method, params) {
   need(METHODS.includes(method), '未开放的远程聊天方法', 'METHOD_NOT_FOUND');
   need(object(params), 'params 必须为对象');
   validateValue(requests[method], params, method);
-  for (const name of ['threadId', 'turnId', 'expectedTurnId']) if (params[name] !== undefined && params[name] !== null) need(typeof params[name] === 'string' && /^[\w-]{1,200}$/.test(params[name]), name + ' 无效');
+  for (const name of ['threadId', 'turnId', 'expectedTurnId', 'ancestorThreadId', 'parentThreadId']) if (params[name] !== undefined && params[name] !== null) need(typeof params[name] === 'string' && /^[\w-]{1,200}$/.test(params[name]), name + ' 无效');
+  if (method === 'thread/list') need(params.ancestorThreadId == null || params.parentThreadId == null, 'ancestorThreadId 与 parentThreadId 互斥');
   if (params.limit !== undefined && params.limit !== null) need(params.limit >= 1 && params.limit <= 100, '分页 limit 必须为 1–100');
   if (method === 'thread/items/read') need(params.itemIds.length >= 1 && params.itemIds.length <= 100 && params.itemIds.every(id => id.length > 0), 'itemIds 需要 1–100 个非空 ID');
   if (params.cwd != null) for (const cwd of Array.isArray(params.cwd) ? params.cwd : [params.cwd]) localPath(cwd, true);
@@ -96,11 +97,32 @@ class RemoteChat {
     this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.reset();
   }
   reset() {
+    this.webPlugins?.reset();
+    this.predictions?.reset();
     this.epoch = crypto.randomUUID(); this.queue = []; this.bytes = 0; this.floor = this.sequence;
     this.pending.clear(); this.claimed.clear(); this.wake();
   }
   wake() { for (const wake of [...this.waiters]) wake(); }
   connected() { return !!this.connection && (!this.connection.getConnectionState || this.connection.getConnectionState() === 'connected'); }
+  setScreenshotHost(host) { this.screenshots=host; }
+  screenshotStatus(allowed=false) {
+    if(!allowed)return {version:1,state:'unavailable',reason:'请在桌面审阅并启用网页聊天的 desktop.capture 截图权限'};
+    if(!this.enabled()||!this.connected())return {version:1,state:'unavailable',reason:'桌面连接尚未就绪'};
+    return this.screenshots?.status()||{version:1,state:'unavailable',reason:'桌面截图服务尚未连接'};
+  }
+  async screenshot(args,{signal,check=()=>{},desktopScreenshotAllowed=false}={}) {
+    need(object(args)&&Object.keys(args).every(key=>key==='userConfirmed'),'截图参数无效');
+    need(args.userConfirmed===true,'需要用户逐次点击获取截屏','PERMISSION_DENIED');
+    need(desktopScreenshotAllowed,'未授权桌面截图','PERMISSION_DENIED');
+    const connection=this.connection,epoch=this.epoch;
+    const guard=()=>{check();signal?.throwIfAborted();need(this.enabled()&&this.connected()&&this.connection===connection&&this.epoch===epoch,'桌面连接或授权已变化','STALE_CONNECTION');};
+    guard();const status=this.screenshotStatus(true);need(status.state==='ready',status.reason,'CAPABILITY_UNAVAILABLE');
+    const result=await cancellable(()=>this.screenshots.capture({signal,check:guard}),signal);guard();return clone(result);
+  }
+  setPredictionHost(host) {
+    this.predictions?.reset();
+    this.predictions = new (require('./remote-prediction.cjs').RemotePredictionViews)({host, available: () => this.enabled() && this.connected(), notify: (method, params) => this.push(method, params)});
+  }
   attachManagers(managers) {
     this.managerDispose?.();
     this.managers = managers;
@@ -262,7 +284,7 @@ class RemoteChat {
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     return this.call(method, params, options);
   }
-  async bootstrap(options) {
+  async bootstrap(options={}) {
     await this.refreshApprovals(options);
     const defaults = {model: null, effort: null, serviceTier: null, cwd: this.defaultCwd()};
     if (this.connected()) {
@@ -273,7 +295,9 @@ class RemoteChat {
       defaults.serviceTier = typeof config.service_tier === 'string' ? config.service_tier : null;
     }
     const available = this.connected() && this.approvalsAvailable;
-    return {apiVersion: 6, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus:{state:available ? 'ready' : 'unavailable',reason:available ? null : '原生人工审批通道尚未连接，请在桌面处理'}};
+    return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus:{state:available ? 'ready' : 'unavailable',reason:available ? null : '原生人工审批通道尚未连接，请在桌面处理'},
+      desktopScreenshot:this.screenshotStatus(options.desktopScreenshotAllowed),
+      promptPrediction: this.predictions?.status() || {version:1,state:'unavailable',reason:'预测桥尚未连接',maxChars:null,timeoutMs:null}};
   }
   async respond({requestId, threadId, result, userConfirmed}, {signal, check = () => {}} = {}) {
     check(); signal?.throwIfAborted();
@@ -307,6 +331,9 @@ class RemoteChat {
     return {accepted: true};
   }
   dispatch(method, args, options) {
+    if (method === 'remoteChat.screenshot') return this.screenshot(args,options);
+    if (method === 'remoteChat.plugins') { need(this.webPlugins, '网页插件桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.webPlugins.request(args, options); }
+    if (method === 'remoteChat.prediction') { need(this.predictions, '预测桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.predictions.request(args, options); }
     if (method === 'remoteChat.request') return this.request(args, options);
     if (method === 'remoteChat.events') return this.events(args, options);
     if (method === 'remoteChat.respond') return this.respond(args, options);

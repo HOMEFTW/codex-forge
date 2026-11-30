@@ -7,8 +7,9 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 // Only main-process observations enter this controller. No renderer can nominate
 // a source turn or initiate a fresh sample without a host-issued offer.
 class PromptPredictionHost {
-  constructor({ states, settings, call, sample, notify, recordOutput = () => null, nativeStatus = () => null, available = state => !!state.bridge, predict = predictPrompt }) {
-    Object.assign(this, { states, settings, call, sample, notify, recordOutput, nativeStatus, available, predict });
+  constructor({ states, settings, call, sample, notify, recordOutput = () => null, nativeStatus = () => null, available = state => !!state.bridge, predict = predictPrompt, statusChanged = () => {} }) {
+    Object.assign(this, { states, settings, call, sample, notify, recordOutput, nativeStatus, available, predict, statusChanged });
+    this.remoteStates = new Map();
     this.views = new Map(); this.latest = new Map(); this.samples = new Map(); this.attempts = new Map(); this.completedTurns = new Map();
   }
   enabled() { return !!this.settings()?.enabled && !this.nativeStatus()?.paused; }
@@ -40,7 +41,7 @@ class PromptPredictionHost {
         lastAttempt: this.attempts.get(v.threadId) || null,
         recentEvents: [...this.latest.values()].slice(-32), recentAttempts: [...this.attempts.values()].slice(-32) } };
   }
-  emit(view) { if (!view.state.win.isDestroyed()) this.notify(view.state, this.snapshot(view.state)); }
+  emit(view) { if (!view.state.win.isDestroyed()) (view.state.predictionNotify || this.notify)(view.state, this.snapshot(view.state)); }
   context(state, restore = true) {
     const v = this.view(state), threadId = state.threadId || null;
     if (v.threadId === threadId) return;
@@ -48,7 +49,7 @@ class PromptPredictionHost {
     if (!restore) return;
     const latest = this.latest.get(threadId), cached = latest && !latest.running && this.samples.get(this.key(threadId, latest.turnId));
     if (this.enabled() && cached?.text) this.offer(v, latest.turnId, cached.text);
-    else if (this.enabled() && latest?.completed && !latest.running && !cached) this.offer(v, latest.turnId);
+    else if (this.enabled() && latest?.completed && !latest.running && (!cached || !cached.settled && !cached.abort.signal.aborted)) this.offer(v, latest.turnId);
     else this.emit(v);
   }
   offer(v, turnId, text = null) {
@@ -75,7 +76,7 @@ class PromptPredictionHost {
       running: method === 'turn/started', completed: method === 'turn/completed' && turn.status === 'completed' }); this.trim(this.latest);
     // Remember all trusted local completions. Sampling still requires that
     // chat's visible composer; background work only records bounded metadata.
-    for (const state of this.states.values()) {
+    for (const state of [...this.states.values(), ...this.remoteStates.values()]) {
       if (state.threadId !== threadId || !this.available(state) || state.win.isDestroyed()) continue;
       this.context(state, false);
       const view = this.view(state); this.clear(view, true, method === 'turn/started' ? 'new-turn' : 'turn-completed');
@@ -89,12 +90,12 @@ class PromptPredictionHost {
       !!v.ticket && latest?.turnId === v.turnId && !latest.running;
   }
   async request(state, request = {}) {
-    this.context(state);
+    this.context(state, !state.remotePrediction);
     if (request.action === 'status') return this.snapshot(state);
     const v = this.view(state);
     if (!this.current(v, request)) throw failure('PREDICTION_STALE', '预测上下文已变化');
     if (request.action === 'dismiss') {
-      const cached = this.samples.get(this.key(v.threadId, v.turnId)); if (cached) cached.text = null;
+      const cached = this.samples.get(this.key(v.threadId, v.turnId)); if (cached && !state.remotePrediction) cached.text = null;
       this.clear(v, true, 'dismissed-in-editor'); return true;
     }
     if (!['ready', 'accept'].includes(request.action)) throw failure('INVALID_ARGUMENT', '不支持的预测操作');
@@ -102,19 +103,56 @@ class PromptPredictionHost {
     if (request.action === 'accept') {
       if (v.phase !== 'suggestion' || !v.text) throw failure('PREDICTION_STALE', '建议已失效');
       const result = { text: v.text, expectedText: request.expectedText, threadId: v.threadId, ticket: v.ticket, generation: v.generation };
-      const cached = this.samples.get(this.key(v.threadId, v.turnId)); if (cached) cached.text = null;
+      const cached = this.samples.get(this.key(v.threadId, v.turnId)); if (cached && !state.remotePrediction) cached.text = null;
       v.phase = 'accepted'; v.text = null;
       return result;
     }
     if (v.phase !== 'offer') return this.snapshot(state);
     const key = this.key(v.threadId, v.turnId);
-    if (this.samples.has(key)) { this.clear(v); return this.snapshot(state); }
-    const settings = this.settings(), ticket = v.ticket, generation = v.generation, threadId = v.threadId, sourceTurnId = v.turnId;
-    const cache = { text: null }; this.samples.set(key, cache); this.trim(this.samples);
-    const attempt = { threadId, sourceTurnId, phase: 'pending', startedAt: Date.now() };
-    this.rememberAttempt(v, attempt);
-    const abort = new AbortController(); v.abort = abort; v.phase = 'pending'; this.emit(v);
-    const stillCurrent = () => this.current(v, { threadId, ticket, generation }) && !abort.signal.aborted;
+    let cache = this.samples.get(key);
+    if (cache?.settled) {
+      if (cache.text) { v.text = cache.text; v.phase = 'suggestion'; this.emit(v); }
+      else this.clear(v);
+      return this.snapshot(state);
+    }
+    if (cache?.abort.signal.aborted) { this.clear(v); return this.snapshot(state); }
+    const ticket = v.ticket, generation = v.generation, threadId = v.threadId, sourceTurnId = v.turnId;
+    if (!cache) {
+      cache = { text: null, abort: new AbortController(), consumers: new Set(), settled: false,
+        attempt: { threadId, sourceTurnId, phase: 'pending', startedAt: Date.now() } };
+      this.samples.set(key, cache); this.trim(this.samples);
+    }
+    const abort = new AbortController(), consumer = { view: v, threadId, ticket, generation, abort };
+    cache.consumers.add(consumer); v.abort = abort; v.phase = 'pending'; this.rememberAttempt(v, cache.attempt);
+    let cancel;
+    const cancelled = new Promise(resolve => { cancel = () => {
+      cache.consumers.delete(consumer);
+      if (!cache.settled && !cache.consumers.size) cache.abort.abort(failure('PREDICTION_CANCELLED', '预测已取消'));
+      resolve();
+    }; abort.signal.addEventListener('abort', cancel, { once: true }); });
+    this.emit(v);
+    cache.promise ||= this.runSample(cache, threadId, sourceTurnId);
+    try {
+      await Promise.race([cache.promise, cancelled]);
+      if (!this.current(v, consumer) || abort.signal.aborted) return this.snapshot(state);
+      v.text = cache.text; v.phase = cache.error ? 'error' : cache.text ? 'suggestion' : 'idle'; v.error = cache.error || null;
+      this.rememberAttempt(v, cache.attempt);
+    } finally {
+      abort.signal.removeEventListener('abort', cancel); cache.consumers.delete(consumer);
+      if (v.abort === abort) v.abort = null;
+      if (v.ticket === ticket && v.generation === generation) this.emit(v);
+    }
+    return this.snapshot(state);
+  }
+  async runSample(cache, threadId, sourceTurnId) {
+    const settings = this.settings(), abort = cache.abort, attempt = cache.attempt;
+    const consumer = () => [...cache.consumers].find(item => !item.abort.signal.aborted && this.current(item.view, item));
+    const stillCurrent = () => !abort.signal.aborted && !!consumer();
+    // The shared read follows its remaining consumers, not the first window.
+    // Renderer fallback still uses the selected consumer's actual bridge.
+    const state = { threadId, get bridge() { return consumer()?.view.state.bridge; }, win: {
+      isDestroyed: () => !stillCurrent(), get webContents() { return consumer()?.view.state.win.webContents; }
+    } };
     let source;
     const call = async (method, params, options) => {
       if (!stillCurrent()) throw failure('PREDICTION_STALE', '预测上下文已变化');
@@ -141,9 +179,9 @@ class PromptPredictionHost {
     try {
       const result = await this.predict({ call, sample, threadId, sourceTurnId, signal: abort.signal,
         prompt: settings.prompt, maxChars: settings.maxChars, timeoutMs: Math.round(settings.timeoutSeconds * 1000) });
-      if (!stillCurrent()) return this.snapshot(state);
+      if (!stillCurrent()) return;
       if (result.threadId !== threadId || result.sourceTurnId !== sourceTurnId) throw failure('PREDICTION_STALE', '建议来源已变化');
-      cache.text = result.text; v.text = result.text; v.phase = result.text ? 'suggestion' : 'idle';
+      cache.text = result.text;
       const outcome = result.outcome || (result.text ? 'suggestion' : 'empty');
       const completed = { ...attempt, phase: outcome, reason: result.reason || null, durationMs: Date.now() - attempt.startedAt };
       if (Object.hasOwn(result, 'rawOutput')) {
@@ -152,17 +190,13 @@ class PromptPredictionHost {
             reason: result.reason || null, maxChars: settings.maxChars, rawOutput: result.rawOutput, rawOutputType: result.rawOutputType }) || null;
         } catch (error) { completed.outputRecordError = String(error.code || 'WRITE_FAILED').slice(0, 80); }
       }
-      this.rememberAttempt(v, completed);
+      cache.attempt = completed;
     } catch (error) {
       if (stillCurrent()) {
-        v.phase = 'error'; v.error = { code: String(error.code || 'PREDICTION_UNAVAILABLE'), message: String(error.message || '预测不可用').slice(0, 300) };
-        this.rememberAttempt(v, { ...attempt, phase: 'error', error: v.error, durationMs: Date.now() - attempt.startedAt });
+        cache.error = { code: String(error.code || 'PREDICTION_UNAVAILABLE'), message: String(error.message || '预测不可用').slice(0, 300) };
+        cache.attempt = { ...attempt, phase: 'error', error: cache.error, durationMs: Date.now() - attempt.startedAt };
       }
-    } finally {
-      if (v.abort === abort) v.abort = null;
-      if (v.ticket === ticket && v.generation === generation) this.emit(v);
-    }
-    return this.snapshot(state);
+    } finally { cache.settled = true; }
   }
   nativeChanged() {
     // Account changes and native enablement invalidate all cached text, but keep
@@ -171,13 +205,14 @@ class PromptPredictionHost {
     for (const v of this.views.values()) {
       this.clear(v, false, 'native-policy-changed');
       const latest = this.latest.get(v.threadId);
-      if (this.enabled() && latest?.completed && !latest.running && !this.samples.has(this.key(v.threadId, latest.turnId))) this.offer(v, latest.turnId);
+      if (!v.state.remotePrediction && this.enabled() && latest?.completed && !latest.running && !this.samples.has(this.key(v.threadId, latest.turnId))) this.offer(v, latest.turnId);
       else this.emit(v);
     }
+    this.statusChanged();
   }
-  refresh() { for (const v of this.views.values()) this.clear(v, true, 'settings-changed'); for (const cache of this.samples.values()) cache.text = null; }
+  refresh() { for (const v of this.views.values()) this.clear(v, true, 'settings-changed'); for (const cache of this.samples.values()) cache.text = null; this.statusChanged(); }
   invalidate(state) { this.clear(this.view(state), true, 'submitted'); }
   close(state) { const v = this.views.get(state.win.id); if (v) this.clear(v, false, 'window-closed'); this.views.delete(state.win.id); }
-  stop() { for (const v of this.views.values()) this.clear(v, false, 'stopped'); this.views.clear(); this.samples.clear(); this.latest.clear(); this.attempts.clear(); this.completedTurns.clear(); }
+  stop() { for (const v of this.views.values()) this.clear(v, false, 'stopped'); this.views.clear(); this.remoteStates.clear(); this.samples.clear(); this.latest.clear(); this.attempts.clear(); this.completedTurns.clear(); }
 }
 module.exports = { PromptPredictionHost };

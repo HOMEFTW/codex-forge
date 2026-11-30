@@ -92,8 +92,8 @@
     }
   });
   const api = {
-    apiVersion: 6,
-    hostApiVersion: 6,
+    apiVersion: 7,
+    hostApiVersion: 7,
     rpc: { stream },
     context: { async get() { return context = await request('context.get'); } },
     events: { on, emit: (name, value) => request('events.emit', { name, value }) },

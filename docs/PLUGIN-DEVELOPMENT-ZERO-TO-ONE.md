@@ -1,5 +1,7 @@
 # 从零开发一个 Codex Forge 插件
 
+将已有面板注册到网页，请使用 API 7 的 [web.register 契约](API-7-WEB-PLUGINS.md) 与 [可运行示例](../examples/web-panel/plugin.json)。下文保留 API 5 基础教程，旧 API 可继续运行在支持其 Forge 版本范围的新宿主。
+
 本教程用 JavaScript 和 HTML 创建一个能在原生右侧标签中显示、读取统一设置、向当前会话输出、编辑输入草稿及打开内置浏览器的插件。目标环境：Windows x64，Codex Forge 0.7.0 本地构建 / API 5，客户端兼容由 Forge 的固定适配器负责。
 
 ## 1. 获取源码与创建项目

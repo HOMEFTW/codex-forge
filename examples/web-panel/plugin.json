@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 7,
+  "id": "example.web-panel",
+  "name": "网页面板示例",
+  "version": "1.0.0",
+  "compatibility": {"forge": [">=0.9.0 <0.10.0"]},
+  "permissions": ["panels", "storage", "backend.node", "events", "web.register"],
+  "backend": {"entry": "backend.cjs", "scope": "global", "methods": ["echo"]},
+  "contributes": {
+    "panels": [{"id": "main", "title": "网页面板示例", "entry": "panel.html"}],
+    "events": [{"name": "plugin.example.web-panel.changed"}],
+    "web": {"panels": ["main"], "methods": ["echo"], "events": ["plugin.example.web-panel.changed"]}
+  }
+}

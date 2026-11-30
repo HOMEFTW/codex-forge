@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>body{font:14px system-ui;padding:20px;color:CanvasText;background:Canvas}input,button{font:inherit;margin:5px}input{max-width:80%}</style></head>
+<body><h1>网页面板示例</h1><label>内容<input id="text" maxlength="1000"></label><button id="save" type="button">保存并广播</button><p id="status" role="status"></p>
+<script>
+const api=window.CodexForge,input=document.getElementById('text'),status=document.getElementById('status');
+api.storage.get('text').then(value=>input.value=value||'').catch(error=>status.textContent=error.message);
+document.getElementById('save').onclick=async()=>{try{const value=await api.backend.call('echo',{text:input.value});status.textContent='已保存：'+value.text;}catch(error){status.textContent=error.message;}};
+api.events.on('plugin.example.web-panel.changed',value=>{status.textContent='收到更新：'+value.text;});
+</script></body></html>

@@ -34,13 +34,30 @@ test('API6 reuses one native connection for non-selected threads, paging and ful
   await request(f,'thread/start',{model:'gpt-6.2-astra'}); assert.deepEqual(f.calls.at(-1).params,{model:'gpt-6.2-astra',cwd:f.cwd});
   assert.equal(f.notifications.size,1);
 });
+test('remote thread/list forwards ancestor and parent filters with native paging and rejects invalid combinations', async t => {
+  const f = fixture(t);
+  for (const filter of [{ancestorThreadId:'root-thread'}, {parentThreadId:'parent-thread'}, {ancestorThreadId:'root-thread',parentThreadId:null}, {ancestorThreadId:null,parentThreadId:'parent-thread'}]) {
+    const params = {...filter,sourceKinds:['subAgentThreadSpawn'],cursor:'opaque/native+cursor=',limit:100};
+    const result = await request(f,'thread/list',params);
+    assert.deepEqual(f.calls.at(-1),{method:'thread/list',params});
+    assert.equal(result.nextCursor,'native-cursor');
+  }
+  const count = f.calls.length;
+  for (const params of [
+    {ancestorThreadId:'root-thread',parentThreadId:'parent-thread'},
+    {ancestorThreadId:''}, {ancestorThreadId:'../root'}, {parentThreadId:'a b'}, {parentThreadId:'x'.repeat(201)},
+    {ancestorThreadId:'root-thread',limit:101}, {parentThreadId:'parent-thread',limit:0},
+  ]) await assert.rejects(request(f,'thread/list',params),{code:'INVALID_ARGUMENT'});
+  assert.equal(f.calls.length,count);
+});
+
 test('API6 denies unknown methods, safety overrides, invalid input paths and malformed pagination before dispatch', async t => {
   const f=fixture(t);
   for(const [method,params]of [['config/read',{}],['turn/start',{threadId:'A',input:[{type:'text',text:'x'}],approvalPolicy:'never'}],['thread/resume',{threadId:'A',path:'C:/other.jsonl'}],['turn/start',{threadId:'A',input:[{type:'localImage',path:'relative.png'}]}],['thread/list',{limit:101}],['turn/start',{threadId:'A',input:[{type:'image',url:'https://example.test/img'}]}]])await assert.rejects(request(f,method,params));
   assert.equal(f.calls.length,0);
 });
 test('API6 bootstrap projects only safe defaults and does not return full config',async t=>{
-  const f=fixture(t),result=await f.service.bootstrap();assert.equal(result.apiVersion,6);assert.equal(result.defaults.model,'gpt-6.2-astra');assert.equal(result.defaults.cwd,f.cwd);assert(!JSON.stringify(result).includes('MUST NOT LEAK'));
+  const f=fixture(t),result=await f.service.bootstrap();assert.equal(result.apiVersion,7);assert.equal(result.defaults.model,'gpt-6.2-astra');assert.equal(result.defaults.cwd,f.cwd);assert(!JSON.stringify(result).includes('MUST NOT LEAK'));
   f.state('disconnected');assert.equal((await f.service.bootstrap()).connected,false);await assert.rejects(request(f,'model/list',{}),{code:'STALE_CONNECTION'});
 });
 
@@ -124,8 +141,10 @@ test('API6 actual worker path supports global remote calls, refuses renderer and
   f.registry.setEnabled(f.id,true);f.registry.recordReview(f.id);await f.api.sync();
   await assert.rejects(f.api.dispatch(f.id,'remoteChat.bootstrap',{}),{code:'PERMISSION_DENIED'});
   const call=(method,args={})=>f.api.backends.call(f.id,'request',{method,args},{threadId:null,cwd:null});
-  assert.equal((await call('remoteChat.bootstrap')).apiVersion,6);
+  assert.equal((await call('remoteChat.bootstrap')).apiVersion,7);
   await call('remoteChat.request',{method:'turn/steer',params:{threadId:'not-current',expectedTurnId:'T',input:[{type:'text',text:'continue'}]}});assert.equal(f.calls.at(-1).params.threadId,'not-current');
+  const descendants={ancestorThreadId:'not-current',sourceKinds:['subAgentThreadSpawn'],cursor:'next/native',limit:50};
+  assert.equal((await call('remoteChat.request',{method:'thread/list',params:descendants})).nextCursor,'native-cursor');assert.deepEqual(f.calls.at(-1),{method:'thread/list',params:descendants});
   const waiting=assert.rejects(call('remoteChat.events',{after:f.service.sequence,waitMs:20000}));await tick();f.registry.setEnabled(f.id,false);await f.api.sync();await waiting;assert.equal(f.service.waiters.size,0);
 });
 test('API5 conversation-only plugins cannot acquire remote control through the backend',async t=>{
