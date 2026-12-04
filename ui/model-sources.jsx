@@ -1,13 +1,17 @@
 import React,{useEffect,useState} from 'react';
-const empty=()=>({name:'',baseUrl:'https://api.openai.com/v1',modelsUrl:'',apiKey:'',enabled:true,models:[],reasoningLevels:{}});
+const empty=()=>({name:'',baseUrl:'https://api.openai.com/v1',modelsUrl:'',apiKey:'',enabled:true,models:[],reasoningLevels:{},contextWindows:{}});
 const effortNames={none:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最大',ultra:'极高'};
 export default function ModelSources({call}){
   const [sources,setSources]=useState(null),[form,setForm]=useState(empty),[text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[available,setAvailable]=useState([]),[desktop,setDesktop]=useState(true),[reasoningModel,setReasoningModel]=useState('');
   useEffect(()=>{let live=true;call('modelSources').then(value=>live&&setSources(value)).catch(e=>{if(live){if(e.code==='DESKTOP_ONLY')setDesktop(false);else setError(e.message);}});return()=>{live=false;};},[]);
-  function edit(value){setForm({...value,apiKey:'',reasoningLevels:value.reasoningLevels||{}});setText(value.models.join('\n'));setReasoningModel('');setAvailable([]);setError('');setNotice('');}
+  function edit(value){setForm({...value,apiKey:'',reasoningLevels:value.reasoningLevels||{},contextWindows:value.contextWindows||{}});setText(value.models.join('\n'));setReasoningModel('');setAvailable([]);setError('');setNotice('');}
   function change(value){setForm(f=>({...f,...value}));setError('');setNotice('');}
   async function action(task){setBusy(true);setError('');setNotice('');try{await task();}catch(e){setError(e.message);}finally{setBusy(false);}}
-  async function save(){await action(async()=>{const models=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);const list=await call('saveModelSource',{id:form.id,name:form.name,baseUrl:form.baseUrl,modelsUrl:form.modelsUrl,apiKey:form.apiKey,enabled:form.enabled,models,reasoningLevels:Object.fromEntries(Object.entries(form.reasoningLevels||{}).filter(([id])=>models.includes(id)))});setSources(list);const saved=list.find(x=>x.id===form.id)||list.at(-1);edit(saved);setNotice('来源已加密保存。模型菜单在完整退出并重启客户端后更新。');});}
+  async function save(){await action(async()=>{
+    const models=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const contextWindows=Object.fromEntries(Object.entries(form.contextWindows||{}).filter(([id,value])=>models.includes(id)&&value!=='').map(([id,value])=>{const size=Number(value);if(!Number.isSafeInteger(size)||size<=0)throw Error('上下文大小请填写正整数 tokens，或留空使用默认值。');return [id,size];}));
+    const list=await call('saveModelSource',{id:form.id,name:form.name,baseUrl:form.baseUrl,modelsUrl:form.modelsUrl,apiKey:form.apiKey,enabled:form.enabled,models,contextWindows,reasoningLevels:Object.fromEntries(Object.entries(form.reasoningLevels||{}).filter(([id])=>models.includes(id)))});setSources(list);const saved=list.find(x=>x.id===form.id)||list.at(-1);edit(saved);setNotice('来源已加密保存。模型菜单和上下文大小在完整退出并重启客户端后更新。');
+  });}
   async function discover(){await action(async()=>{const result=await call('discoverSourceModels',{id:form.id});setAvailable(result);setNotice(result.length?'已获取模型，请勾选需要的模型并保存。':'服务返回了空模型列表，可以手动填写模型 ID。');});}
   const selected=[...new Set(text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
   const activeModel=selected.includes(reasoningModel)?reasoningModel:selected[0]||'',levels=form.reasoningLevels?.[activeModel];
@@ -24,8 +28,10 @@ export default function ModelSources({call}){
     <div className="forge-actions"><button type="button" disabled={busy||!form.id||!!form.apiKey||form.baseUrl!==sources?.find(x=>x.id===form.id)?.baseUrl||form.modelsUrl!==sources?.find(x=>x.id===form.id)?.modelsUrl} onClick={discover}>获取模型列表</button><span className="forge-muted">新增或修改 Key、地址后先保存，再获取列表。</span></div>
     {!!available.length&&<div className="forge-model-list">{available.map(id=><label className="forge-model-item" key={id}><input type="checkbox" checked={selected.includes(id)} disabled={busy} onChange={e=>setText((e.target.checked?[...selected,id]:selected.filter(x=>x!==id)).join('\n'))}/><code>{id}</code></label>)}</div>}
     <label>可选择的模型 ID（每行一个）<textarea value={text} disabled={busy} rows={5} onChange={e=>setText(e.target.value)} /></label>
-    {!!selected.length&&<fieldset className="forge-source-reasoning"><legend>模型思考档位</legend>
-      <label>配置思考档位的模型<select value={activeModel} disabled={busy} onChange={e=>setReasoningModel(e.target.value)}>{selected.map(id=><option key={id} value={id}>{id}</option>)}</select></label>
+    {!!selected.length&&<fieldset className="forge-source-reasoning"><legend>逐模型设置</legend>
+      <label>配置模型<select aria-label="配置模型" value={activeModel} disabled={busy} onChange={e=>setReasoningModel(e.target.value)}>{selected.map(id=><option key={id} value={id}>{id}</option>)}</select></label>
+      <label>上下文大小（tokens）<input aria-label="上下文大小（tokens）" type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" placeholder="留空使用默认值，例如 500000" value={form.contextWindows?.[activeModel]??''} disabled={busy} onChange={e=>change({contextWindows:{...form.contextWindows,[activeModel]:e.target.value}})}/></label>
+      <p className="forge-muted">只覆盖此来源的当前模型。按服务商实际支持填写；留空恢复默认值，GPT-6.2-Sol 默认 500K。原生预留比例保持不变，例如填写 500000、预留 5% 时显示 475000 可用。</p>
       <label className="forge-fast-toggle"><input type="checkbox" checked={!!levels} disabled={busy} onChange={e=>configureLevels(e.target.checked?['low','medium','high']:null)}/><span>自定义此模型的思考档位</span></label>
       {levels&&<div className="forge-actions">{Object.entries(effortNames).map(([id,name])=><label className="forge-fast-toggle" key={id}><input type="checkbox" checked={levels.includes(id)} disabled={busy} onChange={e=>configureLevels(e.target.checked?[...levels,id]:levels.filter(x=>x!==id))}/><span>{name}（{id}）</span></label>)}</div>}
       <p className="forge-muted">按服务商支持的档位勾选，保存并重启后可在输入框选择。未自定义时沿用已知模型能力；未收录模型默认仅 low。服务需支持 Responses 的 reasoning.effort。</p>

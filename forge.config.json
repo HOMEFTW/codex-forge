@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "version": "0.9.3",
+  "version": "0.9.4",
   "apiVersion": 7,
-  "codexVersion": "26.1120.5083.0",
-  "codexBuildVersion": "26.1120.5083.0",
+  "codexVersion": "26.1123.13983.0",
+  "codexBuildVersion": "26.1123.13983.0",
   "githubRepository": "HOMEFTW/codex-forge",
   "channel": "stable",
   "nativeUpdateProductId": "9PLM9XGG6VKS"

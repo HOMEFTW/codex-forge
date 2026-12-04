@@ -6,7 +6,7 @@ const {ModelSourceRouter}=require('../runtime/model-source-router.cjs');
 const {prepareModelCatalog}=require('../runtime/model-catalog.cjs');
 const {wrap}=require('../runtime/native-model-sources.cjs');
 
-test('official CLI exposes configured non-GPT efforts and forwards the selected effort to its source', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
+test('official CLI applies configured non-GPT context and forwards the selected effort to its source', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-reasoning-native-')),requests=[],notifications=[],pending=new Map();
  let child,router,serial=0,stderr='';
  const server=http.createServer(async(req,res)=>{
@@ -30,7 +30,7 @@ test('official CLI exposes configured non-GPT efforts and forwards the selected 
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port;
  const sources=new ModelSources({root,credentials:{isEncryptionAvailable:()=>true,encryptString:v=>Buffer.from(v),decryptString:v=>v.toString()}});
- const source=sources.save({name:'Test vendor',baseUrl:base+'/vendor',apiKey:'fixture-only-vendor-key',models:['vendor-model'],reasoningLevels:{'vendor-model':['low','medium','high']}})[0];
+ const source=sources.save({name:'Test vendor',baseUrl:base+'/vendor',apiKey:'fixture-only-vendor-key',models:['vendor-model'],reasoningLevels:{'vendor-model':['low','medium','high']},contextWindows:{'vendor-model':300000}})[0];
  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/model-source-template.json')));
  fs.writeFileSync(path.join(root,'models_cache.json'),JSON.stringify({models:[template]}));
  const catalog=prepareModelCatalog({codexHome:root,root,sources:sources.list()}),model=encodeModel(source.id,'vendor-model');
@@ -63,9 +63,12 @@ test('official CLI exposes configured non-GPT efforts and forwards the selected 
  const started=await call('thread/start',{model,cwd:root,sandbox:'read-only',approvalPolicy:'never'});
  assert.equal(started.model,model);
  for(const effort of ['medium','high']){
+  const begin=notifications.length;
   const response=await call('turn/start',{threadId:started.thread.id,model,effort,input:[{type:'text',text:'Local fixture for '+effort}]});
   let done;for(let i=0;i<300;i++){done=notifications.find(n=>n.method==='turn/completed'&&n.params.turn.id===response.turn.id);if(done)break;await new Promise(resolve=>setTimeout(resolve,30));}
   assert.equal(done?.params.turn.status,'completed',JSON.stringify(done));
+  const usage=notifications.slice(begin).filter(n=>n.method==='thread/tokenUsage/updated').at(-1)?.params.tokenUsage;
+  assert.equal(usage?.modelContextWindow,285000,'non-GPT source uses the configured context with the native reserve');
  }
  assert.equal(requests.length,2);
  assert.deepEqual(requests.map(request=>request.body.reasoning?.effort),['medium','high']);

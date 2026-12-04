@@ -5,6 +5,26 @@ const path = require('node:path');
 const os = require('node:os');
 const { prepareModelCatalog } = require('../runtime/model-catalog.cjs');
 
+test('6.2-Sol defaults to 500K for default and extra API sources despite a legacy disabled toggle', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-sol62-default-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const sol = { slug: 'gpt-6.2-sol', context_window: 272000, max_context_window: 922000, effective_context_window_percent: 95 };
+  const astra = { slug: 'gpt-6.2-astra', context_window: 272000 };
+  const file = path.join(home, 'models_cache.json'), original = JSON.stringify({ models: [sol, astra] });
+  fs.writeFileSync(file, original);
+  const source = { id: 'a'.repeat(24), name: 'Fixture key', enabled: true, models: [sol.slug, 'vendor-model'] };
+  const { encodeModel } = require('../runtime/model-sources.cjs');
+  for (const settings of [{}, { sol62Context500k: false }, { sol62Context500k: true }]) {
+    const result = prepareModelCatalog({ codexHome: home, settings, sources: [source] });
+    const models = JSON.parse(fs.readFileSync(result.path)).models;
+    assert.deepEqual(models.find(model => model.slug === sol.slug), { ...sol, context_window: 500000 });
+    assert.equal(models.find(model => model.slug === encodeModel(source.id, sol.slug)).context_window, 500000);
+    assert.equal(models.find(model => model.slug === encodeModel(source.id, 'vendor-model')).context_window, 128000);
+    assert.deepEqual(models.find(model => model.slug === astra.slug), astra);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+  }
+});
+
 test('unreadable Fast settings clear inherited catalog and Fast startup flags', () => {
   const { applyFastModelSettings } = require('../runtime/model-catalog.cjs');
   const env = { CODEX_FORGE_MODEL_CATALOG: 'stale.json', CODEX_FORGE_FAST: '1', CODEX_FORGE_SPEED: 'fast' };
@@ -12,7 +32,7 @@ test('unreadable Fast settings clear inherited catalog and Fast startup flags', 
   assert.throws(() => applyFastModelSettings({ registry, env }), /invalid settings/);
   assert.deepEqual(env, { CODEX_FORGE_FAST: '0', CODEX_FORGE_SPEED: 'native' });
 });
-test('Forge supplies 500K only to 6.1-sol without changing the source catalog or config', t => {
+test('Forge supplies independent Sol 500K defaults without changing the source catalog or config', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-models-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const source = { models: [{ slug: 'gpt-6-sol', context_window: 272000, max_context_window: 872000, supported_reasoning_levels: [{ effort: 'high' }] }, { slug: 'other', context_window: 128000 }] };
@@ -22,6 +42,7 @@ test('Forge supplies 500K only to 6.1-sol without changing the source catalog or
   assert.deepEqual(catalog.models.slice(0, 2), source.models);
   assert.equal(catalog.models[2].context_window, 500000);
   assert.equal(catalog.models[2].effective_context_window_percent, 95);
+  assert.equal(catalog.models.find(model => model.slug === 'gpt-6.2-sol').context_window, 500000);
   const terra = catalog.models.find(model => model.slug === 'gpt-6.1-terra');
   assert.equal(terra.visibility, 'list');
   assert.equal(terra.supported_in_api, true);
@@ -142,7 +163,7 @@ test('the Fast plugin owns Terra, visibility and speed settings across disable a
   const config = require('../forge.config.json');
   const options = { root: path.join(home, 'forge'), codexHome: home, bundledRoot: path.join(__dirname, '../plugins'), versions: { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion } };
   const registry = new ForgeRegistry(options), env = {};
-  assert.deepEqual(registry.settings('forge.fast'), { defaultSpeed: 'fast', enableTerra: true, sol62Context500k: false, hiddenModels: [], ultrafastModels: [] });
+  assert.deepEqual(registry.settings('forge.fast'), { defaultSpeed: 'fast', enableTerra: true, hiddenModels: [], ultrafastModels: [] });
   registry.settings('forge.fast', { defaultSpeed: 'native', enableTerra: true, hiddenModels: ['gpt-6-sol'] });
   let result = applyFastModelSettings({ registry, codexHome: home, env });
   let models = JSON.parse(fs.readFileSync(result.path)).models;
@@ -174,7 +195,7 @@ test('the Fast plugin owns Terra, visibility and speed settings across disable a
   assert.equal(env.CODEX_FORGE_MODEL_CATALOG, undefined);
 });
 
-test('6.2 models use the original family capabilities, supported reasoning and speed tiers without inheriting 500K', t => {
+test('6.2 models preserve family capabilities and apply 500K only to Sol', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-gpt62-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map(effort => ({ effort, description: effort }));
@@ -188,7 +209,7 @@ test('6.2 models use the original family capabilities, supported reasoning and s
   for (const [slug, instructions] of [['gpt-6.2-sol', 'Sol'], ['gpt-6.2-astra', 'Astra']]) {
     const model = models.find(m => m.slug === slug);
     assert.equal(model.base_instructions, instructions);
-    assert.equal(model.context_window, 272000);
+    assert.equal(model.context_window, slug === 'gpt-6.2-sol' ? 500000 : 272000);
     assert.equal(model.max_context_window, 922000);
     assert.equal(model.default_reasoning_level, 'medium');
     assert.deepEqual(model.supported_reasoning_levels.map(l => l.effort), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -202,7 +223,7 @@ test('6.2 models use the original family capabilities, supported reasoning and s
   assert.deepEqual(JSON.parse(fs.readFileSync(repeated.path)).models, models, 'Repeated overlays must not duplicate or alter native descriptors');
 });
 
-test('the persisted 6.2-Sol window toggle respects provider limits and restores native settings', t => {
+test('legacy 6.2-Sol settings migrate to default 500K while respecting provider limits', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-sol62-window-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const { ForgeRegistry } = require('../runtime/forge-registry.cjs');
@@ -213,25 +234,29 @@ test('the persisted 6.2-Sol window toggle respects provider limits and restores 
   const sol = { slug: 'gpt-6.2-sol', context_window: 272000, max_context_window: 922000, effective_context_window_percent: 90 };
   const catalog = { models: [sol, { slug: 'gpt-6.2-astra', context_window: 192000 }, { slug: 'gpt-6.1-sol', context_window: 272000 }] };
   fs.writeFileSync(file, JSON.stringify(catalog));
+  const settingsFile = path.join(options.root, 'storage', 'forge.fast.settings.json');
+  fs.writeFileSync(settingsFile, JSON.stringify({ sol62Context500k: false, defaultSpeed: 'native' }));
+  assert.equal(Object.hasOwn(new ForgeRegistry(options).settings('forge.fast'), 'sol62Context500k'), false);
+  assert.equal(new ForgeRegistry(options).settings('forge.fast').defaultSpeed, 'native');
   const overlay = () => JSON.parse(fs.readFileSync(applyFastModelSettings({ registry: new ForgeRegistry(options), codexHome: home, env: {} }).path)).models;
   const original = overlay();
   const reviewer = { auto_review_model_override: sol.slug };
-  assert.deepEqual(original[0], { ...sol, ...reviewer });
-  registry.settings('forge.fast', { sol62Context500k: true });
+  assert.deepEqual(original[0], { ...sol, ...reviewer, context_window: 500000 });
+  registry.settings('forge.fast', { sol62Context500k: false, defaultSpeed: 'native' });
+  assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(settingsFile)), 'sol62Context500k'), false);
   const on = overlay();
-  assert.deepEqual(on, [{ ...sol, ...reviewer, context_window: 500000 }, ...original.slice(1)]);
+  assert.deepEqual(on, original);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), catalog);
   registry.setEnabled('forge.fast', false);
-  assert.deepEqual(overlay()[0], sol);
+  assert.deepEqual(overlay()[0], { ...sol, context_window: 500000 });
   registry.setEnabled('forge.fast', true);
   sol.max_context_window = 320000;
   fs.writeFileSync(file, JSON.stringify(catalog));
   assert.deepEqual(overlay()[0], { ...sol, ...reviewer, context_window: 320000 });
-  registry.settings('forge.fast', { sol62Context500k: false });
-  assert.deepEqual(overlay()[0], { ...sol, ...reviewer });
+  assert.throws(() => registry.settings('forge.fast', { unknownSetting: true }), /未知设置/);
 });
 
-test('existing 6.2 descriptors retain provider windows, hidden status, instructions and restricted tiers', t => {
+test('existing 6.2 descriptors retain provider limits, hidden status, instructions and restricted tiers', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-gpt62-native-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const source = { models: ['gpt-6.2-sol', 'gpt-6.2-astra'].map(slug => ({ slug, display_name: 'Provider '+slug,
@@ -240,7 +265,8 @@ test('existing 6.2 descriptors retain provider windows, hidden status, instructi
     service_tiers: [{ id: 'flex', name: 'Provider tier', description: 'Provider limits' }] })) };
   fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify(source));
   const result = prepareModelCatalog({ codexHome: home });
-  assert.deepEqual(JSON.parse(fs.readFileSync(result.path)), source);
+  assert.deepEqual(JSON.parse(fs.readFileSync(result.path)), { models: [{ ...source.models[0], context_window: 128000 }, source.models[1]] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'models_cache.json'))), source);
 });
 
 test('both native network adapters forward the generated catalog as a model catalog override', async () => {

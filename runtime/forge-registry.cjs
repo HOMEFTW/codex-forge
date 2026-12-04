@@ -78,8 +78,10 @@ class ForgeRegistry {
   reviewed(id) {const entry=this.get(id,false);return entry.builtin&&!entry.manifest.permissions.includes('remote.control')||json(path.join(this.root,'plugin-reviews.json'),{})[id]?.fingerprint===entry.fingerprint;}
   settings(id, value) {
     const entry = this.get(id, false), file = path.join(this.root, 'storage', id + '.settings.json');
+    const current = input => id === 'forge.fast' && input && typeof input === 'object' && !Array.isArray(input)
+      ? Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'sol62Context500k')) : input;
     if (value !== undefined) {
-      const validated = validateSettings(entry.manifest, value);
+      const validated = validateSettings(entry.manifest, current(value));
       if (id === 'forge.fast') require('./model-catalog.cjs').validateModelSelection(validated, { codexHome: this.codexHome });
       if (id === 'forge.prompt-prediction') {
         check(typeof validated.prompt === 'string' && validated.prompt.trim(), '预测偏好不能为空');
@@ -88,7 +90,7 @@ class ForgeRegistry {
       }
       atomic(file, validated);
     }
-    return validateSettings(entry.manifest, json(file, {}));
+    return validateSettings(entry.manifest, current(json(file, {})));
   }
   permission(id, name) { const e = this.get(id); check(e.manifest.permissions.includes(name), '插件未声明权限：'+name, 'PERMISSION_DENIED'); return e; }
   storage(id, op, key, value) {

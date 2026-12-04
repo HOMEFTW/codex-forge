@@ -29,3 +29,14 @@ test('Ultrafast IDs retain line breaks while editing and parse only on save and 
   assert.deepEqual(saved.ultrafastModels,['gpt-6.2-sol','gpt-6.2-astra']);
   render=mount(call);tree=await render();assert.equal(find(tree,'textarea').props.value,'gpt-6.2-sol\ngpt-6.2-astra');
 });
+
+test('Fast settings describe default Sol 500K without a checkbox or obsolete saved setting',async()=>{
+  let saved={defaultSpeed:'fast',enableTerra:true,sol62Context500k:false,hiddenModels:[],ultrafastModels:[]};
+  const call=async(method,args)=>{if(method==='settings')return saved;if(method==='fastModels')return [{id:'gpt-6.2-sol',name:'Sol'}];if(method==='saveSettings'){saved=JSON.parse(JSON.stringify(args.value));return saved;}throw Error(method);};
+  const render=mount(call),tree=await render(),rendered=JSON.stringify(tree);
+  assert(!rendered.includes('启用 GPT-6.2-Sol 的 500K 上下文'));
+  assert(rendered.includes('GPT-6.2-Sol 默认使用 500K 上下文'));
+  await button(tree,'保存设置').props.onClick();
+  assert.equal(Object.hasOwn(saved,'sol62Context500k'),false);
+  assert.deepEqual(saved,{defaultSpeed:'fast',enableTerra:true,hiddenModels:[],ultrafastModels:[]});
+});

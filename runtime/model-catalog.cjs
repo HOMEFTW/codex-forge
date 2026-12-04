@@ -66,7 +66,7 @@ function readModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.h
   return { source, catalog };
 }
 
-function configuredModels(catalog, { enableTerra = true, enable62Models = true, sol62Context500k = false, ultrafastModels = [] } = {}) {
+function configuredModels(catalog, { enableTerra = true, enable62Models = true, ultrafastModels = [] } = {}) {
   const models = catalog.models.map(model => ({ ...model }));
   // Derive Terra before applying Sol's per-model context override.
   const terra = enableTerra ? terraDescriptor(models) : null;
@@ -93,12 +93,11 @@ function configuredModels(catalog, { enableTerra = true, enable62Models = true, 
     if (!terra.service_tiers?.some(tier => tier.id === 'priority')) terra.service_tiers = [...(terra.service_tiers || []), { ...FAST_TIER }];
   }
   models.push(...gpt62);
-  if (sol62Context500k) {
-    const sol = models.find(model => model.slug === 'gpt-6.2-sol');
-    if (sol) {
-      const limit = sol.max_context_window;
-      sol.context_window = Number.isSafeInteger(limit) && limit > 0 ? Math.min(CONTEXT_WINDOW, limit) : CONTEXT_WINDOW;
-    }
+  // Sol's default window is independent of the Fast plugin's optional settings.
+  const sol = models.find(model => model.slug === 'gpt-6.2-sol');
+  if (sol) {
+    const limit = sol.max_context_window;
+    sol.context_window = Number.isSafeInteger(limit) && limit > 0 ? Math.min(CONTEXT_WINDOW, limit) : CONTEXT_WINDOW;
   }
   for (const model of models) if (ultrafastModels.includes(model.slug) && !model.service_tiers?.some(tier => tier.id === 'ultrafast')) {
     model.service_tiers = [...(model.service_tiers || []), { ...ULTRA_TIER }];
@@ -137,8 +136,10 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
     for(const source of sources.filter(s=>s.enabled))for(const id of source.models){
       const known=models.find(m=>m.slug===id)||template;
       const levels=source.reasoningLevels?.[id];
+      const contextWindow=source.contextWindows?.[id];
       models.push({...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:'list',supported_in_api:true,upgrade:null,availability_nux:null,
         ...(!models.some(m=>m.slug===id)?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{}),
+        ...(Number.isSafeInteger(contextWindow)&&contextWindow>0?{context_window:contextWindow,max_context_window:contextWindow}:{}),
         ...(levels?.length?{supported_reasoning_levels:levels.map(effort=>({effort,description:effort})),default_reasoning_level:levels.includes('medium')?'medium':levels[0]}:{})});
     }
   }

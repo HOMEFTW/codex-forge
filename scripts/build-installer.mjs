@@ -42,7 +42,7 @@ function walk(directory, relative = '') {
 
 function assertForgeOnly(files) {
   for (const file of files) {
-    if (/(?:^|\/)(?:ChatGPT\.exe|Codex\.exe|app\.asar|node\.exe)$|\.(?:msix|msixbundle)$/i.test(file.relative)) {
+    if (/(?:^|\/)(?:ChatGPT\.exe|Codex\.exe|app\.asar|webview\.asar|node\.exe)$|\.(?:msix|msixbundle)$/i.test(file.relative)) {
       throw Error(`官方客户端文件混入 Forge 安装包：${file.relative}`);
     }
   }
@@ -55,6 +55,7 @@ function preparePayload() {
     'forge.config.json', 'adapters', 'runtime', 'bundles', 'assets/codex-forge.ico', 'dist/fast-extension',
     'dist/CodexForge.exe', 'dist/CodexForge.exe.config', 'scripts/build-client.mjs',
     'scripts/native-tabs-patch.mjs', 'scripts/native-fast-patch.mjs', 'scripts/native-settings-patch.mjs', 'scripts/native-rspack-patch.mjs', 'scripts/native-nov09-patch.mjs', 'scripts/native-nov12-patch.mjs', 'scripts/native-nov16-patch.mjs', 'scripts/native-nov23-patch.mjs', 'scripts/native-nov23-main.mjs', 'scripts/native-nov25-patch.mjs', 'scripts/native-nov25-main.mjs', 'scripts/native-nov09-main.mjs', 'scripts/native-windows-cua.mjs',
+    'scripts/native-dec03-patch.mjs', 'scripts/native-dec03-main.mjs', 'scripts/native-webview-asar.mjs',
     'scripts/native-remote-approvals.mjs', 'scripts/native-model-sources-patch.mjs', 'scripts/Launch-Codex-Forge.ps1', 'scripts/verify-official.ps1', 'README.md', 'LICENSE', 'docs',
     'sdk', 'examples', 'CODEG-SKILLS-NOTICES.md'
   ]) copy(item);

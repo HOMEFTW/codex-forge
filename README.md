@@ -2,24 +2,24 @@
 
 Codex Forge 是面向 Windows Codex 客户端的第三方插件宿主，将模型配置、信息统计、记忆管理、画布、待办和智能体协作集中到原生界面中。它为内置及独立插件提供统一的安装管理、设置入口、会话输出和版本兼容检查。
 
-当前版本 **0.9.3 / Forge API 7**，适配官方客户端 **26.1120.5083.0（Windows x64，MSIX 身份版本）**。[适配与验证说明](docs/CLIENT-26.1120.5083.0.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
+当前版本 **0.9.4 / Forge API 7**，适配官方客户端 **26.1123.13983.0（Windows x64，MSIX 身份版本）**。[适配与验证说明](docs/CLIENT-26.1123.13983.0.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
 
 [下载安装包](https://github.com/HOMEFTW/codex-forge/releases/latest) · [更新日志与版本索引](docs/CHANGELOG.md) · [从零开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md) · [API 参考](docs/PLUGIN-API.md)
 
-支持[多个 API Key 与模型来源](docs/multi-api-sources.md)，可组合订阅或默认 API 与额外 Responses Key，并在客户端或配套网页按来源选择模型。
+支持[多个 API Key 与模型来源](docs/multi-api-sources.md)，可组合订阅或默认 API 与额外 Responses Key，并在客户端或配套网页按来源选择模型。0.9.4 支持为每个额外来源的每个模型单独设置上下文大小，留空跟随默认值。
 
 0.9.3 修复网页新建对话自动命名：首条消息被后端接受后，客户端在后台生成并保存短标题，网页和桌面同步显示。现有网页与中转服务可继续使用，安装新版客户端并完整重启后生效。
 
-| 下载 0.9.3 | 用途 |
+| 下载 0.9.4 | 用途 |
 | --- | --- |
-| [Windows MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codex-Forge-0.9.3-Windows.msi) | 推荐用于首次安装及已有安装版升级。 |
-| [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codex-Forge-0.9.3-Windows-Portable.zip) | 解压后运行，无需 MSI 安装。 |
-| [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codex-Forge-0.9.3-Updater.exe) | 可选备用工具，选择已有 Forge 安装目录后检查、下载或修复。 |
-| [Codeg 技能包 0.2.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Codeg-Skills-0.2.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
-| [星枢 Nexus 0.4.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/Nexus-0.4.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
-| [智能体 MCP 连接器 1.0.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/codex-forge-agent-connector-1.0.0.tgz) | 可选独立包；客户端已内置连接器，可在智能体协作页面配置接入。 |
+| [Windows MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codex-Forge-0.9.4-Windows.msi) | 推荐用于首次安装及已有安装版升级。 |
+| [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codex-Forge-0.9.4-Windows-Portable.zip) | 解压后运行，无需 MSI 安装。 |
+| [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codex-Forge-0.9.4-Updater.exe) | 可选备用工具，选择已有 Forge 安装目录后检查、下载或修复。 |
+| [Codeg 技能包 0.2.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codeg-Skills-0.2.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
+| [星枢 Nexus 0.4.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Nexus-0.4.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
+| [智能体 MCP 连接器 1.0.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/codex-forge-agent-connector-1.0.0.tgz) | 可选独立包；客户端已内置连接器，可在智能体协作页面配置接入。 |
 
-[SHA-256 校验文件](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.3/SHA256SUMS.txt) · [完整发布说明](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.3)
+[SHA-256 校验文件](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/SHA256SUMS.txt) · [完整发布说明](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.4)
 
 Forge API 7 提供网页插件注册、受控面板与接口调用，以及复用桌面设置的网页草稿预测，详见 [API 7 契约](docs/API-7-WEB-PLUGINS.md)。Forge API 6 提供受权限控制的远程聊天接口，内置网页聊天插件复用正在运行的桌面连接。详见 [API 6 契约与升级](docs/API-6-REMOTE-CHAT.md)。已有 API 5 提供插件市场、多来源目录、公共业务服务、会话与模型接口、可信 Node 后端、工具、钩子、流式取消、后台任务、界面插槽、主题及快捷键。详见 [API 5 迁移](docs/API-5-MIGRATION.md)、[SDK](docs/API-5-SDK.md) 与 [实现和验收](docs/API-5-IMPLEMENTATION.md)。API 1–6 的既有协议继续兼容，插件作者仍需声明覆盖目标 Forge 版本的兼容范围。
 
@@ -32,7 +32,7 @@ Forge API 7 提供网页插件注册、受控面板与接口调用，以及复�
 | API 6 远程聊天 | 全局 Node 后端读取历史、发送/追加/停止、动态模型与速度、后台事件和人工请求；[接口契约](docs/API-6-REMOTE-CHAT.md)。 |
 | API 5 开发接口 | 公共业务服务、会话与模型、可信 Node 后端、跨插件服务与 MCP 工具、钩子、流式取消、后台/定时任务、7 类界面插槽和受权 IO；[开发与迁移](docs/API-5-MIGRATION.md)。 |
 | Fast 与模型配置 | 支持多个 Responses API Key，按来源选择模型、逐模型配置思考档位；“帮我审批”沿用当前模型和 Key。控制模型显示及默认速度，支持 [GPT-6.2-Sol / Astra](docs/MODELS-6.2.md)、GPT-6.1-Terra、Fast 和独立 Ultrafast。保存配置并完整重启后生效，实际能力取决于服务商。 |
-| Sol 独立 500K 上下文 | 保留 GPT-6.1-Sol 的独立窗口。GPT-6.2-Sol 可在“Fast 与模型配置”中单独开启 500K，默认关闭，保存并完整重启后生效。客户端预留 5% 时可用 475,000 tokens，实际长输入能力取决于服务商。 |
+| Sol 独立 500K 上下文 | 0.9.4 起 GPT-6.2-Sol 默认使用 500K，移除插件开关；旧版关闭设置自动失效。额外 API 来源可逐模型自定义窗口，未自定义时沿用默认及服务商声明的更低上限；保留 GPT-6.1-Sol 独立窗口。客户端预留 5% 时 500K 可用 475,000 tokens，实际长输入能力取决于服务商。 |
 | 信息统计 | 左栏显示 Agent 速度与模型指纹；右侧提供 Token、上下文、配置变更和检测历史。使用 lm-detector 参考库与离线评分器，保留手动检测，支持默认关闭的空闲自动检测和同配置 24 小时缓存；收录范围、共享类别与思考强度差异见[检测说明](docs/INFORMATION-STATS.md)。 |
 | 自动提示词预测 | 当前本地回合完成后，使用该对话实际模型和提供方的 low 档预测下一句；空输入框显示灰字，Tab 写入草稿，Esc 关闭，由用户自行发送。Pro 原生预测开启时自动暂停本插件，关闭后恢复；可在插件设置中关闭或调整提示词，调用可能消耗额度。 |
 | 记忆管理 | 搜索双记忆目录，按来源、分类和时间筛选；支持自定义备注编辑、重命名、删除、草稿保留与冲突保护。 |

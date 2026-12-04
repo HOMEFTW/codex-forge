@@ -10,6 +10,8 @@ import { patchNov09Main, patchNov09Metadata, patchNativePredictionPolicy } from 
 import { patchModelSources } from './native-model-sources-patch.mjs';
 import { patchNov23Network, patchNov23Metadata } from './native-nov23-main.mjs';
 import { patchNov25Network } from './native-nov25-main.mjs';
+import { patchDec03Network, patchDec03RemoteHost, patchDec03RemoteMain, patchDec03ModelSources } from './native-dec03-main.mjs';
+import { patchWebviewAsar } from './native-webview-asar.mjs';
 import { patchRemoteApprovalHost, patchRemoteApprovalMain } from './native-remote-approvals.mjs';
 import { patchRspackMember, patchRspackIndex } from './native-rspack-patch.mjs';
 const root = path.resolve(import.meta.dirname, '..');
@@ -23,9 +25,11 @@ const target = path.resolve(process.argv[3] || path.join(root, 'release', 'packa
 // 该字段时才回退到符号判断。members 必须由适配器提供：静默回退到 legacy 文件名
 // 会把旧补丁套到新客户端上。
 const nativeVersion = adapter.patchSet || (adapter.nativeSymbols?.registryMap === 'QL' ? 'legacy' : 'current');
-assert(['legacy', 'current', 'oct23', 'oct27', 'oct27b', 'oct29', 'nov09', 'nov12', 'nov16', 'nov23', 'nov25'].includes(nativeVersion), `适配器 patchSet 无效：${nativeVersion}`);
-const modernMain = ['nov09', 'nov12', 'nov16', 'nov23', 'nov25'].includes(nativeVersion);
-const rspackAdapter = ['oct29', 'nov09', 'nov12', 'nov16', 'nov23', 'nov25'].includes(nativeVersion);
+assert(['legacy', 'current', 'oct23', 'oct27', 'oct27b', 'oct29', 'nov09', 'nov12', 'nov16', 'nov23', 'nov25', 'dec03'].includes(nativeVersion), `适配器 patchSet 无效：${nativeVersion}`);
+const modernMain = ['nov09', 'nov12', 'nov16', 'nov23', 'nov25', 'dec03'].includes(nativeVersion);
+const rspackAdapter = ['oct29', 'nov09', 'nov12', 'nov16', 'nov23', 'nov25', 'dec03'].includes(nativeVersion);
+const externalWebview = nativeVersion === 'dec03';
+if (externalWebview) assert.equal(adapter.webviewArchive, 'webview.asar');
 const currentAdapter = nativeVersion !== 'legacy';
 const members = adapter.members;
 if (modernMain) assert(members?.metadataGeneration, '适配器必须声明标题生成模块');
@@ -83,8 +87,8 @@ for (const { member, entry, offset } of all) {
     changed=Buffer.from(patchSettingsPage(original.toString(),{version:nativeVersion}));
   } else if(!process.env.FAST_NO_PATCH && member===members.visibleSettings) {
     changed=Buffer.from(patchSettingsVisibility(original.toString(),{version:nativeVersion}));
-  } else if (!process.env.FAST_NO_PATCH && ['nov23', 'nov25'].includes(nativeVersion) && [members.network, members.networkHost].includes(member)) {
-    changed = Buffer.from((nativeVersion === 'nov25' ? patchNov25Network : patchNov23Network)(original.toString(), member === members.networkHost));
+  } else if (!process.env.FAST_NO_PATCH && ['nov23', 'nov25', 'dec03'].includes(nativeVersion) && [members.network, members.networkHost].includes(member)) {
+    changed = Buffer.from((nativeVersion === 'dec03' ? patchDec03Network : nativeVersion === 'nov25' ? patchNov25Network : patchNov23Network)(original.toString(), member === members.networkHost));
   } else if (!process.env.FAST_NO_PATCH && member === members.network && ['oct27', 'oct27b', 'oct29', 'nov09', 'nov12', 'nov16'].includes(nativeVersion)) {
     changed = Buffer.from(patchOct27Network(original.toString(), { version: modernMain ? 'nov09' : nativeVersion }));
   } else if (!process.env.FAST_NO_PATCH && modernMain && member === 'package.json') {
@@ -102,12 +106,14 @@ for (const { member, entry, offset } of all) {
     changed = Buffer.from(sourceText.slice(0, start) + withCatalog + sourceText.slice(end));
   }
   if (!process.env.FAST_NO_PATCH && member === adapter.members.desktopFeatures) changed = Buffer.from(patchNov09Main(original.toString(), member));
-  if (!process.env.FAST_NO_PATCH && member === members.metadataGeneration) changed = Buffer.from((['nov23', 'nov25'].includes(nativeVersion) ? patchNov23Metadata : patchNov09Metadata)(original.toString()));
+  if (!process.env.FAST_NO_PATCH && member === members.metadataGeneration) changed = Buffer.from((['nov23', 'nov25', 'dec03'].includes(nativeVersion) ? patchNov23Metadata : patchNov09Metadata)(original.toString()));
   if (!process.env.FAST_NO_PATCH && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchNativePredictionPolicy(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === members.networkHost) changed = Buffer.from(patchRemoteApprovalHost(original.toString(), changed.toString()));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === members.networkHost) changed = Buffer.from(patchModelSources(changed.toString()));
 
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchRemoteApprovalMain(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
+  if (!process.env.FAST_NO_PATCH && nativeVersion === 'dec03' && member === members.networkHost) changed = Buffer.from(patchDec03ModelSources(patchDec03RemoteHost(original.toString(), changed.toString())));
+  if (!process.env.FAST_NO_PATCH && nativeVersion === 'dec03' && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchDec03RemoteMain(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!changed.equals(original)) {
     assert(entry.integrity?.algorithm === 'SHA256');
     const blockSize = entry.integrity.blockSize;
@@ -118,14 +124,14 @@ for (const { member, entry, offset } of all) {
   entry.size = changed.length; entry.offset = String(position); position += changed.length; payloads.push(changed);
 }
 const expectedMembers = process.env.FAST_NO_PATCH ? [] : [
-  'webview/index.html', '.vite/build/early-bootstrap.js', '.vite/build/preload.js',
-  ...(rspackAdapter ? rspackMembers : [members.renderer, members.settingsPage, members.visibleSettings]), members.network,
+  ...(!externalWebview ? ['webview/index.html'] : []), '.vite/build/early-bootstrap.js', '.vite/build/preload.js',
+  ...(externalWebview ? [] : rspackAdapter ? rspackMembers : [members.renderer, members.settingsPage, members.visibleSettings]), members.network,
   ...(modernMain ? ['package.json', members.desktopFeatures, members.metadataGeneration] : []),
-  ...(['nov23', 'nov25'].includes(nativeVersion) ? [members.networkHost] : []),
+  ...(['nov23', 'nov25', 'dec03'].includes(nativeVersion) ? [members.networkHost] : []),
   ...(members.workspaceRenderer ? [members.workspaceRenderer] : []),
 ];
 assert.deepEqual(modifications.map(item => item.member).sort(), expectedMembers.sort(), 'Native patch member set changed');
-if (!process.env.FAST_NO_PATCH) {
+if (!process.env.FAST_NO_PATCH && !externalWebview) {
   header.files.webview.files['fast-canvas'] = { files: {} };
   for (const name of fs.readdirSync(path.join(root, 'dist', 'fast-extension', 'ui'))) {
     const bytes = fs.readFileSync(path.join(root, 'dist', 'fast-extension', 'ui', name));
@@ -143,11 +149,25 @@ const fd = fs.openSync(path.join(target, 'app', 'resources', 'app.asar'), 'w');
 const digest = crypto.createHash('sha256');
 for (const buffer of [prefix, ...payloads]) { fs.writeSync(fd, buffer); digest.update(buffer); }
 fs.closeSync(fd);
+let webviewResult;
+if (!process.env.FAST_NO_PATCH && externalWebview) {
+  const uiDir=path.join(root,'dist','fast-extension','ui');
+  webviewResult=patchWebviewAsar(fs.readFileSync(path.join(source,'resources',adapter.webviewArchive)),adapter,fs.readFileSync(path.join(root,'runtime/native-tabs-renderer.js'),'utf8'),fs.readdirSync(uiDir).map(name=>({name,bytes:fs.readFileSync(path.join(uiDir,name))})));
+  fs.writeFileSync(path.join(target,'app','resources',adapter.webviewArchive),webviewResult.archive);
+  modifications.push(...webviewResult.modifications);
+}
 const exe = fs.readFileSync(path.join(source, 'ChatGPT.exe'));
 assert.equal(hash(exe), adapter.baseExecutableSHA256);
 const oldHash = hash(oldJSON), newHash = hash(json), at = exe.indexOf(Buffer.from(oldHash));
 assert(at >= 0 && exe.indexOf(Buffer.from(oldHash), at + 1) < 0);
-Buffer.from(newHash).copy(exe, at); fs.writeFileSync(path.join(target, 'app', 'ChatGPT.exe'), exe);
+Buffer.from(newHash).copy(exe, at);
+let webviewIntegrityOffset;
+if (webviewResult) {
+  webviewIntegrityOffset=exe.indexOf(Buffer.from(webviewResult.oldHeaderSHA256));
+  assert(webviewIntegrityOffset>=0 && exe.indexOf(Buffer.from(webviewResult.oldHeaderSHA256),webviewIntegrityOffset+1)<0,'Webview EXE integrity anchor changed');
+  Buffer.from(webviewResult.headerSHA256).copy(exe,webviewIntegrityOffset);
+}
+fs.writeFileSync(path.join(target, 'app', 'ChatGPT.exe'), exe);
 // Replace the extension directory instead of merging into it, so files removed
 // from runtime/ (for example the retired apply-update.ps1) cannot survive in a
 // rebuilt client.
@@ -161,6 +181,7 @@ fs.copyFileSync(path.join(root,'assets','codex-forge.ico'),path.join(target,'cod
 const oldCmd=path.join(target,'Start-Codex-Forge.cmd');if(fs.existsSync(oldCmd))fs.unlinkSync(oldCmd);
 if (!process.env.FAST_NO_PATCH && modernMain) installCua(source, path.join(target,'app'), path.join(root,'runtime'), adapter.cuaGlobalsSHA256);
 const manifest = { product: 'Codex Forge', forgeVersion: config.version, apiVersion:config.apiVersion, fullInstallation:true, forgePayloadSHA256, sourceMSIXVersion: config.codexVersion, sourceBuildVersion: config.codexBuildVersion || adapter.codexBuildVersion || config.codexVersion, baseASARSHA256: hash(base), asarSHA256: digest.digest('hex'), headerSHA256: newHash, executableSHA256: hash(exe), executableIntegrityOffset: at, integrityChecksEnabled: true, fusesChanged: false, modifications };
+if (webviewResult) Object.assign(manifest,{baseWebviewASARSHA256:adapter.baseWebviewASARSHA256,webviewAsarSHA256:webviewResult.asarSHA256,webviewHeaderSHA256:webviewResult.headerSHA256,webviewExecutableIntegrityOffset:webviewIntegrityOffset});
 const files=[];function inventory(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())inventory(file);else if(file!==path.join(target,'forge-install.json'))files.push({path:path.relative(target,file).replaceAll('\\','/'),bytes:fs.statSync(file).size,sha256:hash(fs.readFileSync(file))});}}inventory(target);manifest.files=files;
 fs.writeFileSync(path.join(target,'forge-install.json'),JSON.stringify(manifest,null,2));
 console.log(JSON.stringify({...manifest,files:manifest.files.length}, null, 2));

@@ -26,6 +26,13 @@ function reasoningLevels(value,models){
     return [id,REASONING_LEVELS.filter(level=>levels.includes(level))];
   }));
 }
+function contextWindows(value,models){
+  if(!value||typeof value!=='object'||Array.isArray(value))fail('模型上下文配置无效');
+  return Object.fromEntries(Object.entries(value).map(([id,size])=>{
+    if(!models.includes(id)||!Number.isSafeInteger(size)||size<=0)fail('请为已选择的模型填写有效的上下文大小（正整数 tokens）');
+    return [id,size];
+  }));
+}
 const encodeModel=(id,model)=>PREFIX+id+'/'+Buffer.from(model).toString('base64url');
 function decodeModel(value){
   if(typeof value!=='string'||!value.startsWith(PREFIX))return null;
@@ -53,12 +60,13 @@ class ModelSources{
   list(){return this.data().sources.map(({secret,...value})=>({...value,hasKey:!!secret}));}
   identity(id){const value=this.data().sources.find(x=>x.id===id&&x.enabled);return value?crypto.createHash('sha256').update(JSON.stringify([value.id,value.baseUrl,value.secret])).digest('hex'):'';}
   save(args){
-    if(!args||Object.keys(args).some(k=>!['id','name','baseUrl','modelsUrl','models','apiKey','enabled','reasoningLevels'].includes(k)))fail('API 来源参数无效');
+    if(!args||Object.keys(args).some(k=>!['id','name','baseUrl','modelsUrl','models','apiKey','enabled','reasoningLevels','contextWindows'].includes(k)))fail('API 来源参数无效');
     const data=this.data(),previous=args.id?data.sources.find(x=>x.id===args.id):null;if(args.id&&!previous)fail('API 来源已删除');
     if(typeof args.name!=='string'||!args.name.trim()||args.name.length>60||/[\x00-\x1f]/.test(args.name))fail('请输入 1–60 字的来源名称');
     if(data.sources.length>=20&&!previous)fail('最多保存 20 个 API 来源');
     const value={id:previous?.id||crypto.randomBytes(12).toString('hex'),name:args.name.trim(),baseUrl:endpoint(args.baseUrl),modelsUrl:args.modelsUrl?modelUrls(args.baseUrl,args.modelsUrl)[0]:'',models:modelIds(args.models||[]),enabled:args.enabled!==false,secret:previous?.secret};
     value.reasoningLevels=reasoningLevels(args.reasoningLevels??Object.fromEntries(Object.entries(previous?.reasoningLevels||{}).filter(([id])=>value.models.includes(id))),value.models);
+    value.contextWindows=contextWindows(args.contextWindows===undefined?Object.fromEntries(Object.entries(previous?.contextWindows||{}).filter(([id])=>value.models.includes(id))):args.contextWindows,value.models);
     if(args.apiKey!==undefined&&args.apiKey!==''){
       if(typeof args.apiKey!=='string'||args.apiKey.length>8192||/[\s\x00-\x1f\x7f]/.test(args.apiKey))fail('API Key 格式无效');
       if(!this.credentials?.isEncryptionAvailable())fail('系统凭据加密不可用，未保存 API Key');

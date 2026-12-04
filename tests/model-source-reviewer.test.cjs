@@ -16,6 +16,6 @@ test('enabled Fast binds native reviewers to the exact selected model and source
  assert.deepEqual(models[0].guardian,{...guardian,computer_use:'synchronous'},'keep native coverage while requiring full review');
  for(const source of sources)for(const id of source.models)assert(models.some(m=>m.slug===encodeModel(source.id,id)&&m.auto_review_model_override===m.slug));
  assert.deepEqual(fs.readFileSync(sourceFile),original);
- enabled=false;const disabled=read();assert.deepEqual(disabled,catalog.models);assert(!disabled.some(m=>m.slug.startsWith('forge-source/')));
+ enabled=false;const disabled=read();assert.deepEqual(disabled,catalog.models.map(model=>model.slug==='gpt-6.2-sol'?{...model,context_window:500000}:model));assert(!disabled.some(m=>m.slug.startsWith('forge-source/')));
  enabled=true;assert(read().every(m=>m.auto_review_model_override===m.slug));
 });

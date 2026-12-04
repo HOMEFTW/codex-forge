@@ -4,7 +4,7 @@ import ModelSources from './model-sources.jsx';
 export default function FastModelSettings({plugin,call}) {
   const [value,setValue]=useState(null),[models,setModels]=useState(null),[error,setError]=useState(''),[listError,setListError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false),[revision,setRevision]=useState(0);
   const [ultrafastText,setUltrafastText]=useState('');
-  function load(result){setValue(result);setUltrafastText((result.ultrafastModels||[]).join('\n'));}
+  function load(result){const settings={...result};delete settings.sol62Context500k;setValue(settings);setUltrafastText((settings.ultrafastModels||[]).join('\n'));}
   useEffect(()=>{let live=true;call('settings',{id:plugin.id}).then(result=>live&&load(result)).catch(e=>live&&setError(e.message));return()=>{live=false;};},[plugin.id]);
   useEffect(()=>{
     if(!value)return;
@@ -27,7 +27,7 @@ export default function FastModelSettings({plugin,call}) {
       <label>默认速度<select value={value.defaultSpeed} disabled={saving} onChange={e=>change({defaultSpeed:e.target.value})}><option value="fast">Fast（默认）</option><option value="ultrafast">Ultrafast</option><option value="native">跟随客户端选择</option></select></label>
       <label className="forge-fast-toggle"><input type="checkbox" checked={value.enableTerra} disabled={saving} onChange={e=>change({enableTerra:e.target.checked})}/><span>启用 GPT-6.1-Terra 模型与 Fast 支持</span></label>
       <p className="forge-muted">补齐 Terra 模型和 Fast 档位。Fast 的实际可用性与计费由模型服务决定。</p>
-      <label className="forge-fast-toggle"><input type="checkbox" checked={value.sol62Context500k} disabled={saving} onChange={e=>change({sol62Context500k:e.target.checked})}/><span>启用 GPT-6.2-Sol 的 500K 上下文</span></label>
+      <p className="forge-muted">GPT-6.2-Sol 默认使用 500K 上下文，无需开启；若服务商声明更低的最大窗口，则遵循该上限。</p>
       <label>额外启用 Ultrafast 的模型（每行一个模型 ID）<textarea value={ultrafastText} disabled={saving} onChange={e=>{setUltrafastText(e.target.value);setNotice('');setError('');}}/></label>
       <p className="forge-muted">模型目录自带的 Ultrafast 会自动显示。若自定义服务支持该档位，可在此补充模型 ID；发送独立的 ultrafast 参数，服务不支持时可能拒绝请求。</p>
       <div className="forge-model-heading"><h3>对话中可选择的模型</h3><span>{models?`${visible} / ${models.length} 个显示`:''}</span></div>
