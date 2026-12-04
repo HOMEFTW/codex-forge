@@ -6,8 +6,9 @@ const ts = require('typescript');
 const {createNativeConnection} = require('./remote-chat-host.cjs');
 const {open} = require('../../runtime/remote-approvals-native.cjs');
 async function createNativeApprovalHost({sourcePath = process.env.FORGE_NATIVE_HOST_MODULE} = {}) {
-  if (!sourcePath) throw Error('Set FORGE_NATIVE_HOST_MODULE to verified 26.1120 app-server-host.js');
+  if (!sourcePath) throw Error('Set FORGE_NATIVE_HOST_MODULE to a verified 26.1120 or 26.1123 app-server-host.js');
   const source = fs.readFileSync(sourcePath,'utf8');
+  if (crypto.createHash('sha256').update(source).digest('hex') === '36cd8585dca2c9c1f21f925dc737c2250ed6f8ef29e3a1a30352331cb98dd540') return require('./remote-approval-host-dec03.cjs').createDec03ApprovalHost(sourcePath);
   if (crypto.createHash('sha256').update(source).digest('hex') !== '1a27128021253ea901a0edab2fc5013920104ca1ad73d7ff7fc4df6e0098cf46') throw Error('Native module hash mismatch');
   const {patchRemoteApprovalHost} = await import('../../scripts/native-remote-approvals.mjs');
   const patched = patchRemoteApprovalHost(source);

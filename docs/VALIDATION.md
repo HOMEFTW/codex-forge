@@ -1,5 +1,13 @@
 # Forge 验证记录
 
+## 0.9.4 网页人工审批订阅修复（2026-12-04，同版本修订）
+
+- 正式 0.9.4 / Codex `26.1123.13983.0` 的 ASAR 审批入口已注入，runtime 与源码逐字一致。故障来自 `native-dec03-main.mjs` 将 `RD` 当作订阅类；该版本 `RD` 实际是请求判定函数。通过已核验官方模块的真实生成入口复现 `TypeError: lease.subscribe is not a function`，随后改用同一原生 control 的 `watchWait/subscribeAuthChanges` 使用的 `li`。未修改网页接口、审批权限或原生风险策略。
+- 新增该版本 SHA 固定的 manager/router/公开审批动作/RPC 夹具，执行实际注入的 `openForgeRemoteApprovals`；沿用旧版夹具时原先跳过了这个符号绑定，因此未捕获此次适配回归。修复后定向 **57/57 通过，0 失败、0 跳过**，其中新版原生审批 **13 项**：显式人工确认、执行绑定、请求/账户身份、权限范围、最终发送撤权、回合过期、断线及桌面并发、真实 control/RPC 订阅，以及初始化从 unavailable 转 ready 并恢复已有待请求。命令：`FORGE_NATIVE_HOST_MODULE=<已核验新版 app-server-host.js> node --test --test-concurrency=2 tests/api6*.test.cjs tests/dec03-adapter.test.cjs tests/integration/api6-native-approvals.cjs`。
+- 本地修复候选只更新 `app.asar`、匹配头部摘要的 `ChatGPT.exe` 及 `forge-install.json`；ASAR **691 个成员、689 个完整性块**核对通过，仅一个原生成员变化。独立副本上的只读预检、应用、回退、源文件摘要不符拒绝 **4 项**通过，临时副本已删除。记录在忽略目录 `output/approval-094/`。
+- 用户明确授权后，备份并成组替换正式客户端三个文件、完整重启；安装后摘要一致，配对配置和插件权限逐字未变。2026-12-04 11:18 香港时间，通过既有生产 HTTPS/WSS 只读核验：API7、`approvalStatus.state=ready`、五种人工审批方法齐全、pending 为空。未发模型请求或审批响应，用户也确认网页审批连接正常。备份及结果保存在 `output/approval-094/backup-installed-20261204-111508-191`、`production-install-status.json`、`production-verification.json`。
+- 按用户要求保持 0.9.4/API7，重新打包修订安装包；网页接口及静态资源无需更新。此安装动作验证的是精确修复文件应用，后续新 MSI 的覆盖行为按其独立包审计记录说明。
+
 ## 0.9.4 / API 7 发布核验（2026-12-04）
 
 - 发布沿用下方逐模型上下文实现的串行全量 **766/766**，以及原生窗口与 1440px/390px 浏览器验收。本轮发布收尾只同步文档和网页插件清单，未重跑无变化的全量测试。

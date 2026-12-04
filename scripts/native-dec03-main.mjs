@@ -19,7 +19,9 @@ export function patchDec03Network(source, host = false) {
 export function patchDec03RemoteHost(original, patched = original) {
   assert.equal(createHash('sha256').update(original).digest('hex'), '36cd8585dca2c9c1f21f925dc737c2250ed6f8ef29e3a1a30352331cb98dd540', 'Dec 03 remote approval host module changed');
   const open = 'openClient(){return this.#P(),new SM(()=>(this.#P(),this.#C),"client",this.#_)}';
-  patched = replace(patched, open, open + 'openForgeRemoteApprovals(){return this.#P(),require(require("node:path").join(process.resourcesPath,"fast-extension/remote-approvals-native.cjs")).open({manager:this.#C,router:this.#R,assertCurrent:this.#P,lease:RD})}openForgeRemoteTitles(){return this.#P(),require(require("node:path").join(process.resourcesPath,"fast-extension/remote-titles-native.cjs")).open({manager:this.#C,assertCurrent:this.#P})}');
+  // Match SF.watchWait/subscribeAuthChanges: RD is a request predicate, while
+  // li owns subscriptions and their RPC/disposal lifecycle in this build.
+  patched = replace(patched, open, open + 'openForgeRemoteApprovals(){return this.#P(),require(require("node:path").join(process.resourcesPath,"fast-extension/remote-approvals-native.cjs")).open({manager:this.#C,router:this.#R,assertCurrent:this.#P,lease:li})}openForgeRemoteTitles(){return this.#P(),require(require("node:path").join(process.resourcesPath,"fast-extension/remote-titles-native.cjs")).open({manager:this.#C,assertCurrent:this.#P})}');
   patched = replace(patched, 'async sendResponse(e,t,r=!1){let n=this.requests.get(t.id);', 'async sendResponse(e,t,r=!1,forgeAuthorize){let n=this.requests.get(t.id);');
   patched = replace(patched, 'this.replies.send(e,t,n.admission,r)', 'this.replies.send(e,t,n.admission,r,forgeAuthorize)');
   patched = replace(patched, 'async send(e,t,r,n){if(n&&"connected"!==this.#Q.getConnectionState())', 'async send(e,t,r,n,forgeAuthorize){if(n&&"connected"!==this.#Q.getConnectionState())');

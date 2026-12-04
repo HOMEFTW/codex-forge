@@ -1,7 +1,7 @@
 'use strict';
 // Serializes every frame through the official RPC library; functions must cross
 // as capabilities, exactly as manager-control and final authorizer callbacks do.
-function loopback(rpc, bridge) {
+function loopback(rpc, bridge, nativeControl) {
   function endpoint() {
     const queue=[]; let resolve,reject,closed=false;
     return {encodingLevel:'structuredClonable',peer:null,
@@ -13,7 +13,7 @@ function loopback(rpc, bridge) {
   }
   const a=endpoint(),b=endpoint();a.peer=b;b.peer=a;
   class Control extends rpc.TF {openForgeRemoteApprovals(){return bridge;}openForgeRemoteTitles(){return bridge;}}
-  const server=new rpc.oB(b,new Control()),client=new rpc.oB(a);
+  const server=new rpc.oB(b,nativeControl ?? new Control()),client=new rpc.oB(a);
   return {control:client.getRemoteMain(),close(){a.abort();b.abort();},server,client};
 }
 module.exports={loopback};

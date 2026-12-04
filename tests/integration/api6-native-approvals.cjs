@@ -87,7 +87,7 @@ test('verification, browser account forms and connector URL consent stay visible
 });
 
 test('real native RPC bridge carries snapshot subscriptions and final user authorizer end-to-end',async t=>{
-  const h=await host(t),wire=loopback(h.rpc,h.bridge),service=new RemoteChat();
+  const h=await host(t),wire=loopback(h.rpc,h.bridge,h.control),service=new RemoteChat();
   t.after(()=>{service.dispose();wire.close();});
   service.bind({getConnectionState:()=> 'connected',registerInternalNotificationHandler:()=>()=>{},registerInternalConnectionStateHandler:()=>()=>{},registerInternalAuthenticatedPrincipalChangeHandler:()=>()=>{},sendAppServerRequest:async()=>({config:{}})});
   const instance={resource:{control:wire.control}};
@@ -99,4 +99,24 @@ test('real native RPC bridge carries snapshot subscriptions and final user autho
   const request=(await service.dispatch('remoteChat.pending',{})).requests[0];assert(request);
   assert.deepEqual(await service.respond({requestId:request.id,threadId:'background',result:{action:'accept',content:{}},userConfirmed:true}),{accepted:true});
   assert.equal(h.replies.length,1);assert.equal(h.replies[0].id,25);
+});
+
+test('native control initialization replaces unavailable bootstrap and restores an already pending request',async t=>{
+  const h=await host(t),wire=loopback(h.rpc,h.bridge,h.control),service=new RemoteChat();
+  t.after(()=>{service.dispose();wire.close();});
+  h.humanRequest(form(26));
+  service.bind({getConnectionState:()=> 'connected',registerInternalNotificationHandler:()=>()=>{},registerInternalConnectionStateHandler:()=>()=>{},registerInternalAuthenticatedPrincipalChangeHandler:()=>()=>{},sendAppServerRequest:async()=>({config:{}})});
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const instance={resource:{control:{openForgeRemoteApprovals:async()=>{await gate;return wire.control.openForgeRemoteApprovals();}}}};
+  service.attachManagers({subscribe:(_host,fn)=>{fn(instance);return()=>{};},getCurrent:()=>instance});
+  const initial=await service.bootstrap();assert.equal(initial.approvalStatus.state,'unavailable');
+  const waiting=service.events({after:initial.cursor,connectionEpoch:initial.connectionEpoch,waitMs:1000});
+  release();
+  assert.equal((await waiting).reset,true);
+  for(let i=0;i<30&&(!service.approvalsAvailable||!service.pending.size);i++)await tick();
+  assert.equal((await service.bootstrap()).approvalStatus.state,'ready');
+  const request=(await service.dispatch('remoteChat.pending',{})).requests[0];assert.equal(request.params.threadId,'background');
+  service.dispose();await tick();
+  h.humanRequest(form(27));await tick();assert.equal(service.pending.size,0);assert.equal(h.replies.length,0);
 });
