@@ -28,6 +28,25 @@ test('actual codex_apps execution binding rejects malformed/canonical mismatch; 
   assert.equal(await answer(h),true);assert.equal(h.replies.length,2);
 });
 
+test('command session acceptance and Computer Use persistence require matching native declarations',async t=>{
+  const h=await host(t);
+  h.humanRequest({id:31,method:'item/commandExecution/requestApproval',params:{threadId:'background',turnId:'T',availableDecisions:['accept','acceptForSession','decline','cancel']}});
+  assert.equal(await answer(h,{decision:'acceptForSession'}),true);
+  assert.equal(h.replies.at(-1).result.decision,'acceptForSession');
+  h.humanRequest({id:32,method:'item/commandExecution/requestApproval',params:{threadId:'background',turnId:'T',availableDecisions:['accept','decline']}});
+  await assert.rejects(answer(h,{decision:'acceptForSession'}),/未声明会话授权/);
+  assert.equal(await answer(h,{decision:'accept'}),true);
+  const cu=extra=>({id:33,method:'mcpServer/elicitation/request',params:{threadId:'background',turnId:'T',serverName:'node_repl',mode:'form',requestedSchema:{type:'object',properties:{}},_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',tool_name:'click',tool_params:{app:'fixture'},...extra}}});
+  h.humanRequest(cu({persist:'always'}));
+  assert.equal(await answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),true);
+  assert.equal(h.replies.at(-1).result._meta.persist,'always');
+  h.humanRequest(cu({persist:['session']}));
+  await assert.rejects(answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),/未声明此持久授权/);
+  assert.equal(await answer(h,{action:'accept',content:{},_meta:{persist:'session'}}),true);
+  h.humanRequest(cu({}));
+  await assert.rejects(answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),/未声明此持久授权/);
+});
+
 test('actual permissions action grants only requested scope for this turn; rejects expansion and session persistence',async t=>{
   const h=await host(t),permissions={network:{enabled:true},fileSystem:{write:['D:\\fixture']}};
   h.humanRequest({id:14,method:'item/permissions/requestApproval',params:{threadId:'background',turnId:'T',itemId:'tool',cwd:'D:\\fixture',startedAtMs:1,permissions}});

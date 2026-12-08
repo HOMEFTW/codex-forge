@@ -69,7 +69,7 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 
 ```json
 {
-  "apiVersion":6,"capabilityVersion":1,"hostId":"local","connected":true,
+  "apiVersion":7,"capabilityVersion":1,"hostId":"local","connected":true,
   "connectionEpoch":"opaque-connection-id","cursor":123,
   "defaults":{"model":"gpt-6.2-astra","effort":"medium","serviceTier":null,"cwd":"D:\\Code"},
   "methods":["model/list","thread/read"],
@@ -91,7 +91,9 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 
 after 是宿主事件序号，默认 0；waitMs 为 0–20000。每次回复至多约 480 KiB，cursor 指向本次实际交付的末项。插件应保存 cursor 与 connectionEpoch，并连续轮询。事件缓存上限 2048 项 / 4 MiB；缓存溢出、单事件超限、游标超前、连接或账户切换时返回 `reset:true` 和新的 cursor。此时重读 bootstrap、历史及 pending，再继续订阅。启动页面也应先读 pending。审批 manager 初始化完成同样会更新 epoch 并唤醒重同步，随后从原生快照恢复已有请求；页面据新的 bootstrap 清除初始化期间的 unavailable 提示。
 
-通知只从已有本机主连接订阅一次，覆盖后台未选中的聊天；不从多个 renderer 汇总，因此不会重复计入多窗口转发，同样文本的连续 delta 会保留。只转发原生连接实际收到的 thread/turn/item/hook/model/error 通知，不另启 app-server，也不修改初始化时的通知订阅策略。断开或账户变化会清空缓存及 pending；用户消息取消等待不会撤销已经发送的回合，停止回合须显式 `turn/interrupt`。
+通知只从已有本机主连接订阅一次，覆盖后台未选中的聊天；不从多个 renderer 汇总，因此不会重复计入多窗口转发，同样文本的连续 delta 会保留。只转发原生连接实际收到的 thread/turn/item/hook/model/error 通知，不另启 app-server，也不修改初始化时的通知订阅策略。断开会清空事件缓存及 pending；账户切换还会清空用量快照。用户消息取消等待不会撤销已经发送的回合，停止回合须显式 `turn/interrupt`。
+
+`forge.request('remoteChat.usageSnapshot', {threadId:'A'})` 返回最近收到的原生 `thread/tokenUsage/updated` 数据 `{threadId,tokenUsage}`；没有快照时返回 `null`。查询只读运行期缓存，不请求原生会话或模型。Forge 最多保留 512 个 thread 快照，客户端退出或账户切换时清空；网页可在加载旧会话时读取并自行持久缓存。
 
 ## 人工审批与用户输入
 
@@ -111,11 +113,11 @@ await forge.request('remoteChat.respond', {
 ```
 
 - 新的 manager 通道要求 `userConfirmed:true`，仅由用户对当前请求的明确点击/提交触发；重连或失败重试不得自动发送响应。
-- command/file 审批：`{decision:'accept'|'decline'|'cancel'}`，还需符合原生 availableDecisions；不开放会话或永久授权。
+- command/file 审批均须符合原生 availableDecisions。命令审批可能声明 `acceptForSession`，网页仅在原生列出该决定时显示，并按原生会话范围回复。
 - `item/permissions/requestApproval`：允许为 `{permissions:请求中的permissions,scope:'turn'}`；拒绝/取消为 `{permissions:{},scope:'turn'}`。此类型没有 decision/availableDecisions；不可扩大请求范围、改为 session 或关闭严格审查。
 - requestUserInput：`{answers:{问题ID:{answers:['回答']}}}`，拒绝未知问题 ID。
-- 普通 MCP form：`{action:'accept'|'decline'|'cancel',content?:...}`。接受前验证 requestedSchema；`codex_apps` 经原生公共审批方法执行原有绑定检查。额外 `_meta` 持久授权不开放。
-- Windows Computer Use 的 `requestComputerUseApproval` 经可信 `node_repl.createElicitation` 转成 MCP 表单，按上述单次人工响应处理。操作系统权限、`openai/userVerification`、浏览器账户/OTP、URL 授权和复杂专用表单继续在桌面处理；已进入 manager 的此类请求以 supported:false 提示。
+- 普通 MCP form：`{action:'accept'|'decline'|'cancel',content?:...}`。接受前验证 requestedSchema；`codex_apps` 经原生公共审批方法执行原有绑定检查。Computer Use 只有原生 `_meta.persist` 声明 `session` 或 `always` 时才可提交相应持久值。
+- Windows Computer Use 的 `requestComputerUseApproval` 经可信 `node_repl.createElicitation` 转成 MCP 表单；`_meta.persist` 声明 `always` 时显示“始终允许”，点击后发 `{action:'accept',content:{},_meta:{persist:'always'}}`。操作系统权限、`openai/userVerification`、浏览器账户/OTP、URL 授权和复杂专用表单继续在桌面处理；已进入 manager 的此类请求以 supported:false 提示。
 
 响应调用 manager 的公共审批方法，经原有 router、admission、`handleClientResponse` / `sendThreadResponse` 发送；最终发送前再次检查远端授权及原生账户/连接绑定。仅发送成功后应用原生审批界面完成状态；发送失败保留可处理的请求。桌面/远端并发不会重复交付。错误 threadId、过期、连接切换、停用或撤权会拒绝。
 

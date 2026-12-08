@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const {RemoteChat} = require('../runtime/remote-chat.cjs');
+const {RemoteChat, validateResponse} = require('../runtime/remote-chat.cjs');
 const {ForgeRegistry} = require('../runtime/forge-registry.cjs');
 const {ForgeAPI5} = require('../runtime/forge-api5.cjs');
 const {validate} = require('../runtime/forge-manifest.cjs');
@@ -56,6 +56,23 @@ test('API6 denies unknown methods, safety overrides, invalid input paths and mal
   for(const [method,params]of [['config/read',{}],['turn/start',{threadId:'A',input:[{type:'text',text:'x'}],approvalPolicy:'never'}],['thread/resume',{threadId:'A',path:'C:/other.jsonl'}],['turn/start',{threadId:'A',input:[{type:'localImage',path:'relative.png'}]}],['thread/list',{limit:101}],['turn/start',{threadId:'A',input:[{type:'image',url:'https://example.test/img'}]}]])await assert.rejects(request(f,method,params));
   assert.equal(f.calls.length,0);
 });
+test('native approval options follow command decisions and declared Computer Use persistence modes',()=>{
+  const command={method:'item/commandExecution/requestApproval',params:{availableDecisions:['accept','acceptForSession','decline','cancel']}};
+  assert.doesNotThrow(()=>validateResponse(command,{decision:'acceptForSession'},{nativeManager:true}));
+  assert.throws(()=>validateResponse({...command,params:{availableDecisions:['accept','decline']}},{decision:'acceptForSession'},{nativeManager:true}),/未声明会话授权/);
+  assert.doesNotThrow(()=>validateResponse({...command,method:'item/fileChange/requestApproval'},{decision:'acceptForSession'},{nativeManager:true}));
+  assert.throws(()=>validateResponse({...command,method:'item/tool/requestUserInput'},{decision:'acceptForSession'},{nativeManager:true}));
+  const form=persist=>({method:'mcpServer/elicitation/request',params:{mode:'form',serverName:'node_repl',requestedSchema:{type:'object',properties:{}},_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',persist}}});
+  const always={action:'accept',content:{},_meta:{persist:'always'}};
+  assert.doesNotThrow(()=>validateResponse(form('always'),always,{nativeManager:true}));
+  assert.doesNotThrow(()=>validateResponse(form(['session','always']),always,{nativeManager:true}));
+  assert.throws(()=>validateResponse(form(['session']),always,{nativeManager:true}),/未声明此持久授权/);
+  assert.throws(()=>validateResponse(form(undefined),always,{nativeManager:true}),/未声明此持久授权/);
+  assert.throws(()=>validateResponse(form('always'),always),/未声明此持久授权/);
+  assert.throws(()=>validateResponse(form('always'),{...always,action:'decline'},{nativeManager:true}),/未声明此持久授权/);
+  assert.throws(()=>validateResponse({...form('always'),params:{...form('always').params,_meta:{...form('always').params._meta,connector_id:'browser-use'}}},always,{nativeManager:true}),/未声明此持久授权/);
+  assert.throws(()=>validateResponse(form('always'),{...always,_meta:{persist:'always',extra:true}},{nativeManager:true}),/未声明此持久授权/);
+});
 test('API6 bootstrap projects only safe defaults and does not return full config',async t=>{
   const f=fixture(t),result=await f.service.bootstrap();assert.equal(result.apiVersion,7);assert.equal(result.defaults.model,'gpt-6.2-astra');assert.equal(result.defaults.cwd,f.cwd);assert(!JSON.stringify(result).includes('MUST NOT LEAK'));
   f.state('disconnected');assert.equal((await f.service.bootstrap()).connected,false);await assert.rejects(request(f,'model/list',{}),{code:'STALE_CONNECTION'});
@@ -80,6 +97,26 @@ test('API6 global event subscription keeps identical consecutive deltas; overflo
   f.notify('thread/tokenUsage/updated',{threadId:'unselected',tokenUsage:{total:20}});assert.equal((await f.service.events({after:0})).reset,true);
   const wait=f.service.events({after:3,waitMs:1000,connectionEpoch:epoch});f.state('disconnected');assert.equal((await wait).reset,true);
   assert.equal((await f.service.events({after:1000})).reset,true);
+});
+test('API7 usage snapshots retain the latest native payload in a bounded read-only cache',async t=>{
+  const f=fixture(t),first={threadId:'A',turnId:'ignored',tokenUsage:{total:{totalTokens:25},last:{outputTokens:10},modelContextWindow:258400}};
+  f.notify('thread/tokenUsage/updated',first);
+  assert.equal(await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'missing'}),null);
+  const snapshot=await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'A'});
+  assert.deepEqual(snapshot,{threadId:'A',tokenUsage:first.tokenUsage});
+  snapshot.tokenUsage.total.totalTokens=999;
+  assert.deepEqual(await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'A'}),{threadId:'A',tokenUsage:first.tokenUsage});
+  f.notify('thread/tokenUsage/updated',{threadId:'A',tokenUsage:{total:{totalTokens:50}}});
+  assert.deepEqual(await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'A'}),{threadId:'A',tokenUsage:{total:{totalTokens:50}}});
+  for(let i=0;i<513;i++)f.notify('thread/tokenUsage/updated',{threadId:`thread-${i}`,tokenUsage:{total:{totalTokens:i}}});
+  assert.equal(f.service.usageSnapshots.size,512);
+  assert.equal(await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'A'}),null);
+  assert.equal((await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'thread-512'})).tokenUsage.total.totalTokens,512);
+  assert.equal(f.calls.length,0);
+  f.state('disconnected');
+  assert.equal((await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'thread-512'})).tokenUsage.total.totalTokens,512);
+  f.principal();
+  assert.equal(await f.service.dispatch('remoteChat.usageSnapshot',{threadId:'thread-512'}),null);
 });
 test('API6 long polling wakes, cancels and releases its listeners',async t=>{
   const f=fixture(t),controller=new AbortController();const waiting=f.service.events({after:0,waitMs:20000},{signal:controller.signal});controller.abort();await assert.rejects(waiting);assert.equal(f.service.waiters.size,0);
@@ -142,6 +179,7 @@ test('API6 actual worker path supports global remote calls, refuses renderer and
   await assert.rejects(f.api.dispatch(f.id,'remoteChat.bootstrap',{}),{code:'PERMISSION_DENIED'});
   const call=(method,args={})=>f.api.backends.call(f.id,'request',{method,args},{threadId:null,cwd:null});
   assert.equal((await call('remoteChat.bootstrap')).apiVersion,7);
+  assert.equal(await call('remoteChat.usageSnapshot',{threadId:'background-thread'}),null);
   await call('remoteChat.request',{method:'turn/steer',params:{threadId:'not-current',expectedTurnId:'T',input:[{type:'text',text:'continue'}]}});assert.equal(f.calls.at(-1).params.threadId,'not-current');
   const descendants={ancestorThreadId:'not-current',sourceKinds:['subAgentThreadSpawn'],cursor:'next/native',limit:50};
   assert.equal((await call('remoteChat.request',{method:'thread/list',params:descendants})).nextCursor,'native-cursor');assert.deepEqual(f.calls.at(-1),{method:'thread/list',params:descendants});

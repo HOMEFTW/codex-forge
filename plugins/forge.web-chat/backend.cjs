@@ -3768,7 +3768,9 @@ var require_transfers = __commonJS({
         const dir = directory(id);
         let item;
         try {
-          item = JSON.parse(fs2.readFileSync(path2.join(dir, "metadata.json"), "utf8"));
+          const record = path2.join(dir, "metadata.json");
+          if (!fs2.lstatSync(dir).isDirectory() || !fs2.lstatSync(path2.join(dir, "files")).isDirectory() || !fs2.lstatSync(record).isFile()) throw Error();
+          item = JSON.parse(fs2.readFileSync(record, "utf8"));
         } catch {
           throw Error("\u6587\u4EF6\u4E0D\u5B58\u5728\u6216\u5C1A\u672A\u4E0A\u4F20\u5B8C\u6210");
         }
@@ -3935,6 +3937,7 @@ function createConnector(forge, options = {}) {
     }
     if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params || {});
     if (method === "pending") return forge.request("remoteChat.pending", {});
+    if (method === "usageSnapshot") return forge.request("remoteChat.usageSnapshot", params);
     if (method === "screenshot") return forge.request("remoteChat.screenshot", params);
     if (method === "respond") return forge.request("remoteChat.respond", params);
     if (method === "attachment/read") return readAttachment(forge, params);

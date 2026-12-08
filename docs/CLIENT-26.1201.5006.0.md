@@ -1,11 +1,12 @@
-# Codex Forge 0.9.5 · 官方客户端 26.1201.5006.0
+# Codex Forge 0.9.6 · 官方客户端 26.1201.5006.0
 
-2026-12-08 核对[官方更新清单](https://persistent.oaistatic.com/codex-app-prod/windows-store-update.json)：Windows x64 构建为 `26.1201.5006.0`，内部发行版为 `26.1201.41126`。Codex Forge 0.9.5 使用 API 7，MSI 与便携 ZIP 在本机打包；GitHub 发布和正式安装状态保持原样。
+2026-12-08 核对[官方更新清单](https://persistent.oaistatic.com/codex-app-prod/windows-store-update.json)：Windows x64 构建为 `26.1201.5006.0`，内部发行版为 `26.1201.41126`。Codex Forge 0.9.6 使用 API 7，MSI 与便携 ZIP 在本机打包；GitHub 发布和正式安装状态保持原样。
 
 ## 适配内容
 
 - 使用经 OpenAI 签名、OpenAI.Codex 身份、x64 架构和固定摘要核验的官方包，新增 `dec08` 适配器。历史适配器保留。
 - 更新原生工作区、设置页、搜索、简体中文、浏览器、电脑操作、预测、模型来源、网页审批和标题服务入口，继续验证主程序及前端两个 ASAR 归档的完整性。
+- 网页审批依据原生 `availableDecisions` 和 `_meta.persist` 显示并处理会话或始终允许选项；网页 API 通过 `remoteChat.usageSnapshot` 提供最近收到的原生 tokenUsage 通知。
 - 新标题模块将 MCP 禁用配置移动到 `getThreadDefaults`。适配保留原生推理、模型目录和只读工具规则，使用扁平配置字段关闭指定 MCP 服务器。
 - 原始桌面 `SfJD` 首条消息回调与网页入口调用同一客户端元数据生成路径。验证一次生成、原生写入、`thread/read` / `thread/list` 读回、既有标题通知以及手动改名竞争。
 - 网页会话补齐 MCP 身份绑定及旧空闲会话重新加载。新增显式选择的结构化报告、PNG/JPEG 输出，见[工具结果契约](MCP-TOOL-RESULTS.md)。
@@ -18,4 +19,4 @@
 - 隔离候选可启动；测试 UI 在隔离登录配置下停留在启动页，完整登录后的桌面界面、正式用户配置和双端截图显示验收尚未完成。
 - 工作区 `output/candidate-...` 路径上的原生程序出现过启动退出，使用专用验证目录 `D:\Code\.tools\forge-1208\client` 可启动；该差异同时出现在未加功能补丁的对照副本。本地候选使用已验证目录，正式安装目录的启动尚待安装后验收。
 
-适配候选位置和详细证据记录在工作区 `output/native-1201/`。本次完成 0.9.5 本地安装包与校验清单，没有安装或重启正式客户端，没有提交、推送、发布或公网部署。
+适配候选位置和详细证据记录在工作区 `output/native-1201/`。
