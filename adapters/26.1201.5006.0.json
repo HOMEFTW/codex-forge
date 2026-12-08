@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "forgeVersion": "0.9.5",
+  "apiVersion": 7,
+  "codexVersion": "26.1201.5006.0",
+  "codexBuildVersion": "26.1201.5006.0",
+  "architecture": "x64",
+  "packageIdentity": "OpenAI.Codex",
+  "publisher": "CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B",
+  "downloadUrl": "https://persistent.oaistatic.com/codex-app-prod/releases/26.1201.5006.0/ChatGPT-x64.msix",
+  "packageBytes": 727816422,
+  "packageSHA256": "e0c287fb14ba150802b63814d632e6cd5288b362dddbd5b85c9d4317ebe22bff",
+  "baseASARSHA256": "3637cf86f724b539ba16b15e633e7f509426eaef9924a9afae46060a4cd48094",
+  "baseExecutableSHA256": "33dc692b8ded1802738e2fa3c439052c5d319f04492cf142d1e09a39136738ac",
+  "members": {
+    "desktopFeatures": ".vite/build/early-bootstrap-404-fd300e48c0169945.js",
+    "metadataGeneration": ".vite/build/early-bootstrap-404-fd300e48c0169945.js",
+    "network": ".vite/build/early-bootstrap-687-01d9d29f33b75082.js",
+    "networkHost": ".vite/build/app-server-host.js"
+  },
+  "patchSet": "dec08",
+  "rspackModules": [
+    {
+      "id": "UTF2",
+      "member": "webview/assets/async/109399.7f23e94ddd.js",
+      "start": 699,
+      "end": 3595,
+      "sha256": "7850ca2cd55551e6f54dd3d465edfdefccd2636aef9fff6bbca1d1bcb921d5ea"
+    },
+    {
+      "id": "laJa",
+      "member": "webview/assets/async/223015.1289ef1650.js",
+      "start": 37520,
+      "end": 152005,
+      "sha256": "c4c734550138b5d6753a43215584c34e5a7ffa3d0deb41f556d66a99e2a85885"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/23127.ef7be505af.js",
+      "start": 74009,
+      "end": 74657,
+      "sha256": "6fbdce6ea3c94b2f7bd68351b4ee58aca04085000f0b66da93f1c953c20a121d"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/264443.55b5659099.js",
+      "start": 21198,
+      "end": 21502,
+      "sha256": "418c059f4d253b783275b3193dbca90fc0e1339e9e78965fed5a91de93c945b3"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/29761.08e8f15b62.js",
+      "start": 150965,
+      "end": 151613,
+      "sha256": "204032d5c4e78dc55414c9d22171deb9eaeebbeeb633c847614f42a66c13ce9e"
+    },
+    {
+      "id": "IpGD",
+      "member": "webview/assets/async/308497.e072f58fdc.js",
+      "start": 6661,
+      "end": 57531,
+      "sha256": "82b084402d2b001d8c4c7ceacd18b7e05a2464f736e8a1ee03a91bcb175684bd"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/313360.9a6f8e568a.js",
+      "start": 5087,
+      "end": 5391,
+      "sha256": "140426b3ce60a6670cf196f653d0c7cdde1995ef4d2f3c94057409bc0a79186d"
+    },
+    {
+      "id": "XADK",
+      "member": "webview/assets/async/323384.b0918f563a.js",
+      "start": 29815,
+      "end": 39301,
+      "sha256": "b32d8198380f6e10eae2c0bc3883c67dcf33561f319330c5e8209f9786b40572"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/325804.08c696aeed.js",
+      "start": 152782,
+      "end": 153086,
+      "sha256": "2c0ad40a27b3f835d669381099d729d97f0a2291f10a74d65285995f6b755455"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/34512.a7aefc076d.js",
+      "start": 93460,
+      "end": 94108,
+      "sha256": "0f9c64422f012a9e124a6c2744bb960779b7984b26f639ebb754ad388f2408ff"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/456011.b854c3de3c.js",
+      "start": 1759,
+      "end": 2074,
+      "sha256": "219762224147d8013c18cad48b17693561f2e7e600b924699a88b2687dbee654"
+    },
+    {
+      "id": "FRRX",
+      "member": "webview/assets/async/461830.29660f2c9f.js",
+      "start": 83530,
+      "end": 99348,
+      "sha256": "15948218d059654be74f216f7c49be8a5a1cecd949d23f1039bc758112f7179c"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/479879.45f1bdf9c0.js",
+      "start": 322415,
+      "end": 323063,
+      "sha256": "185f900d5dd2498ca74d8675d831ed5c9e171a0eb018c7cb27edd9479de53adb"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/637510.b81ddb858b.js",
+      "start": 17306,
+      "end": 17954,
+      "sha256": "e073c51ce7841fb5dc3c1d9039f710e6b461ab0637685191e9c50cdad34b26ce"
+    },
+    {
+      "id": "XADK",
+      "member": "webview/assets/async/637510.b81ddb858b.js",
+      "start": 45836,
+      "end": 55322,
+      "sha256": "fc994d90f3d42f26499e5f23c4f6fa162872b5df8c3a2703cb1cb92a31b190a8"
+    },
+    {
+      "id": "EpL9",
+      "member": "webview/assets/async/710843.f4148803f3.js",
+      "start": 2706220,
+      "end": 2708289,
+      "sha256": "eea1b878e59f2e9eda139e9d59f1223039abac3f4efcee38ee0722575797a985"
+    },
+    {
+      "id": "IIEq",
+      "member": "webview/assets/async/710843.f4148803f3.js",
+      "start": 5245997,
+      "end": 5249066,
+      "sha256": "ca9b3dfc15bd263ed49f46a5aeeee854e1aeff7482990b5b66296d98c9b8c0f2"
+    },
+    {
+      "id": "jWaO",
+      "member": "webview/assets/async/710843.f4148803f3.js",
+      "start": 5249067,
+      "end": 5250811,
+      "sha256": "62862edb47cca3050f0db425931bce20f106b8534898b4fad45ab076d3f01389"
+    },
+    {
+      "id": "yrds",
+      "member": "webview/assets/async/710843.f4148803f3.js",
+      "start": 5250914,
+      "end": 5252715,
+      "sha256": "6c5178a29a2b36b3dfaaaa65e42157408bd7e69d9dd2cbc1dc46ddb1696da191"
+    },
+    {
+      "id": "HHvo",
+      "member": "webview/assets/async/710843.f4148803f3.js",
+      "start": 5271007,
+      "end": 5273472,
+      "sha256": "db9ef23f7fc22c43e6e463a3f2793131d242f47a60e0a266f32ba508084f6cf6"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/784418.b4d5e8bd9a.js",
+      "start": 29997,
+      "end": 30645,
+      "sha256": "d0c7b89cded85eddc036feb81d56c55af79d004a600bfded471ad6a87e1a898c"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/887074.b10126b9e6.js",
+      "start": 14497,
+      "end": 15145,
+      "sha256": "6d7a9e7c8f91754d07a508c064b8acc889445999913c98f573cdc450176d893a"
+    },
+    {
+      "id": "XADK",
+      "member": "webview/assets/async/905476.f38d2cc51e.js",
+      "start": 230243,
+      "end": 239729,
+      "sha256": "428604c86ff198bc71915131f50b2c513114b54f49aa53b2fd46f6e758c6de72"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/906577.b13e08ab51.js",
+      "start": 25317,
+      "end": 25965,
+      "sha256": "9c1405cb4e0df3fd854c636872e3bef3ed5ddc85dba4cc2c93bbd97f7a3d3cb5"
+    },
+    {
+      "id": "bprq",
+      "member": "webview/assets/async/938697.dc954367ad.js",
+      "start": 105168,
+      "end": 503600,
+      "sha256": "990edbbff798b806c6c64341f9eb2c3a644c5704f981c0bdceb3b170c4150194"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/993508.9c7d0c7ce6.js",
+      "start": 28052,
+      "end": 28356,
+      "sha256": "b710680a6a4e0a899ec77c0c3d96b3a8d3b71df8992f4d6312faf9c9c2725409"
+    }
+  ],
+  "cuaGlobalsSHA256": "b7366796dc767d4ce738426fa23ac365ae238800e36e0dea1bda291294e959b8",
+  "nativePredictionPolicy": {
+    "member": ".vite/build/early-bootstrap-916-f61a229d1d7b671f.js",
+    "sha256": "b707b19a9b30d5ee0e8a2bda16def18d56b1b6aaae312605de70c0b769a8516b"
+  },
+  "webviewArchive": "webview.asar",
+  "baseWebviewASARSHA256": "8b134f495f406732c14870888991317c06739df93534d17987a3dc7b5521901f"
+}

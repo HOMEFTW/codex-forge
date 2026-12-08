@@ -1,5 +1,23 @@
 # Forge 验证记录
 
+## 0.9.5 审批桥接恢复修订候选（2026-12-08）
+
+- 将审批桥接打开/订阅与首次待审批快照读取分开处理。首次快照失败不再撤销已建立的订阅；后续 `bootstrap` 再次请求快照，订阅仍可接收新的原生审批事件。
+- `node --check runtime/remote-chat.cjs` 通过；信息检测器生成结果与源码逐字一致，复用已验证生成文件后 UI 载荷构建通过。`node scripts/build-installer.mjs` 生成 MSI `12,742,916` 字节、便携 ZIP `18,711,666` 字节；摘要分别为 `eb8cde77f482b5c4245b3693f5df1fd73fb84c2392e909a080984be1ed7f8d38`、`6b9ab17270003d3d22d02e2381b1748959222d43e1e4b677ad0d19b7556d49ad`。7 个分发资产的 SHA-256 清单已重算。
+- 本次未运行 Node 测试或原生审批集成；下方 782 项全量、71 项影响范围与 2 项原生专项结果对应热修前代码。热修包尚未安装或在正式客户端实测，未提交、推送或发布 GitHub Release。原 0.9.5 包备份于 `release/archive/v0.9.5-before-approval-recovery-20261208/`。
+
+## 0.9.5 / 26.1201.5006.0 本地适配与打包（2026-12-08）
+
+- 官方更新清单确认 `26.1201.5006.0` / release `26.1201.41126`；固定包的 OpenAI 签名、OpenAI.Codex 身份、x64 架构、727,816,422 字节及 SHA-256 均通过 `check-adapter-package.ps1` 核验。新增 `dec08` 适配，Forge 升至 0.9.5 / API7。
+- 最新全量串行回归：782 通过、0 失败、10 项按需集成测试跳过。随后最终受影响范围 71 项通过、0 失败、0 跳过；针对最终 runtime 的两个原生专项另行通过。日志在 `output/native-1201/{full-suite-ui-fix,affected-final,native-final}.log`；较早的 775 项结果保留在 `full-suite-final.log`。
+- `api7-results-native.test.cjs` 使用候选包内 runtime、真实原生引擎、实际 worker/MCP 进程、独立 CODEX_HOME 和本机模型替身：网页/桌面身份、旧会话空闲重载、运行回合保持、报告字段、PNG/JPEG 真实模型图片输入通过。报告/图片同次混合结果会被原生引擎优先转为结构化报告，模型图片输入采用独立图片工具；见 [工具结果契约](MCP-TOOL-RESULTS.md)。
+- `dec08-titles-native.test.cjs` 执行本版原始桌面 `SfJD` 首条消息回调、元数据生成函数、原生条件标题写入器，并通过本机原生引擎验证桌面/网页标题生成、仅一次、读回、既有事件及手动改名竞争。模型请求全部指向 localhost。
+- 候选 `D:\Code\.tools\forge-1208\client` 的 3,007 个文件、两个 ASAR 的 15,213 个成员与 15,216 个完整性块、EXE 内嵌头部摘要全部通过。完整性检查继续启用。
+- 隔离候选启动成功；完整桌面 UI 在隔离登录配置下停留在启动页，正式登录后的界面及双端图片截图未验收。工作区较长候选路径存在启动退出的对照记录，未修改的程序副本也出现该现象，交付采用已验证的专用目录；正式安装目录启动尚待验证。
+- `scripts/build-launcher.ps1` 成功编译启动器与准备程序，文件版本均为 `0.9.5.0`。`npm run build` 因系统拒绝覆盖已生成的 `runtime/information-detector.cjs` 未能直接运行；独立构建副本与源代码生成结果逐字一致，复用该文件后 UI 载荷构建成功。
+- `node scripts/build-installer.mjs` 生成 MSI `12,742,916` 字节、便携 ZIP `18,711,041` 字节；清单摘要分别为 `4c4b6979fd017dab3c6d3efcadcf698d7359ef14ff0b65a9abfd92f76866535e`、`077856c6d1ca31288c4da7e1fa551b4bf689767bacd7d8e85b7f4b8e22cd2c49`。Forge 载荷为 324 个文件，官方客户端文件数为 0；MSI 暂存和便携 ZIP 不含 C# 独立更新器。统一 `SHA256SUMS.txt` 覆盖 7 个分发资产。
+- 本地安装包与校验清单位于 `release/dist/`；未提交、推送或发布 GitHub Release，未正式安装或重启客户端，也未执行公网部署。原先未跟踪的 `compatibility/`、`scripts/check-adapter-package.ps1` 保留。
+
 ## 0.9.4 网页人工审批订阅修复（2026-12-04，同版本修订）
 
 - 正式 0.9.4 / Codex `26.1123.13983.0` 的 ASAR 审批入口已注入，runtime 与源码逐字一致。故障来自 `native-dec03-main.mjs` 将 `RD` 当作订阅类；该版本 `RD` 实际是请求判定函数。通过已核验官方模块的真实生成入口复现 `TypeError: lease.subscribe is not a function`，随后改用同一原生 control 的 `watchWait/subscribeAuthChanges` 使用的 `li`。未修改网页接口、审批权限或原生风险策略。

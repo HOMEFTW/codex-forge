@@ -1,5 +1,7 @@
 API 7 的网页注册、面板/方法/事件、默认网页接口与预测桥见 [网页插件契约](API-7-WEB-PLUGINS.md)。API 6 远程聊天见 [远程聊天契约](API-6-REMOTE-CHAT.md)。以下既有 API 1–6 接口继续保留。
 
+API7 增量工具结果契约：[结构化报告与 PNG/JPEG](MCP-TOOL-RESULTS.md)。
+
 # Forge API 5
 
 Forge API 5 对应 Codex Forge 0.7.0。它增加公共宿主服务、会话管理与事件、模型采样、Node 后端、服务/工具/模型提供方、执行钩子、流式取消、市场管理、任务/计划及文件/网络/凭据代理。插件清单 schema 1 与更新协议 schema 3 独立管理。

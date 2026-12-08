@@ -92,7 +92,14 @@ function validate(input, root, { builtin = false } = {}) {
       check(item.scope===undefined||['global','session'].includes(item.scope),'贡献作用域无效');
       check(item.order===undefined||Number.isSafeInteger(item.order)&&Math.abs(item.order)<=1000,'钩子顺序无效');
       if(kind==='services'&&item.methods)check(Array.isArray(item.methods)&&item.methods.length<=64&&item.methods.every(name=>localId.test(name)),'服务方法无效');
-      if(kind==='tools'){const {schemaDefinition}=require('./forge-backend-values.cjs');if(item.inputSchema)schemaDefinition(item.inputSchema);if(item.outputSchema)schemaDefinition(item.outputSchema);}
+      if(kind==='tools'){
+        const {schemaDefinition}=require('./forge-backend-values.cjs');if(item.inputSchema)schemaDefinition(item.inputSchema);if(item.outputSchema)schemaDefinition(item.outputSchema);
+        check(item.resultFormat===undefined||['json','mcp'].includes(item.resultFormat),'工具 resultFormat 无效');
+        if(item.resultFormat==='mcp'){
+          check(m.apiVersion>=7&&m.capabilities?.some(c=>c.name==='mcp-tool-results'&&(c.version??1)===1&&c.optional!==true),'MCP 结果需要 API7 和必需能力 mcp-tool-results@1');
+          check(item.outputSchema===undefined||item.outputSchema.type==='object','MCP outputSchema 必须声明对象结构');
+        }
+      }
     }
   }
   if (c.slots !== undefined) {

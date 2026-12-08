@@ -14,11 +14,12 @@ fs.copyFileSync(path.join(root,'forge.config.json'),path.join(destination,'forge
 fs.cpSync(path.join(root,'marketplace'),path.join(destination,'marketplace'),{recursive:true});
 fs.cpSync(path.join(root, 'vendor/7zip'), path.join(destination, 'vendor/7zip'), { recursive: true });
 const nexusResult = await build({ entryPoints: [path.join(root, 'runtime', 'nexus.cjs')], bundle: true, metafile: true, outfile: path.join(destination, 'nexus.cjs'), platform: 'node', format: 'cjs', target: ['node22'], legalComments: 'linked' });
+const mcpResult = await build({ entryPoints: [path.join(root, 'runtime', 'forge-mcp-results.cjs')], bundle: true, metafile: true, outfile: path.join(destination, 'forge-mcp-results.cjs'), platform: 'node', format: 'cjs', target: ['node22'], legalComments: 'linked' });
 const result = await build({ entryPoints: [path.join(root, 'ui', 'app.jsx')], bundle: true, minify: true, metafile: true, outfile: path.join(destination, 'ui', 'app.js'), format: 'iife', target: ['chrome140'], define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'linked' });
 const dshResult = await build({ entryPoints: [path.join(root, 'ui', 'dsh-client.jsx')], bundle: true, minify: true, metafile: true, outfile: path.join(destination, 'ui', 'dsh-client.js'), format: 'iife', target: ['chrome140'], jsx: 'automatic', alias: { clsx: path.join(root, 'ui', 'dsh-classnames.js') }, define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'linked' });
 fs.copyFileSync(path.join(root, 'ui', 'index.html'), path.join(destination, 'ui', 'index.html'));
 const dependencies = new Set();
-for (const input of new Set([...Object.keys(result.metafile.inputs), ...Object.keys(dshResult.metafile.inputs), ...Object.keys(nexusResult.metafile.inputs)])) {
+for (const input of new Set([...Object.keys(result.metafile.inputs), ...Object.keys(dshResult.metafile.inputs), ...Object.keys(nexusResult.metafile.inputs), ...Object.keys(mcpResult.metafile.inputs)])) {
   const absolute = path.resolve(input), marker = path.sep + 'node_modules' + path.sep, at = absolute.lastIndexOf(marker);
   if (at < 0) continue;
   const parts = absolute.slice(at + marker.length).split(path.sep), count = parts[0].startsWith('@') ? 2 : 1;

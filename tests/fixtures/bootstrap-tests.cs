@@ -1,10 +1,34 @@
-using System;using System.IO;using System.IO.Compression;using System.Collections.Generic;using System.Threading;
+using System;using System.IO;using System.IO.Compression;using System.Collections.Generic;using System.Threading;using System.Net;using System.Net.Http;using System.Net.Http.Headers;using System.Text;using System.Threading.Tasks;
 internal static class BootstrapTests {
+ static int passed;
+ sealed class FixtureHTTP:HttpMessageHandler { internal Func<HttpRequestMessage,HttpResponseMessage> Response; protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){token.ThrowIfCancellationRequested();return Task.FromResult(Response(request));} }
+ static void Check(bool value,string name){if(!value)throw new Exception(name);passed++;}
  static void Reject(Action action){try{action();}catch(InvalidDataException){return;}throw new Exception("Expected invalid data");}
  static void Put(ZipArchive zip,string name,string text){using(var writer=new StreamWriter(zip.CreateEntry(name).Open()))writer.Write(text);}
  static void Package(string file,Dictionary<string,object> adapter,string extra,string version){using(var zip=ZipFile.Open(file,ZipArchiveMode.Create)){Put(zip,"AppxManifest.xml","<Package><Identity Name=\"OpenAI.Codex\" Version=\""+version+"\" ProcessorArchitecture=\"x64\" Publisher=\""+adapter["publisher"]+"\" /></Package>");Put(zip,"app/ChatGPT.exe","fixture");Put(zip,extra,"fixture component");}}
+ static string Hash(byte[] bytes,string directory){string file=Path.Combine(directory,"hash");File.WriteAllBytes(file,bytes);return BootstrapCore.Hash(file);}
+ static async Task BootstrapDownloads(string root) {
+  byte[] good=Encoding.UTF8.GetBytes("abcdefghij"),bad=Encoding.UTF8.GetBytes("XXXXXXXXXX");
+  var adapter=new Dictionary<string,object>{{"packageBytes",10L},{"packageSHA256",Hash(good,root)},{"downloadUrl","https://fixture.invalid/client.msix"}};
+  string file=Path.Combine(root,"bootstrap.msix");int calls=0;
+  var handler=new FixtureHTTP{Response=request=>{calls++;Check(request.Headers.Range==null,"corrupt partial restarts without Range");return new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(good)};}};
+  File.WriteAllBytes(file+".partial",bad);
+  using(var client=new HttpClient(handler))await BootstrapCore.Download(client,adapter,file,(s,p)=>{},CancellationToken.None);
+  Check(calls==1&&BootstrapCore.Hash(file)==(string)adapter["packageSHA256"],"bootstrap replaces completed corrupt partial");
+  File.Delete(file);calls=0;
+  handler=new FixtureHTTP{Response=request=>{calls++;return new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(calls==1?bad:good)};}};
+  using(var client=new HttpClient(handler))await BootstrapCore.Download(client,adapter,file,(s,p)=>{},CancellationToken.None);
+  Check(calls==2&&BootstrapCore.Hash(file)==(string)adapter["packageSHA256"],"bootstrap second attempt downloads after hash failure");
+  File.Delete(file);File.WriteAllText(file+".partial","abcde");calls=0;
+  handler=new FixtureHTTP{Response=request=>{calls++;Check(System.Linq.Enumerable.First(request.Headers.Range.Ranges).From==5,"bootstrap retains resume offset");var response=new HttpResponseMessage(HttpStatusCode.PartialContent){Content=new ByteArrayContent(Encoding.UTF8.GetBytes("fghij"))};response.Content.Headers.ContentRange=new ContentRangeHeaderValue(5,9,10);return response;}};
+  using(var client=new HttpClient(handler))await BootstrapCore.Download(client,adapter,file,(s,p)=>{},CancellationToken.None);
+  Check(calls==1&&BootstrapCore.Hash(file)==(string)adapter["packageSHA256"],"bootstrap valid partial resumes");
+  File.Delete(file);File.WriteAllBytes(file+".partial",good);calls=0;
+  using(var client=new HttpClient(new FixtureHTTP{Response=request=>{calls++;throw new Exception("unexpected network");}}))await BootstrapCore.Download(client,adapter,file,(s,p)=>{},CancellationToken.None);
+  Check(calls==0&&File.Exists(file),"bootstrap verified complete partial needs no download");
+ }
  static int Main(string[] args){try{
-  string root=args[0];var token=CancellationToken.None;var adapter=BootstrapCore.Read(args[1]);BootstrapCore.ValidateAdapter(adapter);
+  string root=args[0];BootstrapDownloads(root).GetAwaiter().GetResult();using(var lease=BootstrapCore.AcquireMaintenanceLock(root))Reject(()=>BootstrapCore.AcquireMaintenanceLock(root));string lockPath=Path.Combine(root,".forge-maintenance.lock");Directory.CreateDirectory(lockPath);File.WriteAllText(Path.Combine(lockPath,"owner.txt"),"2147483647\nstale\n");using(var lease=BootstrapCore.AcquireMaintenanceLock(root))Check(true,"bootstrap clears an abandoned maintenance lock");Check(!Directory.Exists(lockPath),"bootstrap releases the maintenance lock");var token=CancellationToken.None;var adapter=BootstrapCore.Read(args[1]);BootstrapCore.ValidateAdapter(adapter);
   foreach(int unsupported in new[]{1,2,3,4,5,6,8}){adapter["apiVersion"]=unsupported;Reject(()=>BootstrapCore.ValidateAdapter(adapter));}adapter["apiVersion"]=7;BootstrapCore.ValidateAdapter(adapter);
   string longRoot=Path.Combine(root,new String('a',120),new String('b',120));Directory.CreateDirectory(longRoot);File.WriteAllText(Path.Combine(longRoot,"long-path.txt"),"ok");
   foreach(string relative in new[]{"../escape","/absolute","C:/absolute","a\\b","a/../b","a./b","a /b","a//b","a:stream"})Reject(()=>BootstrapCore.SafePath(root,relative));

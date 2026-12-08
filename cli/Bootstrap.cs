@@ -19,7 +19,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Codex Forge Bootstrap")]
 [assembly: AssemblyProduct("Codex Forge")]
-[assembly: AssemblyVersion("0.9.4.0")]
+[assembly: AssemblyVersion("0.9.5.0")]
 
 internal static class BootstrapCore {
     static BootstrapCore() {
@@ -51,6 +51,26 @@ internal static class BootstrapCore {
     }
     internal static void VerifyFiles(string root,Dictionary<string,object> manifest,CancellationToken token) {
         foreach(Dictionary<string,object> item in (IEnumerable)manifest["files"]) { token.ThrowIfCancellationRequested();string file=SafePath(root,Text(item,"path"));Need(File.Exists(file)&&Hash(file)==Text(item,"sha256"),"文件摘要不符："+Text(item,"path")); }
+    }
+    internal sealed class MaintenanceLease:IDisposable {
+        readonly string directory,token;
+        internal MaintenanceLease(string directory,string token){this.directory=directory;this.token=token;}
+        public void Dispose(){try{string[] owner=File.ReadAllLines(Path.Combine(directory,"owner.txt"));if(owner.Length>=2&&owner[0]==Process.GetCurrentProcess().Id.ToString()&&owner[1]==token)Directory.Delete(directory,true);}catch(DirectoryNotFoundException){}catch(IOException){}catch(UnauthorizedAccessException){}}
+    }
+    static bool ProcessAlive(int pid){try{using(var process=Process.GetProcessById(pid))return !process.HasExited;}catch(ArgumentException){return false;}catch{return true;}}
+    internal static MaintenanceLease AcquireMaintenanceLock(string root) {
+        root=Path.GetFullPath(root);Directory.CreateDirectory(root);string locked=Path.Combine(root,".forge-maintenance.lock");
+        for(int attempt=0;attempt<4;attempt++) {
+            string token=Guid.NewGuid().ToString("N"),candidate=Path.Combine(root,".forge-maintenance-"+Process.GetCurrentProcess().Id+"-"+token);Directory.CreateDirectory(candidate);
+            File.WriteAllText(Path.Combine(candidate,"owner.txt"),Process.GetCurrentProcess().Id+Environment.NewLine+token+Environment.NewLine,new UTF8Encoding(false));
+            try{Directory.Move(candidate,locked);return new MaintenanceLease(locked,token);}
+            catch(IOException){try{if(Directory.Exists(candidate))Directory.Delete(candidate,true);}catch{}if(!Directory.Exists(locked))continue;
+                int ownerPid=0;string[] owner;try{owner=File.ReadAllLines(Path.Combine(locked,"owner.txt"));if(owner.Length<2||!Int32.TryParse(owner[0],out ownerPid))throw new InvalidDataException("Forge 维护锁内容无效，请检查 "+locked);}catch(FileNotFoundException){throw new InvalidDataException("Forge 正在准备或切换版本，请稍后重试。");}
+                if(ProcessAlive(ownerPid))throw new InvalidDataException("Forge 正在准备或切换版本，请稍后重试。");
+                string stale=locked+".stale-"+Guid.NewGuid().ToString("N");try{Directory.Move(locked,stale);Directory.Delete(stale,true);}catch(IOException){}
+            }
+        }
+        throw new InvalidDataException("Forge 维护锁无法取得，请稍后重试。");
     }
     internal static void ExtractApp(string package,string destination,Dictionary<string,object> adapter,CancellationToken token) {
         using(var zip=ZipFile.OpenRead(package)) {
@@ -98,7 +118,7 @@ internal static class BootstrapCore {
                 long offset=File.Exists(partial)?new FileInfo(partial).Length:0;
                 if(offset>expected){File.Delete(partial);offset=0;}
                 if(offset<expected)using(var request=new HttpRequestMessage(HttpMethod.Get,Text(adapter,"downloadUrl"))) {
-                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.9.4");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
+                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.9.5");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
                     using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token)) {
                         Need(response.StatusCode==HttpStatusCode.OK||response.StatusCode==HttpStatusCode.PartialContent,"官方客户端下载失败：HTTP "+(int)response.StatusCode);
                         if(response.StatusCode==HttpStatusCode.OK)offset=0;
@@ -166,7 +186,7 @@ internal static class BootstrapCore {
     }
     internal static async Task Prepare(string payload,string root,Action<string,int> progress,CancellationToken token) {
         Directory.CreateDirectory(root);
-        using(var setupLock=new FileStream(Path.Combine(root,".forge-prepare.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
+        using(var setupLock=AcquireMaintenanceLock(root)) {
             var config=Read(Path.Combine(payload,"forge.config.json"));var adapter=Read(Path.Combine(payload,"adapters",Text(config,"codexVersion")+".json"));ValidateAdapter(adapter);
             Need(Text(config,"version")==Text(adapter,"forgeVersion")&&Convert.ToInt32(config["apiVersion"])==Convert.ToInt32(adapter["apiVersion"]),"Forge 与适配器版本不匹配");
             progress("校验 Forge 安装文件…",0);var payloadManifest=Read(Path.Combine(payload,"forge-payload.json"));VerifyFiles(payload,payloadManifest,token);string payloadDigest=PayloadDigest(payloadManifest);

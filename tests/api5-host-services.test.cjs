@@ -77,6 +77,20 @@ test('API5 file IO enforces revisions, links and connected-directory identities'
  const connection=io.connect('test.plugin',outside);assert.equal(io.files('test.plugin','read',{root:connection.id,path:'secret'},context).content,'outside');assert.throws(()=>io.files('other.plugin','read',{root:connection.id,path:'secret'},context),{code:'PERMISSION_DENIED'});
  fs.renameSync(outside,outside+'-old');fs.mkdirSync(outside);fs.writeFileSync(path.join(outside,'secret'),'replacement');assert.throws(()=>io.files('test.plugin','read',{root:connection.id,path:'secret'},context),{code:'PERMISSION_DENIED'});
 });
+test('API5 writes and restores binary files up to 8 MiB through the public file service',async t=>{
+ const f=fixture(t,['files.read','files.write']);
+ const call=(method,args)=>f.call('files.request',{method,args});
+ for(const size of [4*1024*1024,8*1024*1024]){
+  const name=size+'.bin',target=path.join(f.cwd,name),bytes=Buffer.alloc(size,0x7d);
+  const {revision}=await call('write',{path:name,content:bytes.toString('base64'),encoding:'base64',expectedRevision:''});
+  const {restoreToken}=await call('remove',{path:name,expectedRevision:revision});
+  assert.equal(fs.existsSync(target),false);
+  assert.equal((await call('restore',{path:name,restoreToken})).revision,revision);
+  assert(fs.readFileSync(target).equals(bytes));
+ }
+ for(const content of ['AQ!=','AR=='])await assert.rejects(call('write',{path:'bad.bin',content,encoding:'base64',expectedRevision:''}),{code:'INVALID_ARGUMENT'});
+ await assert.rejects(call('write',{path:'oversize.bin',content:Buffer.alloc(8*1024*1024+1).toString('base64'),encoding:'base64',expectedRevision:''}),/8 MiB/);
+});
 test('API5 credentials remain encrypted at rest and are injected only into declared origins',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-api5-secrets-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));let seen;
  const io=new ForgeIO({root,encrypt:value=>Buffer.from(value.split('').reverse().join('')),decrypt:value=>value.toString().split('').reverse().join(''),fetchImpl:async(url,options)=>{seen={url,options};return new Response('ok');}});

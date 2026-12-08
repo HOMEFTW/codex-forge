@@ -55,7 +55,7 @@ function preparePayload() {
     'forge.config.json', 'adapters', 'runtime', 'bundles', 'assets/codex-forge.ico', 'dist/fast-extension',
     'dist/CodexForge.exe', 'dist/CodexForge.exe.config', 'scripts/build-client.mjs',
     'scripts/native-tabs-patch.mjs', 'scripts/native-fast-patch.mjs', 'scripts/native-settings-patch.mjs', 'scripts/native-rspack-patch.mjs', 'scripts/native-nov09-patch.mjs', 'scripts/native-nov12-patch.mjs', 'scripts/native-nov16-patch.mjs', 'scripts/native-nov23-patch.mjs', 'scripts/native-nov23-main.mjs', 'scripts/native-nov25-patch.mjs', 'scripts/native-nov25-main.mjs', 'scripts/native-nov09-main.mjs', 'scripts/native-windows-cua.mjs',
-    'scripts/native-dec03-patch.mjs', 'scripts/native-dec03-main.mjs', 'scripts/native-webview-asar.mjs',
+    'scripts/native-dec03-patch.mjs', 'scripts/native-dec03-main.mjs', 'scripts/native-dec08-patch.mjs', 'scripts/native-dec08-main.mjs', 'scripts/native-webview-asar.mjs',
     'scripts/native-remote-approvals.mjs', 'scripts/native-model-sources-patch.mjs', 'scripts/Launch-Codex-Forge.ps1', 'scripts/verify-official.ps1', 'README.md', 'LICENSE', 'docs',
     'sdk', 'examples', 'CODEG-SKILLS-NOTICES.md'
   ]) copy(item);
@@ -92,8 +92,6 @@ function stageInstallRoots() {
   for (const destination of [msiSource, portableSource]) {
     fs.copyFileSync(path.join(root, 'dist', 'CodexForge.exe'), path.join(destination, 'CodexForge.exe'));
     fs.copyFileSync(path.join(root, 'dist', 'CodexForge.exe.config'), path.join(destination, 'CodexForge.exe.config'));
-    fs.copyFileSync(path.join(root, 'dist', 'CodexForgeUpdater.exe'), path.join(destination, 'CodexForgeUpdater.exe'));
-    fs.copyFileSync(path.join(root, 'dist', 'CodexForgeUpdater.exe.config'), path.join(destination, 'CodexForgeUpdater.exe.config'));
     fs.copyFileSync(path.join(forgeOnly, 'bootstrap.json'), path.join(destination, 'bootstrap.json'));
     fs.cpSync(payload, path.join(destination, forgeDirectory), { recursive: true });
   }
@@ -178,7 +176,6 @@ function createWixSource(files, sourceRoot) {
     <ComponentGroup Id="CG_Shortcuts">
       <Component Id="CMP_StartMenuShortcuts" Directory="ApplicationProgramsFolder" Guid="${sha1Guid('shortcut:start-menu')}">
         <Shortcut Id="StartMenuLaunch" Name="Codex Forge" Target="[PRODUCTFOLDER]CodexForge.exe" WorkingDirectory="PRODUCTFOLDER" />
-        <Shortcut Id="StartMenuUpdate" Name="Codex Forge Updater" Target="[PRODUCTFOLDER]CodexForgeUpdater.exe" WorkingDirectory="PRODUCTFOLDER" />
         <Shortcut Id="StartMenuPrepare" Name="Prepare Codex Client" Target="${bootstrapTarget}" Arguments="--root &quot;[PRODUCTFOLDER]&quot;" WorkingDirectory="PRODUCTFOLDER" />
         <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\\HOMEFTW\\Codex Forge" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
@@ -239,7 +236,7 @@ function cleanGeneratedOutput() {
 const files = preparePayload();
 stageInstallRoots();
 cleanGeneratedOutput();
-const wixSource = path.join(releaseRoot, 'CodexForge.wxs');
+const wixSource = path.join(releaseRoot, `CodexForge-${version}.wxs`);
 fs.writeFileSync(wixSource, createWixSource(walk(msiSource), msiSource), 'utf8');
 const msi = path.join(output, msiName);
 const wixTool = resolveTool();
@@ -260,8 +257,6 @@ const msiBytes = fs.statSync(msi).size;
 const portableBytes = fs.statSync(portable).size;
 const msiSHA256 = fileHash(msi);
 const portableSHA256 = fileHash(portable);
-const updaterName = `Codex-Forge-${version}-Updater.exe`;
-fs.copyFileSync(path.join(root, 'dist/CodexForgeUpdater.exe'), path.join(output, updaterName));
 const manifest = {
   schemaVersion: 3,
   platform: 'win32-x64',
@@ -278,11 +273,9 @@ const manifest = {
   portableUrl: `https://github.com/${config.githubRepository}/releases/download/v${version}/${portableName}`,
   portableSha256: portableSHA256,
   portableBytes,
-  updater: { url: `https://github.com/${config.githubRepository}/releases/download/v${version}/${updaterName}`, bytes: fs.statSync(path.join(output,updaterName)).size, sha256: fileHash(path.join(output,updaterName)) },
-  deltas: []
 };
 fs.writeFileSync(path.join(output, 'codex-forge-release.json'), JSON.stringify(manifest, null, 2) + '\n');
-fs.writeFileSync(path.join(output, 'SHA256SUMS.txt'), `${msiSHA256}  ${msiName}\n${portableSHA256}  ${portableName}\n${fileHash(path.join(output,updaterName))}  ${updaterName}\n`);
+fs.writeFileSync(path.join(output, 'SHA256SUMS.txt'), `${msiSHA256}  ${msiName}\n${portableSHA256}  ${portableName}\n`);
 fs.writeFileSync(path.join(root, 'output', 'installer-audit.json'), JSON.stringify({
   installer: msiName,
   portable: portableName,

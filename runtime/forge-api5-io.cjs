@@ -45,8 +45,10 @@ class ForgeIO {
     if(method==='write'){
       need(typeof args.expectedRevision==='string','写入需要 expectedRevision');need(typeof args.content==='string'&&args.content.length<=MAX_BYTES*2,'文件内容无效');
       const encoding=args.encoding||'utf8';need(['utf8','base64'].includes(encoding),'编码无效');
-      if(encoding==='base64')need(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(args.content),'Base64 内容无效');
       const bytes=Buffer.from(args.content,encoding);need(bytes.length<=MAX_BYTES,'文件超过 8 MiB');
+      // Node's decoder accepts nonstandard forms; re-encoding checks the
+      // canonical form without a regex that recurses for each group of bytes.
+      if(encoding==='base64')need(bytes.toString('base64')===args.content,'Base64 内容无效');
       let before;try{before=this.readTarget(target);}catch(error){if(error.code!=='ENOENT')throw error;}
       need((before?.revision||'')===args.expectedRevision,'文件已变化，请重新读取并合并','REVISION_CONFLICT');
       const temp=path.join(path.dirname(target),'.forge-write-'+crypto.randomUUID());

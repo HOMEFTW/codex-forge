@@ -86,6 +86,24 @@ test('leap-day cron runs once when due and stays enabled for the next leap year'
   assert.equal(new Date(nextCron('0 0 29 2 *',Date.parse('2096-02-29T00:00:00Z'))).toISOString(),'2104-02-29T00:00:00.000Z');
   assert.throws(()=>nextCron('0 0 30 2 *',clock),/没有运行时间/);
 });
+test('sparse local cron finds leap day without converting the intervening years minute by minute', t => {
+  const original = Intl.DateTimeFormat.prototype.formatToParts;
+  let conversions = 0;
+  t.mock.method(Intl.DateTimeFormat.prototype, 'formatToParts', function(date) {
+    assert(++conversions <= 5000, 'sparse cron spent too long converting dates for the host');
+    return original.call(this, date);
+  });
+  const after = Date.parse('2028-03-01T00:00:00Z');
+  assert.equal(new Date(nextCron('0 9 29 2 *', after, 'Asia/Hong_Kong')).toISOString(), '2032-02-29T01:00:00.000Z');
+});
+test('local cron uses the wall calendar across UTC day boundaries and daylight changes', () => {
+  const next = (expression, after, zone) => new Date(nextCron(expression, Date.parse(after), zone)).toISOString();
+  assert.equal(next('0 0 29 2 *', '2028-03-01T00:00:00Z', 'Pacific/Kiritimati'), '2032-02-28T10:00:00.000Z');
+  assert.equal(next('0 19 29 2 *', '2029-01-01T00:00:00Z', 'Pacific/Honolulu'), '2032-03-01T05:00:00.000Z');
+  assert.equal(next('30 2 * * *', '2026-03-08T06:59:00Z', 'America/New_York'), '2026-03-09T06:30:00.000Z');
+  assert.equal(next('30 1 * * *', '2026-11-01T04:59:00Z', 'America/New_York'), '2026-11-01T05:30:00.000Z');
+  assert.equal(next('30 1 * * *', '2026-11-01T05:30:00Z', 'America/New_York'), '2026-11-01T06:30:00.000Z');
+});
 test('API5 task ownership and input bounds reject executable payloads and unknown options', t => {
   const f = fixture(t, async () => null);
   assert.throws(() => f.runtime.start('test.plugin', { method: 'work', context: { threadId: 'forged' } }), { code: 'INVALID_ARGUMENT' });

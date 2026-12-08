@@ -37,7 +37,7 @@ API 5 插件可以声明 Node 后端，注册服务、模型工具、模型适�
 
 `jobs.start` 输入 `{method,args?,timeoutMs?}`，只执行所属插件已在 `contributes.jobs` 声明的后端方法。宿主在真正执行前重新检查启用状态和权限。任务有 `queued/running/cancelling/completed/failed/cancelled/interrupted` 状态，保存结果、错误、来源会话及时间；列表和读取消只能访问本插件任务。
 
-计划支持 `at`（未来 ISO 时间）、`every`（`intervalMs`，1 秒至 366 天）以及标准五段 `cron`（分、时、日、月、周；支持数字、范围、列表和步长）。cron 可指定 IANA 时区，默认 UTC；同时限定日期与星期时采用通常的 OR 语义，下一次运行搜索上限为 366 天。主机必须运行才会调度；恢复时合并错过的多次循环为一次，再移到下个将来时间。宿主通过 `isEnabled(pluginId)` 控制停用期间的调度，保留用户计划选择；重新启用后才恢复执行。
+计划支持 `at`（未来 ISO 时间）、`every`（`intervalMs`，1 秒至 366 天）以及标准五段 `cron`（分、时、日、月、周；支持数字、范围、列表和步长）。cron 可指定 IANA 时区，默认 UTC；同时限定日期与星期时采用通常的 OR 语义。搜索范围覆盖最长 8 年的闰日间隔。主机必须运行才会调度；恢复时合并错过的多次循环为一次，再移到下个将来时间。宿主通过 `isEnabled(pluginId)` 控制停用期间的调度，保留用户计划选择；重新启用后才恢复执行。
 
 `schedules.create` 使用 `{name,method,args?,timing,enabled?,timeoutMs?}`。更新需要 `{id,expectedRevision,patch}`，删除需要 `{id,expectedRevision}`，陈旧修订返回 `REVISION_CONFLICT`。手动 `run` 不改变下次计划时间，同一计划已有运行任务时返回 `TASK_BUSY`。计划执行记录最多保留最近 20 项，任务存储最多保留 128 项，活动任务全局最多 16 项。
 

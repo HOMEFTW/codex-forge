@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "codexVersion": "26.1123.13983.0",
+  "codexBuildVersion": "26.1123.13983.0",
+  "architecture": "x64",
+  "packageIdentity": "OpenAI.Codex",
+  "publisher": "CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B",
+  "downloadUrl": "https://persistent.oaistatic.com/codex-app-prod/releases/26.1123.13983.0/ChatGPT-x64.msix",
+  "packageBytes": 735827743,
+  "packageSHA256": "6eda3462e5ac45cbe8b4f283464ab2d734f165e750ce36a516cc84cdc60c9ee1"
+}

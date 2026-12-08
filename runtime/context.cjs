@@ -24,12 +24,20 @@ class ThreadContexts {
   }
   file(token) { if (!/^[a-f0-9]{64}$/.test(token || '')) throw Error('Invalid conversation context'); return path.join(this.root, token + '.json'); }
   write(token, value) { const target = this.file(token), temp = target + '.' + crypto.randomUUID() + '.tmp'; fs.writeFileSync(temp, JSON.stringify(value)); fs.renameSync(temp, target); }
-  prepare(message) {
+  mcpReceipt(token) { return this.file(token) + '.mcp-ready'; }
+  markMcpStarted(token = process.env.CODEX_FAST_CONTEXT_TOKEN) {
+    if (!token) return;
+    const record = JSON.parse(fs.readFileSync(this.file(token), 'utf8'));
+    // The host can be updating the token file while MCP initializes.
+    if (record.confirmMcp) fs.writeFileSync(this.mcpReceipt(token), '');
+  }
+  hasMcpStarted(token) { return fs.existsSync(this.mcpReceipt(token)); }
+  prepare(message, {confirmMcp = false} = {}) {
     const request = message?.request;
     if (!['mcp-request', 'thread-prewarm-start'].includes(message?.type) || (message.hostId && message.hostId !== 'local') || !['thread/start', 'thread/resume', 'thread/fork'].includes(request?.method)) return false;
     const params = request.params ||= {}, token = crypto.randomBytes(32).toString('hex');
     const threadId = request.method === 'thread/resume' && THREAD.test(params.threadId) ? params.threadId : null;
-    this.write(token, { token, threadId, cwd: params.cwd || this.binding(threadId).cwd || null, createdAt: new Date().toISOString() });
+    this.write(token, { token, threadId, cwd: params.cwd || this.binding(threadId).cwd || null, createdAt: new Date().toISOString(), ...(confirmMcp ? {confirmMcp:true} : {}) });
     this.bind(threadId, params.cwd);
     params.config = { ...(params.config || {}), 'mcp_servers.fast_canvas.env.CODEX_FAST_CONTEXT_TOKEN': token };
     this.pending.set(request.id, token);
@@ -40,9 +48,12 @@ class ThreadContexts {
     const response = message.message, token = this.pending.get(response?.id);
     if (!token) return;
     this.pending.delete(response.id);
-    if (response.error) { fs.rmSync(this.file(token), { force: true }); return; }
     const thread = response.result?.thread;
-    if (!THREAD.test(thread?.id || '')) return;
+    if (response.error || !THREAD.test(thread?.id || '')) {
+      fs.rmSync(this.file(token), {force:true});
+      fs.rmSync(this.mcpReceipt(token), {force:true});
+      return;
+    }
     const previous = JSON.parse(fs.readFileSync(this.file(token), 'utf8'));
     this.write(token, { ...previous, threadId: thread.id, cwd: thread.cwd || previous.cwd });
     this.bind(thread.id, thread.cwd || previous.cwd);

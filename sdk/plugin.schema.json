@@ -199,7 +199,8 @@
                       "ui",
                       "remote-chat",
                       "web-plugins",
-                      "desktop-screenshot"
+                      "desktop-screenshot",
+                      "mcp-tool-results"
                     ]
                   }
                 }
@@ -407,6 +408,9 @@
               },
               "outputSchema": {
                 "type": "object"
+              },
+              "resultFormat": {
+                "enum": ["json", "mcp"]
               },
               "scope": {
                 "enum": [
