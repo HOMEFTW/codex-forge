@@ -2,25 +2,24 @@
 
 Codex Forge 是面向 Windows Codex 客户端的第三方插件宿主，将模型配置、信息统计、记忆管理、画布、待办和智能体协作集中到原生界面中。它为内置及独立插件提供统一的安装管理、设置入口、会话输出和版本兼容检查。
 
-当前打包版本 **0.9.5 / Forge API 7**，适配官方客户端 **26.1201.5006.0（Windows x64，MSIX 身份版本）**。[适配与验证说明](docs/CLIENT-26.1201.5006.0.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
-
-0.9.5 更新网页聊天会话与标题同步、API 7 结构化工具结果，并将 MSI 和便携版维护统一放入客户端。[结构化报告与图片输出](docs/MCP-TOOL-RESULTS.md)。
+当前版本 **0.9.4 / Forge API 7**，适配官方客户端 **26.1123.13983.0（Windows x64，MSIX 身份版本）**。[适配与验证说明](docs/CLIENT-26.1123.13983.0.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
 
 [下载安装包](https://github.com/HOMEFTW/codex-forge/releases/latest) · [更新日志与版本索引](docs/CHANGELOG.md) · [从零开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md) · [API 参考](docs/PLUGIN-API.md)
 
-支持[多个 API Key 与模型来源](docs/multi-api-sources.md)，可组合订阅或默认 API 与额外 Responses Key，并在客户端或配套网页按来源选择模型。0.9.4 起支持为每个额外来源的每个模型单独设置上下文大小，留空跟随默认值。
+支持[多个 API Key 与模型来源](docs/multi-api-sources.md)，可组合订阅或默认 API 与额外 Responses Key，并在客户端或配套网页按来源选择模型。0.9.4 支持为每个额外来源的每个模型单独设置上下文大小，留空跟随默认值。
 
 0.9.3 修复网页新建对话自动命名：首条消息被后端接受后，客户端在后台生成并保存短标题，网页和桌面同步显示。现有网页与中转服务可继续使用，安装新版客户端并完整重启后生效。
 
-| 下载 0.9.5 | 用途 |
+| 下载 0.9.4 | 用途 |
 | --- | --- |
-| [Windows MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.5/Codex-Forge-0.9.5-Windows.msi) | 推荐用于首次安装及已有安装版升级。 |
-| [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.5/Codex-Forge-0.9.5-Windows-Portable.zip) | 解压后运行，无需 MSI 安装。 |
-| [Codeg 技能包 0.2.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.5/Codeg-Skills-0.2.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
-| [星枢 Nexus 0.4.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.5/Nexus-0.4.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
-| [智能体 MCP 连接器 1.0.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.5/codex-forge-agent-connector-1.0.0.tgz) | 可选独立包；客户端已内置连接器，可在智能体协作页面配置接入。 |
+| [Windows MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codex-Forge-0.9.4-Windows.msi) | 推荐用于首次安装及已有安装版升级。 |
+| [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codex-Forge-0.9.4-Windows-Portable.zip) | 解压后运行，无需 MSI 安装。 |
+| [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codex-Forge-0.9.4-Updater.exe) | 可选备用工具，选择已有 Forge 安装目录后检查、下载或修复。 |
+| [Codeg 技能包 0.2.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Codeg-Skills-0.2.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
+| [星枢 Nexus 0.4.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/Nexus-0.4.0.zip) | 可选独立插件，也可在内置市场离线安装。 |
+| [智能体 MCP 连接器 1.0.0](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/codex-forge-agent-connector-1.0.0.tgz) | 可选独立包；客户端已内置连接器，可在智能体协作页面配置接入。 |
 
-[SHA-256 校验文件](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.5/SHA256SUMS.txt) · [完整发布说明](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.5)
+[SHA-256 校验文件](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.4/SHA256SUMS.txt) · [完整发布说明](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.4)
 
 Forge API 7 提供网页插件注册、受控面板与接口调用，以及复用桌面设置的网页草稿预测，详见 [API 7 契约](docs/API-7-WEB-PLUGINS.md)。Forge API 6 提供受权限控制的远程聊天接口，内置网页聊天插件复用正在运行的桌面连接。详见 [API 6 契约与升级](docs/API-6-REMOTE-CHAT.md)。已有 API 5 提供插件市场、多来源目录、公共业务服务、会话与模型接口、可信 Node 后端、工具、钩子、流式取消、后台任务、界面插槽、主题及快捷键。详见 [API 5 迁移](docs/API-5-MIGRATION.md)、[SDK](docs/API-5-SDK.md) 与 [实现和验收](docs/API-5-IMPLEMENTATION.md)。API 1–6 的既有协议继续兼容，插件作者仍需声明覆盖目标 Forge 版本的兼容范围。
 
@@ -39,6 +38,7 @@ Forge API 7 提供网页插件注册、受控面板与接口调用，以及复�
 | 记忆管理 | 搜索双记忆目录，按来源、分类和时间筛选；支持自定义备注编辑、重命名、删除、草稿保留与冲突保护。 |
 | 中文界面 | 启用原生语言设置，沿用官方中文资源并补充新版桌面文本；可切换其他语言。 |
 | 插件、浏览器与电脑操作 | 原生插件、内置/外部浏览器和 Windows 电脑操作分别配置，保留账号策略和操作授权；Windows 电脑操作使用官方运行时。 |
+| 独立更新器 | 作为可选备用入口，常规升级失败时切换；支持 HTTP 代理、续传、SHA-256 校验、增量回退以及 MSI / 便携升级。 |
 | 无限画布 | 管理节点、连线、图片和分组，支持缩放、撤销、重做与恢复；按对话记住所选画布，启动首页和新对话保持空白，模型更新只打开所属对话的画布。 |
 | 待办清单 | 管理个人及会话待办，支持状态、排序、计划、延后、重试和删除恢复。 |
 | 网页聊天 | 内置插件，审阅权限后启用；经配置的 HTTPS/WSS 中转连接桌面现有聊天。未配置时不联网。 |
@@ -83,13 +83,13 @@ Forge API 7 提供网页插件注册、受控面板与接口调用，以及复�
 
 **MSI 和便携 ZIP 只包含 Forge，不包含官方客户端、Node、MSIX 或用户凭据。** 首次准备需要网络和约 7 GB 临时可用空间。下载支持续传；准备失败后再次启动 Forge 可重试，日志位于安装目录的 `forge-prepare.log`。安装阶段不下载官方客户端，启动 `CodexForge.exe` 后才开始准备。
 
-从 0.8.x 或更早版本首次升级到 **0.9.0 / API 7**，请手动运行上方新版 MSI，或退出便携版后将新版 ZIP 解压到原便携目录。安装后完整重启，并按插件管理页审阅新增权限；原网页配对和数据继续保留。
+从 0.8.x 或更早版本首次升级到 **0.9.0 / API 7**，请手动运行上方新版 MSI，或退出便携版后将新版 ZIP 解压到原便携目录，也可使用上方 0.9.0 独立更新器。旧更新器的 API 上限低于 7，无法接受本次目标清单。安装后完整重启，并按插件管理页审阅新增权限；原网页配对和数据继续保留。
 
-**升级在 Codex Forge 客户端内完成：检查 Codex 与 Forge 更新 → 下载并校验 → 安装已验证版本。** MSI 交给 Windows Installer；便携版会校验 ZIP 与 Forge 文件清单，安装新版本载荷并切换启动指针，之后重新启动客户端即可准备对应的官方 Codex。
+**默认升级流程保持不变：检查 Codex 与 Forge 更新 → 下载并校验 → 安装已验证版本。** 检查、下载或安装失败时，显示原因并切换独立更新器；也可从“升级 → 备用方式”手动打开。没有匹配版本、安装成功或用户取消安装时不会自动切换。独立更新器安装前需要完整退出客户端。
 
 0.9.0 使用 API 7，并兼容 API 1–6 插件的既有公共操作。旧插件可保留 API 声明，由作者验证并将 Forge 范围包含 0.9.0；网页面板注册需 API 7 和 web.register。仅使用公共 API 时可省略 `compatibility.codex`，由宿主承担官方客户端适配。显式的 Codex 范围、权限、能力和依赖仍严格校验，宿主不会改写第三方插件清单。[API 7 契约](docs/API-7-WEB-PLUGINS.md)。
 
-更新检查、安装和恢复说明见[客户端更新维护](docs/UPDATER.md)。Ultrafast 在模型目录已支持时自动显示；自定义服务可在 Fast 插件中填写支持该档位的模型 ID。
+独立更新器为安装目录内的 `CodexForgeUpdater.exe`，开始菜单也有入口；单独下载的更新器可选择现有 Forge 安装目录。[使用与恢复说明](docs/UPDATER.md)。Ultrafast 在模型目录已支持时自动显示；自定义服务可在 Fast 插件中填写支持该档位的模型 ID。
 
 发行包使用 MSI 和便携 ZIP。**发行包的 Forge EXE 与 MSI 未进行 Authenticode 签名**，Windows 可能显示未知发布者。`SHA256SUMS.txt` 用于核对下载文件完整性，不替代发布者签名；签名和 Defender 声誉验证尚未完成。
 
@@ -113,7 +113,7 @@ node scripts/run-tests.mjs
 node scripts/build-installer.mjs
 ```
 
-安装器输出到 `release/dist/`，包含 per-user MSI、Portable ZIP、`SHA256SUMS.txt` 和 `codex-forge-release.json`。客户端内的便携维护流程会直接校验并安装 ZIP。`release/forge-only/payload/forge-payload.json` 记录 Forge 文件摘要；构建器拒绝官方 EXE、ASAR、Node 和 MSIX 混入安装包。
+安装器输出到 `release/dist/`，包含 per-user MSI、Portable ZIP、独立更新器 EXE、`SHA256SUMS.txt` 和 `codex-forge-release.json`。常规流程下载 MSI 并交给 Windows Installer；备用独立更新器还支持直接校验安装便携 ZIP。`release/forge-only/payload/forge-payload.json` 记录 Forge 文件摘要；构建器拒绝官方 EXE、ASAR、Node 和 MSIX 混入安装包。
 
 需要本地开发客户端时，先自行下载并核验适配清单指定的官方 MSIX，将 `app/` 安全解包（路径 URI 解码一次），再执行：
 
@@ -130,7 +130,7 @@ node scripts/verify-install.mjs release/package-full
 
 Forge 数据默认在 `%CODEX_HOME%/forge`（缺省 `%USERPROFILE%/.codex/forge`）；画布、待办、协作与技能数据在 `%CODEX_HOME%/fast-canvas`。Forge 不复制账号、密钥、历史或第三方 CLI 配置到安装包，卸载不会删除 `.codex` 数据。
 
-客户端本地化、速度档位和电脑操作的设计参考 [CodexDesktop-Rebuild](https://github.com/AnLifeX/CodexDesktop-Rebuild)（调研提交 `46b7c54`），按 Forge 的轻量分发结构独立实现。
+客户端本地化、速度档位、电脑操作及独立更新器的设计参考 [CodexDesktop-Rebuild](https://github.com/AnLifeX/CodexDesktop-Rebuild)（调研提交 `46b7c54`），按 Forge 的轻量分发结构独立实现。
 
 本项目参考 [DSH](https://github.com/deepseek-ai/deepseek-harness) 的宿主/客户端边界及 UI 贡献点，以及 [Codeg](https://github.com/spacering-net/codeg) 的配置、ACP 能力探测和技能组织。技能来源、固定提交与许可证见 [CODEG-SKILLS-NOTICES.md](CODEG-SKILLS-NOTICES.md)。Forge 原创代码使用 MIT；第三方资源遵循各自许可证。Codex 是 OpenAI 的产品，本项目不是官方插件 API，也不重新分发官方客户端。
 

@@ -28,35 +28,28 @@ function parseCron(expression) {
   return { fields, sets: fields.map((value, i) => cronField(value, [0, 0, 1, 1, 0][i], [59, 23, 31, 12, 7][i])) };
 }
 function nextCron(expression, after, timeZone = 'UTC') {
-  const { fields, sets } = parseCron(expression), [minutes, hours, monthDays, months, weekDays] = sets;
-  const minuteMs = 60000, dayMs = 1440 * minuteMs;
-  const start = Math.floor(after / minuteMs) * minuteMs + minuteMs, end = start + 8 * 366 * dayMs;
+  const { fields, sets } = parseCron(expression), utc = timeZone === 'UTC';
   let format;
-  try { if (timeZone !== 'UTC') format = new Intl.DateTimeFormat('en-US', { timeZone, minute:'numeric', hour:'numeric', day:'numeric', month:'numeric', weekday:'short', hourCycle:'h23' }); }
+  try { if (!utc) format = new Intl.DateTimeFormat('en-US', { timeZone, minute: 'numeric', hour: 'numeric', day: 'numeric', month: 'numeric', weekday: 'short', hourCycle: 'h23' }); }
   catch { fail('cron 时区无效'); }
   const weekdays = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-  const matchesDay = (month, monthDay, weekDay) => {
-    const day = monthDays.has(monthDay), week = weekDays.has(weekDay) || weekDay === 0 && weekDays.has(7);
-    return months.has(month) && (fields[2] === '*' ? week : fields[4] === '*' ? day : day || week);
-  };
-  const matchesUTCDate = at => {
-    const date = new Date(at);
-    return matchesDay(date.getUTCMonth() + 1, date.getUTCDate(), date.getUTCDay());
-  };
   // Leap days can be eight years apart across a non-leap century (e.g. 2100).
-  for (let utcDay = Math.floor(start / dayMs) * dayMs; utcDay < end; utcDay += dayMs) {
-    // An IANA offset is less than a day. Only these three local dates can
-    // occur in this UTC day, even if a clock change skips or repeats a date.
-    if (!matchesUTCDate(utcDay) && (!format || !matchesUTCDate(utcDay - dayMs) && !matchesUTCDate(utcDay + dayMs))) continue;
-    for (let at = Math.max(start, utcDay), stop = Math.min(end, utcDay + dayMs); at < stop; at += minuteMs) {
-      const date = new Date(at);
-      if (!format) {
-        if (minutes.has(date.getUTCMinutes()) && hours.has(date.getUTCHours())) return at;
-      } else {
-        const parts = Object.fromEntries(format.formatToParts(date).map(item => [item.type, item.value]));
-        if (minutes.has(Number(parts.minute)) && hours.has(Number(parts.hour)) && matchesDay(Number(parts.month), Number(parts.day), weekdays[parts.weekday])) return at;
-      }
+  // Keep the search bounded and skip entire nonmatching UTC calendar days.
+  for (let at = Math.floor(after / 60000) * 60000 + 60000, end = at + 8 * 366 * 86400000; at < end; at += 60000) {
+    const date = new Date(at);
+    let values;
+    if (utc) values = [date.getUTCMinutes(), date.getUTCHours(), date.getUTCDate(), date.getUTCMonth() + 1, date.getUTCDay()];
+    else {
+      const parts = Object.fromEntries(format.formatToParts(date).map(item => [item.type, item.value]));
+      values = [Number(parts.minute), Number(parts.hour), Number(parts.day), Number(parts.month), weekdays[parts.weekday]];
     }
+    const day = sets[2].has(values[2]), week = sets[4].has(values[4]) || values[4] === 0 && sets[4].has(7);
+    const calendar = fields[2] === '*' ? week : fields[4] === '*' ? day : day || week;
+    if (utc && (!sets[3].has(values[3]) || !calendar)) {
+      at = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1) - 60000;
+      continue;
+    }
+    if (sets[0].has(values[0]) && sets[1].has(values[1]) && sets[3].has(values[3]) && calendar) return at;
   }
   fail('cron 在未来 8 年内没有运行时间');
 }

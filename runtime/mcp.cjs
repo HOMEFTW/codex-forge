@@ -65,8 +65,8 @@ function nexusToolEnabled(name) {
     return !entry.builtin;
   } catch { return false; }
 }
-async function callTool(store, name, args, {mcpResult = false} = {}) {
-  if(typeof name==='string'&&name.startsWith('forge_'))return require('./forge-api5-broker.cjs').brokerRequest(process.env.CODEX_FORGE_HOME||path.join(process.env.CODEX_HOME||require('node:os').homedir()+'/.codex','forge'),mcpResult?'call-mcp':'call',{name,args,context:workspace(store).contexts.resolve()});
+async function callTool(store, name, args) {
+  if(typeof name==='string'&&name.startsWith('forge_'))return require('./forge-api5-broker.cjs').brokerRequest(process.env.CODEX_FORGE_HOME||path.join(process.env.CODEX_HOME||require('node:os').homedir()+'/.codex','forge'),'call',{name,args,context:workspace(store).contexts.resolve()});
   if(!forgeEnabled(name, store)) throw new (require('./forge-errors.cjs').ForgeError)('PLUGIN_DISABLED', '此 Forge 插件未安装、已停用或不兼容');
   if (name.startsWith('nexus_')) return invokeNexusTool(workspace(store).nexus, name, args);
   if (name === 'workspace_context' || name.startsWith('todo_') || name.startsWith('collaboration_') || ['delegate_to_agent','get_delegation_status','cancel_delegation','resume_delegation'].includes(name) || SKILL_MCP_TOOLS.some(tool => tool.name === name)) {
@@ -96,7 +96,6 @@ function start({ root, onClose } = {}) {
   const store = new CanvasStore(root || process.env.CODEX_FAST_CANVAS_DIR);
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   let queue = Promise.resolve();
-  let protocolVersion = '2024-11-05';
   const reply = message => process.stdout.write(JSON.stringify(message) + '\n');
   const brokerFile=path.join(process.env.CODEX_FORGE_HOME||path.join(process.env.CODEX_HOME||require('node:os').homedir()+'/.codex','forge'),'plugin-broker.json');
   const watchedFiles=[brokerFile,path.join(path.dirname(brokerFile),'plugins.json')];
@@ -114,21 +113,10 @@ function start({ root, onClose } = {}) {
         case 'ping': result = {}; break;
         case 'tools/list': {let extensions=[];try{extensions=await require('./forge-api5-broker.cjs').brokerRequest(process.env.CODEX_FORGE_HOME||path.join(process.env.CODEX_HOME||require('node:os').homedir()+'/.codex','forge'),'list');}catch(error){console.error('[Forge plugin tools]',error.code||'UNAVAILABLE');}result={tools:[...tools.filter(t=>forgeEnabled(t.name,store)),...extensions]};break;}
         case 'tools/call':
-          try { const name = request.params?.name, value = await callTool(store, name, request.params?.arguments || {}, {mcpResult:true}); result = typeof name === 'string' && name.startsWith('forge_') ? value : { content: [{ type: 'text', text: JSON.stringify(value) }] }; }
+          try { const value = await callTool(store, request.params?.name, request.params?.arguments || {}); result = { content: [{ type: 'text', text: JSON.stringify(value) }] }; }
           catch (error) { result = { isError: true, content: [{ type: 'text', text: error.message }], structuredContent: { error: require('./forge-errors.cjs').serializeError(error) } }; }
           break;
         default: return reply({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Method not found' } });
-      }
-      if (request.method === 'initialize') {
-        protocolVersion = result.protocolVersion;
-        if (process.env.CODEX_FAST_CONTEXT_TOKEN) {
-          try { new ThreadContexts(store.root).markMcpStarted(); }
-          catch (error) { if (error.code !== 'ENOENT') console.error('[Forge MCP context]', error.code || 'UNAVAILABLE'); }
-        }
-      }
-      if (protocolVersion !== '2025-06-18') {
-        if (request.method === 'tools/list') result.tools = result.tools.map(({outputSchema, ...tool}) => tool);
-        if (request.method === 'tools/call') delete result.structuredContent;
       }
       reply({ jsonrpc: '2.0', id: request.id, result });
     } catch (error) { reply({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: error.message } }); }

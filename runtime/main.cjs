@@ -58,7 +58,7 @@ function install() {
     if (!Number.isSafeInteger(settings.maxChars) || !Number.isSafeInteger(settings.timeoutSeconds)) return null;
     return settings;
   };
-  const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({contexts, modelSources: () => forge?.modelSources.list() || [], enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
+  const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({modelSources: () => forge?.modelSources.list() || [], enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
     const state = [...states.values()].find(item => item.threadId && !item.win.isDestroyed());
     return state ? contexts.binding(state.threadId).cwd || null : null;
   }});

@@ -91,14 +91,13 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
   }
 }
 class RemoteChat {
-  constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], contexts = null, maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
-    Object.assign(this, {defaultCwd, enabled, modelSources, contexts, maxEvents, maxBytes});
+  constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
+    Object.assign(this, {defaultCwd, enabled, modelSources, maxEvents, maxBytes});
     this.connection = null; this.disposers = []; this.waiters = new Set(); this.sequence = 0;
-    this.mcpThreads = new Map();
     this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.titleTasks = new Map(); this.reset();
   }
   reset({preserveTitles = false} = {}) {
-    if (!preserveTitles) { this.titleTasks.clear(); this.mcpThreads.clear(); this.titleEpoch = (this.titleEpoch || 0) + 1; }
+    if (!preserveTitles) { this.titleTasks.clear(); this.titleEpoch = (this.titleEpoch || 0) + 1; }
     this.webPlugins?.reset();
     this.predictions?.reset();
     this.epoch = crypto.randomUUID(); this.queue = []; this.bytes = 0; this.floor = this.sequence;
@@ -165,24 +164,20 @@ class RemoteChat {
     this.reset();
     if (!instance) return;
     const current = () => generation === this.managerGeneration && this.managers?.getCurrent('local') === instance;
-    let bridge, subscription;
     try {
-      bridge = await instance.resource.control.openForgeRemoteApprovals();
+      const bridge = await instance.resource.control.openForgeRemoteApprovals();
       if (!current()) return;
-      subscription = await bridge.subscribe(requests => { if (current() && this.approvalBridge === bridge) this.syncApprovals(requests); });
+      const subscription = await bridge.subscribe(requests => { if (current() && this.approvalBridge === bridge) this.syncApprovals(requests); });
       if (!current()) { subscription[Symbol.dispose]?.(); return; }
+      this.approvalBridge = bridge; this.approvalLease = subscription; this.approvalsAvailable = true;
+      // A browser may have bootstrapped while this RPC subscription was opening.
+      // Signal its existing resync path, then restore all current native requests.
+      this.reset({preserveTitles:true});
+      await this.refreshApprovals();
     } catch { if (current()) {
       this.approvalLease?.[Symbol.dispose]?.(); this.approvalLease = null; this.approvalBridge = null;
       this.approvalsAvailable = false; this.reset({preserveTitles:true});
-    } return; }
-    this.approvalBridge = bridge; this.approvalLease = subscription; this.approvalsAvailable = true;
-    // A browser may have bootstrapped while this RPC subscription was opening.
-    // Signal its existing resync path, then restore all current native requests.
-    this.reset({preserveTitles:true});
-    // A transient snapshot failure must not tear down a live subscription.
-    // The next bootstrap retries the snapshot, and later native events continue
-    // to flow through the subscription.
-    try { await this.refreshApprovals(); } catch {}
+    } }
   }
   syncApprovals(requests) {
     const live = new Set();
@@ -262,7 +257,6 @@ class RemoteChat {
   publicRequest(record) { return {id: record.id, method: record.method, params: record.params, ...record.remoteApproval ? {remoteApproval:record.remoteApproval} : {}}; }
   observe({method, params = {}}) {
     if (!/^(?:thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
-    if (/^thread\/(?:closed|deleted|archived)$/.test(method)) this.mcpThreads.delete(params.threadId);
     if (/^thread\/(?:closed|deleted|archived)$/.test(method) || method === 'thread/name/updated' && this.titleTasks.get(params.threadId)?.state !== 'writing') this.titleTasks.delete(params.threadId);
     if (method === 'serverRequest/resolved') {
       const record = [...this.pending.values()].find(item => item.nativeId === params.requestId);
@@ -304,55 +298,21 @@ class RemoteChat {
     for (const item of this.queue) if (item.event.sequence > after) { if (size + item.bytes > 480 * 1024) break; size += item.bytes; events.push(item.event); }
     return clone({events, cursor: events.at(-1)?.sequence ?? this.sequence, reset: false, connectionEpoch: this.epoch});
   }
-  hasMcpBinding(threadId) {
-    const binding = this.mcpThreads.get(threadId);
-    return binding === true || !!(binding && this.contexts.hasMcpStarted(binding));
-  }
-  async call(method, params, {signal, check = () => {}} = {}, {bindContext = true} = {}) {
-    const connection = this.connection, epoch = this.epoch, identityEpoch = this.titleEpoch;
+  async call(method, params, {signal, check = () => {}} = {}) {
+    const connection = this.connection, epoch = this.epoch;
     const guard = () => { check(); signal?.throwIfAborted(); need(this.connected() && connection === this.connection && epoch === this.epoch, '桌面连接已变化，请重新同步', 'STALE_CONNECTION'); };
     guard();
     const lifetime = connection.captureRequestLifetime?.();
     const beforeSend = () => { guard(); lifetime?.(); };
-    const result = await cancellable(async () => {
-      beforeSend();
-      const message = {type:'mcp-request', hostId:'local', request:{id:'forge-web-' + crypto.randomUUID(), method, params}};
-      const confirmMcp = method === 'thread/resume' && !this.hasMcpBinding(params.threadId);
-      const prepared = bindContext && this.contexts?.prepare(message, {confirmMcp});
-      const token = prepared && this.contexts.pending.get(message.request.id);
-      try {
-        const value = await connection.sendAppServerRequest(method, params, beforeSend, {timeoutMs:20000});
-        // The native session may already be running after a browser cancellation.
-        // Bind its accepted response even when the browser stopped waiting.
-        lifetime?.();
-        need(this.connected() && connection === this.connection && identityEpoch === this.titleEpoch, '桌面连接已变化，请重新同步', 'STALE_CONNECTION');
-        if (prepared) {
-          const binding = this.contexts.response({type:'mcp-response', message:{id:message.request.id, result:value}});
-          // A successful resume of an already loaded thread can ignore config.
-          if (binding && !this.hasMcpBinding(binding.threadId)) this.mcpThreads.set(binding.threadId, confirmMcp ? token : true);
-        }
-        return value;
-      } catch (error) {
-        if (prepared) this.contexts.response({type:'mcp-response', message:{id:message.request.id, error:{message:error.message}}});
-        throw error;
-      }
-    }, signal);
+    const result = await cancellable(() => { beforeSend(); return connection.sendAppServerRequest(method, params, beforeSend, {timeoutMs: 20000}); }, signal);
     guard(); return clone(result);
   }
   async request({method, params = {}}, options) {
     params = clone(params); validateRequest(method, params);
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     if (this.titleService && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
-    let bindContext = true;
-    if (this.contexts && method === 'thread/resume' && !this.hasMcpBinding(params.threadId)) {
-      // Unsubscribe only an idle thread. An active thread can already be viewed.
-      const current = await this.call('thread/read', {threadId:params.threadId, includeTurns:false}, options);
-      const status = current.thread?.status?.type;
-      if (status === 'idle') await this.call('thread/unsubscribe', {threadId:params.threadId}, options);
-      else if (status && status !== 'notLoaded') bindContext = false;
-    }
     if (['thread/name/set','thread/archive','thread/delete'].includes(method)) this.titleTasks.delete(params.threadId);
-    const result = await this.call(method, params, options, {bindContext});
+    const result = await this.call(method, params, options);
     if (this.titleService && method === 'thread/start' && result.thread?.id && !result.thread.ephemeral && !result.thread.parentThreadId && !result.thread.forkedFromId) {
       const threadId = result.thread.id;
       this.titleTasks.set(threadId,{threadId,epoch:this.titleEpoch,connection:this.connection,state:'pending'});

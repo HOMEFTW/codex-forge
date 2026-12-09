@@ -36,7 +36,7 @@ Forge 查询官方 `windows-store-update.json` 与配置仓库的 GitHub Release
 
 不接受旧的全量 ZIP 更新协议，也不接受 r 系列原地升级。官方客户端二进制不得加入 Forge 安装包或 Release。
 
-当前版本由 Codex Forge 客户端检查和维护。MSI 交给 Windows Installer；便携更新在客户端内校验 ZIP 与 Forge 载荷，再切换 `bootstrap.json`，重启后由现有启动器准备目标客户端。清单继续使用 schemaVersion 3，MSI 与便携 ZIP 均提供长度和 SHA-256。更新操作与官方客户端准备共用安装目录锁。使用与恢复方法见[客户端更新维护](UPDATER.md)。
+默认继续使用客户端内检查、下载和安装；常规流程失败时切换独立更新器，保留手动备用入口。0.5.0 增加独立 `CodexForgeUpdater.exe` 与可选 `updater`、`deltas` 清单字段，仍兼容 schemaVersion 3。发布者可用 `node scripts/build-delta.mjs BASELINE TARGET RELEASE_MANIFEST` 生成比完整包更小的增量；没有合适基线时只发布完整包。协议、使用和恢复见 [独立更新器](UPDATER.md)。
 
 ## 扩展插件
 

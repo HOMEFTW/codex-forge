@@ -14,11 +14,10 @@ class ForgePluginBroker {
       try{
         const chunks=[];let size=0;for await(const chunk of request){size+=chunk.length;if(size>1024*1024)throw new ForgeError('RESOURCE_EXHAUSTED','插件工具参数超过限制');chunks.push(chunk);}
         const input=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');let value;
-        if(request.url==='/tools/list')value=this.tools().map(item=>({name:this.nameFor(item.name),description:item.description,inputSchema:item.inputSchema,...(item.resultFormat==='mcp'&&item.outputSchema?{outputSchema:item.outputSchema}:{}),...(item.annotations?{annotations:item.annotations}:{})}));
-        else if(request.url==='/tools/call'||request.url==='/tools/call-mcp'){
+        if(request.url==='/tools/list')value=this.tools().map(item=>({name:this.nameFor(item.name),description:item.description,inputSchema:item.inputSchema,...(item.annotations?{annotations:item.annotations}:{})}));
+        else if(request.url==='/tools/call'){
           const definition=this.tools().find(item=>this.nameFor(item.name)===input.name);if(!definition)throw new ForgeError('METHOD_NOT_FOUND','插件工具已撤销或不存在');
           const context=this.contextFor(input.context||{});value=await this.callTool(definition.name,input.args||{},context,{signal:controller.signal});
-          if(request.url==='/tools/call-mcp')value=definition.resultFormat==='mcp'?require('./forge-mcp-results.cjs').mcpResult(value,definition.outputSchema):{content:[{type:'text',text:JSON.stringify(value)}]};
         }else throw new ForgeError('METHOD_NOT_FOUND','未知插件工具代理方法');
         const encoded=JSON.stringify({ok:true,value});if(Buffer.byteLength(encoded)>2*1024*1024)throw new ForgeError('RESOURCE_EXHAUSTED','插件工具结果超过限制');response.writeHead(200,{'content-type':'application/json'});response.end(encoded);
       }catch(error){if(!response.destroyed){response.writeHead(400,{'content-type':'application/json'});response.end(JSON.stringify({ok:false,error:{code:error.code||'INTERNAL_ERROR',message:String(error.message).slice(0,1000)}}));}}

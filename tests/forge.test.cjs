@@ -1,6 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {satisfies,compatibility}=require('../runtime/forge-versions.cjs');
-const versionRanges=require('./fixtures/forge-version-ranges.json');
 const {validate,validateSettings}=require('../runtime/forge-manifest.cjs');
 const {ForgeRegistry}=require('../runtime/forge-registry.cjs');
 const updates=require('../runtime/forge-plugin-updates.cjs');
@@ -13,13 +12,6 @@ test('compatibility validates all tokens and supports multiple Codex/Forge versi
  assert(satisfies('26.1016.8622.0','>=26.1016.0.0 <26.1017.0.0'));assert(satisfies('0.1.9','^0.1.0'));assert(!satisfies('0.2.0','^0.1.0'));
  assert.throws(()=>satisfies('0.0.0','>1.0.0 invalid'));assert.throws(()=>satisfies('0.0.0','0.0.0 || invalid'));
  const m=base();m.compatibility.codex.unshift('26.999.0.0');assert(compatibility(m,versions).compatible);assert(!compatibility(m,{...versions,forge:'1.0.0'}).compatible);
-});
-test('Forge validates shared plugin compatibility range cases',()=>{
- for(const sample of versionRanges){
-  const compare=()=>satisfies(sample.version,sample.range);
-  if(sample.invalid)assert.throws(compare,undefined,sample.range);
-  else assert.equal(compare(),sample.compatible,sample.version+' '+sample.range);
- }
 });
 test('plugin installation is disabled by default; settings persist and changed code requires review',t=>{
  const {source,registry}=setup(t);registry.install(source);assert.equal(registry.status('test.example').enabled,false);registry.setEnabled('test.example',true);assert(registry.status('test.example').enabled);registry.settings('test.example',{greeting:'kept'});registry.storage('test.example','set','a',{ok:true});assert.deepEqual(registry.storage('test.example','get','a'),{ok:true});

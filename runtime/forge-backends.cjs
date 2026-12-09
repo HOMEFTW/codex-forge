@@ -107,9 +107,7 @@ class ForgeBackendManager {
     const declaration = this.declared(entry, kind, name);
     if (kind === 'tool') {
       if (typeof definition.description !== 'string' || !definition.description.trim() || definition.description.length > 10000) fail('工具需要有效描述');
-      schemaDefinition(definition.inputSchema); if (definition.resultFormat !== 'mcp' || definition.outputSchema !== undefined) schemaDefinition(definition.outputSchema);
-      if ((declaration.resultFormat || 'json') !== (definition.resultFormat || 'json') || !['json','mcp'].includes(definition.resultFormat || 'json')) fail('运行时工具 resultFormat 与清单不一致');
-      if (definition.resultFormat === 'mcp' && !isDeepStrictEqual(declaration.outputSchema, definition.outputSchema)) fail('运行时 MCP outputSchema 与清单不一致');
+      schemaDefinition(definition.inputSchema); schemaDefinition(definition.outputSchema);
       if (declaration.inputSchema && !isDeepStrictEqual(declaration.inputSchema, definition.inputSchema) || declaration.outputSchema && !isDeepStrictEqual(declaration.outputSchema, definition.outputSchema)) fail('运行时工具 schema 与清单不一致');
       if (definition.timeoutMs !== undefined && (!Number.isSafeInteger(definition.timeoutMs) || definition.timeoutMs < 10 || definition.timeoutMs > 120000)) fail('工具 timeoutMs 应为 10–120000');
     }
@@ -290,10 +288,9 @@ class ForgeBackendManager {
     const input = await this.applyHooks('tools.before', { name, args }, context, options);
     validateValue(item.definition.inputSchema, input.args, 'tool arguments');
     const result = await this.invoke(worker, 'tool', name, null, input.args, this.scope(context, item), { ...options, timeoutMs: item.definition.timeoutMs || options.timeoutMs });
-    const validateResult = value => item.definition.resultFormat === 'mcp' ? require('./forge-mcp-results.cjs').mcpResult(value, item.definition.outputSchema) : validateValue(item.definition.outputSchema, value, 'tool result');
-    validateResult(result);
+    validateValue(item.definition.outputSchema, result, 'tool result');
     const after = await this.applyHooks('tools.after', { name, args: input.args, result }, context, options);
-    validateResult(after.result); this.assert(item.pluginId, 'tools.register'); return after.result;
+    validateValue(item.definition.outputSchema, after.result, 'tool result'); return after.result;
   }
   async *stream(caller, args = {}, context = {}, options = {}) {
     this.registry.get(caller);

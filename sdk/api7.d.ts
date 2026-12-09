@@ -39,8 +39,3 @@ export interface ForgeRemoteWebBackend {
 /** Opt-in target backend; names must also be declared in contributes.web.events. */
 export interface ForgeWebPublisher {request(method:'web.publish',args:{name:string;value?:JsonValue},options?:RequestOptions):Promise<{accepted:true;name:string}>}
 export interface WebContribution {panels:string[];methods?:string[];events?:string[]}
-/** Requires mandatory mcp-tool-results@1 and matching manifest/runtime resultFormat. */
-export interface McpToolDefinition {name:string;description:string;inputSchema:JsonObject;outputSchema?:JsonObject & {type:'object'};resultFormat:'mcp';timeoutMs?:number}
-export type McpToolContent = {type:'text';text:string} | {type:'image';mimeType:'image/png'|'image/jpeg';data:string};
-/** Host adds a JSON text copy. One image, <=256 KiB, <=1024x1024; complete result <=400 KiB. */
-export interface McpToolResult {structuredContent?:JsonObject;content?:McpToolContent[];isError?:boolean}

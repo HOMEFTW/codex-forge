@@ -1,15 +1,13 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const { spawn, execFile } = require('node:child_process');
-const { promisify } = require('node:util');
+const { spawn } = require('node:child_process');
 const { compare, compatibility } = require('./forge-versions.cjs');
 const { check } = require('./forge-manifest.cjs');
 const { atomic, json } = require('./collaboration-store.cjs');
 const nativeFeed = 'https://persistent.oaistatic.com/codex-app-prod/windows-store-update.json';
 const blockedVersions = new Set(['26.1013.4894.0']);
-const execFileAsync = promisify(execFile);
 async function fetchJSON(url, { limit = 2*1024*1024 } = {}) {
-  const response = await fetch(url, { headers: { Accept:'application/json','User-Agent':'Codex-Forge/0.9.5' }, signal:AbortSignal.timeout(20000) });
+  const response = await fetch(url, { headers: { Accept:'application/json','User-Agent':'Codex-Forge/0.7.4' }, signal:AbortSignal.timeout(20000) });
   if (!response.ok) {
     const retry = response.headers.get('retry-after');
     throw Error(`更新源 HTTP ${response.status}${response.status === 403 ? '（GitHub API 限流或拒绝匿名请求）' : response.status === 404 ? '（私有仓库或尚未发布版本）' : ''}${retry ? `；Retry-After ${retry}` : ''}`);
@@ -91,132 +89,22 @@ function portableRoot(installRoot) {
   }
   return null;
 }
-function sevenZipExecutable() {
-  const candidates=[path.join(__dirname,'../dist/fast-extension/vendor/7zip/7za.exe'),path.join(__dirname,'../vendor/7zip/7za.exe')];
-  const file=candidates.find(candidate=>fs.existsSync(candidate));check(file,'便携更新所需的 7-Zip 未随 Forge 安装');return file;
+async function openPortableUpdater(root, repository, spawnProcess) {
+  const result=await launchIndependentUpdater(root,repository,spawnProcess);
+  return {...result,portable:true,message:'已打开便携版 ZIP 更新流程。请在更新器中下载并校验，完整退出此客户端后安装。'};
 }
-async function runSevenZip(args, maxBuffer=8*1024*1024) {
-  try { const result=await execFileAsync(sevenZipExecutable(),args,{windowsHide:true,timeout:120000,maxBuffer,encoding:'buffer'});return result.stdout; }
-  catch(error) { throw Error('无法读取或解压便携更新包：'+(error.stderr?.toString('utf8').trim()||error.message)); }
-}
-function archivePath(name,directory) {
-  const normalized=String(name).replaceAll('\\','/').replace(/^\.\//,'').replace(directory? /\/+$/ : /$^/,'');
-  check(normalized&&normalized.length<=1024&&!normalized.startsWith('/')&&!/^[A-Za-z]:/.test(normalized),'更新包包含无效路径');
-  const parts=normalized.split('/');
-  check(parts.every(part=>part&&part!=='.'&&part!=='..'&&!/[<>:"|?*\x00-\x1f]/.test(part)&&!/[. ]$/.test(part)&&! /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(part)),'更新包包含越界或无效路径');
-  return normalized;
-}
-function listPortableArchive(listing, forgeVersion) {
-  const names=new Map();let total=0;
-  for(const block of listing.toString('utf8').trim().split(/\r?\n\r?\n/).filter(Boolean)) {
-    const fields={};
-    for(const line of block.split(/\r?\n/)){const at=line.indexOf(' = ');check(at>0,'便携更新包文件清单无效');const key=line.slice(0,at);check(!Object.hasOwn(fields,key),'便携更新包文件清单重复');fields[key]=line.slice(at+3);}
-    check(typeof fields.Path==='string'&&fields.Encrypted==='-','不支持加密或无效的便携更新包');
-    check(!Object.hasOwn(fields,'Symbolic Link')&&!Object.hasOwn(fields,'Hard Link')&&!/\bl[rwx-]{9}\b/i.test(fields.Attributes||''),'便携更新包不能包含链接');
-    const directory=fields.Folder==='+'||/^D(?:\s|$)/.test(fields.Attributes||'')||/(?:^|\s)d[rwx-]{9}/i.test(fields.Attributes||'');
-    if(fields.Path.replaceAll('\\','/').replace(/^\.\//,'').replace(/\/$/,'')==='.'&&directory)continue;
-    const name=archivePath(fields.Path,directory),key=name.toLowerCase();
-    check(!names.has(key),'便携更新包包含重复路径');
-    check(/^\d+$/.test(fields.Size)&&Number.isSafeInteger(Number(fields.Size)),'便携更新包文件大小无效');
-    total+=Number(fields.Size);check(total<=1024*1024*1024&&names.size<50000,'便携更新包解压内容超限');names.set(key,{name,directory});
-  }
-  for(const {name} of names.values()){const parts=name.split('/');while(parts.pop()&&parts.length){const parent=names.get(parts.join('/').toLowerCase());check(!parent||parent.directory,'便携更新包文件与目录冲突');}}
-  for(const required of ['bootstrap.json','portable.ini','CodexForge.exe','forge/'+forgeVersion+'/forge-payload.json','forge/'+forgeVersion+'/CodexForgeBootstrap.exe']){
-    const entry=names.get(required.toLowerCase());check(entry&&!entry.directory,'便携更新包缺少 '+required);
-  }
-  return names;
-}
-function safeArchivePath(root,relative) {
-  archivePath(relative,false);const base=path.resolve(root),resolved=path.resolve(base,...relative.split('/'));
-  check(resolved.toLowerCase().startsWith((base+path.sep).toLowerCase()),'便携更新包路径越界');return resolved;
-}
-function hashFile(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
-function portablePayloadFiles(root,relative='',files=[]) {
-  for(const entry of fs.readdirSync(path.join(root,relative),{withFileTypes:true})) {
-    const name=relative?relative+'/'+entry.name:entry.name;archivePath(name,entry.isDirectory());
-    check(!entry.isSymbolicLink(),'Forge 载荷不能包含链接：'+name);
-    if(entry.isDirectory())portablePayloadFiles(root,name,files);
-    else {check(entry.isFile(),'Forge 载荷包含特殊文件：'+name);if(name!=='forge-payload.json')files.push(name);}
-  }
-  return files;
-}
-function verifyPortablePayload(payload,plan) {
-  const manifestFile=path.join(payload,'forge-payload.json'),manifest=json(manifestFile);
-  check(manifest.schemaVersion===1&&manifest.product==='Codex Forge'&&manifest.forgeVersion===plan.forgeVersion&&manifest.apiVersion===plan.apiVersion&&manifest.containsOfficialClient===false&&Array.isArray(manifest.files),'Forge 载荷身份与发布清单不匹配');
-  const names=new Set(),rows=[];
-  for(const item of manifest.files){
-    check(item&&typeof item.path==='string'&&Number.isSafeInteger(item.bytes)&&item.bytes>=0&&/^[a-f0-9]{64}$/.test(item.sha256),'Forge 载荷文件清单无效');
-    const relative=archivePath(item.path,false),key=relative.toLowerCase();check(!names.has(key),'Forge 载荷文件清单包含重复路径');names.add(key);
-    const file=safeArchivePath(payload,relative),stat=fs.lstatSync(file);
-    check(stat.isFile()&&!stat.isSymbolicLink()&&stat.size===item.bytes&&hashFile(file)===item.sha256,'Forge 文件摘要不符：'+relative);
-    rows.push(`${relative}\0${item.bytes}\0${item.sha256}`);
-  }
-  const digest=crypto.createHash('sha256').update(rows.sort().join('\n')).digest('hex');
-  check(digest===manifest.payloadDigest,'Forge 载荷摘要不符');
-  const actual=portablePayloadFiles(payload).map(name=>name.toLowerCase()).sort(),declared=[...names].sort();
-  check(actual.length===declared.length&&actual.every((name,index)=>name===declared[index]),'Forge 载荷文件清单与实际文件不一致');
-  const config=json(path.join(payload,'forge.config.json'));
-  check(config.version===plan.forgeVersion&&config.codexVersion===plan.codexVersion&&config.apiVersion===plan.apiVersion,'Forge 配置与发布清单不匹配');
-  return manifest;
-}
-function processAlive(pid) { try { process.kill(pid,0);return true; } catch(error) { return error.code==='EPERM'; } }
-function acquireMaintenanceLock(root) {
-  const locked=path.join(root,'.forge-maintenance.lock');
-  for(let attempt=0;attempt<4;attempt++) {
-    const token=crypto.randomUUID(),candidate=path.join(root,`.forge-maintenance-${process.pid}-${token}`);
-    fs.mkdirSync(candidate);fs.writeFileSync(path.join(candidate,'owner.txt'),`${process.pid}\n${token}\n`,{flag:'wx'});
-    try { fs.renameSync(candidate,locked);return ()=>{try{const owner=fs.readFileSync(path.join(locked,'owner.txt'),'utf8').split(/\r?\n/);if(Number(owner[0])===process.pid&&owner[1]===token)fs.rmSync(locked,{recursive:true,force:true});}catch(error){if(error.code!=='ENOENT')throw error;}}; }
-    catch(error) {
-      fs.rmSync(candidate,{recursive:true,force:true});if(!fs.existsSync(locked))continue;
-      let owner;try{owner=fs.readFileSync(path.join(locked,'owner.txt'),'utf8').split(/\r?\n/);}catch{throw Error('Forge 正在准备客户端或切换便携更新，请稍后重试。');}
-      const pid=Number(owner[0]);check(Number.isSafeInteger(pid)&&pid>0,'Forge 维护锁内容无效，请检查安装目录');
-      if(processAlive(pid))throw Error('Forge 正在准备客户端或切换便携更新，请稍后重试。');
-      const stale=locked+'.stale-'+crypto.randomUUID();try{fs.renameSync(locked,stale);fs.rmSync(stale,{recursive:true,force:true});}catch(renameError){if(fs.existsSync(locked))throw Error('Forge 维护锁无法取得，请稍后重试。');}
-    }
-  }
-  throw Error('Forge 维护锁无法取得，请稍后重试。');
-}
-async function installPortableUpdate(staged,root,plan,{runArchive=runSevenZip}={}) {
-  validateRelease(plan,plan.repository);check(plan.compatible,'版本或插件不匹配');
-  const receipt=json(staged.file+'.json');check(receipt.kind==='portable'&&receipt.file===staged.file&&receipt.artifactSha256===plan.portableSha256&&receipt.artifactBytes===plan.portableBytes,'便携更新下载记录不匹配');
-  check(fs.existsSync(path.join(root,'portable.ini'))&&fs.existsSync(path.join(root,'CodexForge.exe')),'请从便携版 Codex Forge 启动');
-  check(fs.statSync(staged.file).size===plan.portableBytes&&hashFile(staged.file)===plan.portableSha256,'便携更新包 SHA-256 已变化，请重新下载');
-  const stage=path.join(root,'.forge-update-'+crypto.randomUUID());fs.mkdirSync(stage);
-  try {
-    const listing=await runArchive(['l','-slt','-ba','-p-','-sccUTF-8','-bd','--',path.resolve(staged.file)]);
-    listPortableArchive(listing,plan.forgeVersion);
-    await runArchive(['x','-y','-p-','-sccUTF-8','-bd','-bso0','-bsp0','-o'+stage,'--',path.resolve(staged.file)],1024*1024);
-    const pointer=json(path.join(stage,'bootstrap.json'));check(pointer.directory===`forge/${plan.forgeVersion}`,'便携包版本与发布清单不符');
-    const incoming=safeArchivePath(stage,pointer.directory);verifyPortablePayload(incoming,plan);
-    const releaseLock=acquireMaintenanceLock(root);
-    try {
-      const payloadRoot=path.join(root,'forge'),target=safeArchivePath(root,pointer.directory);fs.mkdirSync(payloadRoot,{recursive:true});
-      const payloadManifest=verifyPortablePayload(incoming,plan);let reusable=false;
-      if(fs.existsSync(target)){const stat=fs.lstatSync(target);check(stat.isDirectory()&&!stat.isSymbolicLink(),'目标 Forge 版本路径无效');try{reusable=verifyPortablePayload(target,plan).payloadDigest===payloadManifest.payloadDigest;}catch{reusable=false;}}
-      if(!reusable){
-        let backup=null;if(fs.existsSync(target)){backup=target+'.previous-'+crypto.randomUUID();fs.renameSync(target,backup);}
-        try{fs.renameSync(incoming,target);}catch(error){if(backup&&fs.existsSync(backup))fs.renameSync(backup,target);throw error;}
-      }
-      const bootstrap=path.join(root,'bootstrap.json'),previous=path.join(root,'bootstrap.json.previous');
-      atomic(previous,json(bootstrap));atomic(bootstrap,{directory:pointer.directory});
-    } finally { releaseLock(); }
-    return {portable:true,installed:true,message:'便携版更新已安装。退出并重新启动 Codex Forge 后，新版本会自动准备对应客户端。'};
-  } finally { fs.rmSync(stage,{recursive:true,force:true}); }
-}
-async function stageUpdate(plan, directory, fetcher=fetch, {installRoot=process.env.CODEX_FORGE_INSTALL_ROOT}={}) {
-  validateRelease(plan,plan.repository);check(plan.compatible,'版本或插件不匹配');
-  const portable=portableRoot(installRoot),kind=portable?'portable':'msi',url=portable?plan.portableUrl:plan.url,sha256=portable?plan.portableSha256:plan.sha256,bytes=portable?plan.portableBytes:plan.bytes;
-  if(portable)directory=path.join(portable,'.cache','forge-updates');
+async function stageUpdate(plan, directory, fetcher=fetch, {installRoot=process.env.CODEX_FORGE_INSTALL_ROOT,spawnProcess=spawn}={}) {
+  validateRelease(plan,plan.repository); check(plan.compatible,'版本或插件不匹配');
+  const portable=portableRoot(installRoot);
+  if(portable)return openPortableUpdater(portable,plan.repository,spawnProcess);
   fs.mkdirSync(directory,{recursive:true});
-  const file=path.join(directory,portable?`Codex-Forge-${plan.forgeVersion}-Windows-Portable.zip`:`codex-forge-${plan.forgeVersion}-${plan.codexVersion}.msi`),temporary=file+'.'+crypto.randomUUID()+'.partial';
-  const response=await fetcher(url,{signal:AbortSignal.timeout(30*60*1000)});check(response.ok,'下载失败'+(response.status?'：HTTP '+response.status:''));
-  const fd=fs.openSync(temporary,'wx'),hash=crypto.createHash('sha256');let received=0;
-  try {
-    try { for await (const chunk of response.body) { received+=chunk.length;check(received<=bytes,'下载大小超出清单');fs.writeSync(fd,chunk);hash.update(chunk); } fs.fsyncSync(fd); }
-    finally { fs.closeSync(fd); }
-    check(received===bytes&&hash.digest('hex')===sha256,'下载摘要不一致');fs.renameSync(temporary,file);
-  } finally { fs.rmSync(temporary,{force:true}); }
-  const receipt={...plan,kind,file,artifactSha256:sha256,artifactBytes:bytes,verifiedAt:new Date().toISOString(),message:portable?'便携更新包已下载并验证，可安装后重启客户端生效。':'MSI 更新包已下载并验证，可安装后重启客户端生效。'};atomic(file+'.json',receipt);return receipt;
+  const file=path.join(directory,`codex-forge-${plan.forgeVersion}-${plan.codexVersion}.msi`), temporary=file+'.partial';
+  const response=await fetcher(plan.url,{signal:AbortSignal.timeout(30*60*1000)});check(response.ok,'下载失败');
+  const fd=fs.openSync(temporary,'wx'), hash=crypto.createHash('sha256');let bytes=0;
+  try { for await (const chunk of response.body) { bytes+=chunk.length;check(bytes<=plan.bytes,'下载大小超出清单');fs.writeSync(fd,chunk);hash.update(chunk); } fs.fsyncSync(fd); }
+  catch(error){fs.closeSync(fd);fs.rmSync(temporary,{force:true});throw error;}
+  fs.closeSync(fd);if(bytes!==plan.bytes||hash.digest('hex')!==plan.sha256){fs.rmSync(temporary,{force:true});throw Error('下载摘要不一致');}fs.renameSync(temporary,file);
+  const receipt={...plan,file,verifiedAt:new Date().toISOString()};atomic(file+'.json',receipt);return receipt;
 }
 function recheckPlan(plan,{config,plugins,native}) {
   check(plan,'请先检查匹配更新');validateRelease(plan,config.repository||config.githubRepository);
@@ -233,9 +121,9 @@ function launchDetached(file, args, spawnProcess, onFailure) {
     child.once('exit',(code,signal)=>{if(started&&![0,1641,3010,1602].includes(code))onFailure?.(Error(`Windows Installer 安装失败（${signal||code}）`));});
   });
 }
-function launchUpdate(staged, installRoot, executable, spawnProcess=spawn, onFailure, options) {
+function launchUpdate(staged, installRoot, executable, spawnProcess=spawn, onFailure) {
   const portable=portableRoot(installRoot);
-  if(portable)return installPortableUpdate(staged,portable,staged,options);
+  if(portable)return openPortableUpdater(portable,staged.repository,spawnProcess);
   check(installRoot&&(fs.existsSync(path.join(installRoot,'forge-payload.json'))||fs.existsSync(path.join(installRoot,'forge-install.json'))),'请从已安装的 Codex Forge 启动');
   const receipt=json(staged.file+'.json');check(receipt.sha256===staged.sha256&&receipt.file===staged.file,'下载记录不匹配');
   // Windows Installer is handed the file directly, so re-hash the staged bytes
@@ -247,4 +135,33 @@ function launchUpdate(staged, installRoot, executable, spawnProcess=spawn, onFai
   check(verified===staged.sha256,'升级包 SHA-256 已变化，请重新下载');
   return launchDetached('msiexec.exe',['/i',staged.file,'/passive','/norestart'],spawnProcess,onFailure).then(()=>({scheduled:true,restartRequired:true,message:'正在打开 Windows Installer 更新；完成后请退出当前客户端并重新启动。'}));
 }
-module.exports={nativeFeed,fetchJSON,validateRelease,matchUpdate,checkUpdates,stageUpdate,recheckPlan,launchUpdate,installPortableUpdate,listPortableArchive,githubReleaseManifests,rateLimited,releaseBuildVersion};
+function launchIndependentUpdater(installRoot, repository, spawnProcess=spawn) {
+  check(installRoot, '请从已安装的 Codex Forge 启动');
+  check(/^[\w.-]+\/[\w.-]+$/.test(repository), '更新仓库无效');
+  let root=path.resolve(installRoot);
+  for(let depth=0;depth<4;depth++) {
+    const updater=path.join(root,'CodexForgeUpdater.exe');
+    if(fs.existsSync(path.join(root,'bootstrap.json'))&&fs.existsSync(updater)) {
+      return launchDetached(updater,['--root',root,'--repository',repository],spawnProcess).then(()=>({opened:true,message:'已打开独立更新器，可设置代理、续传下载或修复安装。'}));
+    }
+    const parent=path.dirname(root);if(parent===root)break;root=parent;
+  }
+  throw Error('安装目录中没有独立更新器，请先安装 Forge 0.5.0 或更新版本。');
+}
+async function recoverUpdate(error, openUpdater) {
+  const reason='常规升级失败：'+error.message;
+  try { const result=await openUpdater();return {fallback:true,message:reason+'。'+result.message}; }
+  catch(fallbackError) { throw Error(reason+'；独立更新器也未能打开：'+fallbackError.message); }
+}
+async function runUpdateAction(method, run, openUpdater) {
+  if(!['checkUpdates','stageUpdate','applyUpdate'].includes(method))return run();
+  try {
+    const result=await run();
+    if(method==='checkUpdates'&&!result.plan) {
+      const unavailable=[result.native,result.forge].filter(source=>source?.status==='unavailable');
+      if(unavailable.length)throw Error(unavailable.map(source=>source.error).join('；'));
+    }
+    return result;
+  } catch(error) { if(error.name==='AbortError')throw error;return recoverUpdate(error,openUpdater); }
+}
+module.exports={nativeFeed,fetchJSON,validateRelease,matchUpdate,checkUpdates,stageUpdate,recheckPlan,launchUpdate,launchIndependentUpdater,githubReleaseManifests,rateLimited,releaseBuildVersion,runUpdateAction,recoverUpdate};
