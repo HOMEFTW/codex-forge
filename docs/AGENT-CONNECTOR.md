@@ -32,7 +32,7 @@
 
 ## 可选独立连接器
 
-[下载发布包](https://github.com/HOMEFTW/codex-forge/releases/download/v0.7.5/codex-forge-agent-connector-1.0.0.tgz)，包名为 `codex-forge-agent-connector-1.0.0.tgz`，只包含脚本、说明及许可证，无运行时 npm 依赖，需要 Node.js 22 或更新版：
+[下载发布包](https://github.com/HOMEFTW/codex-forge/releases/download/v0.9.7/codex-forge-agent-connector-1.0.0.tgz)，包名为 `codex-forge-agent-connector-1.0.0.tgz`，只包含脚本、说明及许可证，无运行时 npm 依赖，需要 Node.js 22 或更新版：
 
 ```powershell
 npm install -g C:\Downloads\codex-forge-agent-connector-1.0.0.tgz

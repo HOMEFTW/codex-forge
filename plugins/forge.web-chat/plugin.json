@@ -3,11 +3,11 @@
   "apiVersion": 7,
   "id": "forge.web-chat",
   "name": "网页聊天",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "通过自己的 HTTPS 网页访问这台电脑上的 Codex，查看历史、继续聊天并处理审批。",
   "compatibility": {
     "forge": [
-      "0.9.6"
+      "0.9.7"
     ]
   },
   "permissions": [
@@ -86,6 +86,13 @@
     }
   },
   "changelog": [
+    {
+      "version": "0.9.7",
+      "date": "2026-12-09",
+      "items": [
+        "修复新聊天失效本机工作目录的重试提示，并在新审批出现时将审批卡片底部滚入视野。"
+      ]
+    },
     {
       "version": "0.9.6",
       "date": "2026-12-08",
