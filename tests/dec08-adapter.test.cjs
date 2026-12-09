@@ -19,20 +19,12 @@ test('Dec08 metadata disables configured MCP transports with flat keys and prese
   const result=await helper({appServerClient:{getUserSavedConfiguration:async()=>({mcp_servers:{fast_canvas:{command:'node'},codex_apps:{url:'https://fixture.invalid'}}})},model:'fixture',cwd:'D:/fixture'},[]).getThreadDefaults();
   assert.equal(result['mcp_servers.fast_canvas.enabled'],false);assert.equal(result['mcp_servers.codex_apps.enabled'],false);assert.equal(result.mcp_servers,undefined);assert.equal(result['features.plugins'],false);
 });
-test('Dec08 native control opens and disposes the approval bridge against its request router',async()=>{
-  const {patchDec08RemoteControl}=await import('../scripts/native-dec08-main.mjs');
-  const native=require('../runtime/remote-approvals-native.cjs');
-  const Control=vm.runInNewContext([host.o_,patchDec08RemoteControl(host.Sm),'Sm'].join('\n'),{
-    rI:{TF:class{}},oS:()=>false,Map,Set,Symbol,process:{resourcesPath:'fixture'},
-    require:id=>id==='node:path'?path:id.endsWith('remote-approvals-native.cjs')?native:require(id),
-  });
+test('Dec08 actual native subscription lease supports the remote approval lifecycle',async()=>{
+  const Lease=vm.runInNewContext('('+host.o_+')',{rI:{TF:class{}},oS:()=>false,Map,Set,Symbol});
   const listeners=new Set(),events=Object.fromEntries(['addApprovalRequestListener','addMcpElicitationRequestListener','addUserInputRequestListener','addApprovalResolvedListener','addConversationRemovedListener','addTurnCompletedListener','addNotificationCallback'].map(name=>[name,(...a)=>{const key={fn:a.at(-1)};listeners.add(key);return()=>listeners.delete(key);} ]));
-  const sendResponse=async()=>true,router={requests:new Map(),cleanup:[],isCurrent:()=>true,sendResponse};
-  const manager={events,getApprovalActionContext:()=>({})},identity=Object.freeze({kind:'chatgpt',userId:'fixture',accountId:'fixture'});
-  const bridge=new Control(manager,router,null,()=>{},null,null,identity).openForgeRemoteApprovals();
-  assert.deepEqual(bridge.snapshot(),[]);assert.notEqual(router.sendResponse,sendResponse);
+  const router={requests:new Map(),cleanup:[],isCurrent:()=>true,sendResponse:async()=>true},manager={events,getApprovalActionContext:()=>({})};
+  const bridge=require('../runtime/remote-approvals-native.cjs').open({manager,router,assertCurrent(){},lease:Lease});
   const subscription=bridge.subscribe(()=>{});assert.equal(listeners.size,7);assert.equal(typeof subscription[Symbol.dispose],'function');subscription[Symbol.dispose]();assert.equal(listeners.size,0);
-  router.cleanup[0]();assert.equal(router.sendResponse,sendResponse);
 });
 
 test('Dec08 constructor attaches thread contexts before its shared native request queue',async()=>{

@@ -2,14 +2,6 @@
 
 [返回程序介绍](../README.md) · [GitHub Releases](https://github.com/HOMEFTW/codex-forge/releases)
 
-## 0.9.6
-
-2026-12-08，Forge API 保持 7，官方客户端基线保持 `26.1201.5006.0`。
-
-- 修复新版原生审批路由字段变更造成的桥接初始化失败，恢复网页审批通道。
-- 命令审批按原生选项支持 `acceptForSession`；Computer Use 按原生声明的 `session` / `always` 模式处理持久许可。
-- 网页 API 提供只读 `remoteChat.usageSnapshot`，返回最近的原生用量通知，供旧会话恢复用量显示。
-
 ## 0.9.5
 
 2026-12-08，Forge API 保持 7，适配官方客户端 `26.1201.5006.0`（Windows x64，内部发行版 `26.1201.41126`）。

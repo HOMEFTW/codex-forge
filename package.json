@@ -1,6 +1,6 @@
 {
   "name": "codex-forge",
-  "version": "0.9.6",
+  "version": "0.9.5",
   "private": true,
   "type": "module",
   "scripts": {

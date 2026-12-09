@@ -3,11 +3,11 @@
   "apiVersion": 7,
   "id": "forge.web-chat",
   "name": "网页聊天",
-  "version": "0.9.6",
+  "version": "0.9.5",
   "description": "通过自己的 HTTPS 网页访问这台电脑上的 Codex，查看历史、继续聊天并处理审批。",
   "compatibility": {
     "forge": [
-      "0.9.6"
+      "0.9.5"
     ]
   },
   "permissions": [
@@ -87,17 +87,10 @@
   },
   "changelog": [
     {
-      "version": "0.9.6",
-      "date": "2026-12-08",
-      "items": [
-        "修复 Computer Use 始终允许按钮，旧会话重新加载时恢复上下文用量。"
-      ]
-    },
-    {
       "version": "0.9.5",
       "date": "2026-12-08",
       "items": [
-        "同步 Codex Forge 0.9.5；Forge API 保持 7。"
+        "随 Forge 0.9.5 适配官方 Codex 26.1201.5006.0；Forge API 保持 7。"
       ]
     },
     {

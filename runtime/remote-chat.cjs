@@ -73,8 +73,7 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
     need(subset(result.permissions,p.permissions), '授予权限超过原生请求范围');
   } else if (request.method.endsWith('/requestApproval')) {
     need(typeof result.decision === 'string', '远程审批仅支持原生单次或会话决定');
-    if (nativeManager) need(['accept','acceptForSession','decline','cancel'].includes(result.decision), '审批决定无效');
-    if (result.decision === 'acceptForSession') need(['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(request.method) && p.availableDecisions?.includes('acceptForSession'), '原生请求未声明会话授权');
+    if (nativeManager) need(['accept','decline','cancel'].includes(result.decision), '远程审批仅允许单次决定');
     if (p.availableDecisions) need(p.availableDecisions.includes(result.decision), '审批决定不在原生允许列表中');
   }
   if (request.method === 'item/tool/requestUserInput') {
@@ -87,11 +86,7 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
     // native manager. Keep those approvals in that manager until an adapter
     // can call its public approval actions, rather than bypassing the check.
     need(nativeManager || result.action !== 'accept' || p.serverName !== 'codex_apps', 'Codex Apps 的确认需要在桌面完成', 'PERMISSION_DENIED');
-    if (result._meta != null) {
-      const persist = result._meta.persist, declared = p._meta?.persist;
-      const modes = Array.isArray(declared) ? declared : typeof declared === 'string' ? [declared] : [];
-      need(nativeManager && p.mode === 'form' && p._meta?.codex_approval_kind === 'mcp_tool_call' && p._meta?.connector_id === 'computer-use' && result.action === 'accept' && Object.keys(result._meta).length === 1 && ['session','always'].includes(persist) && modes.includes(persist), '原生请求未声明此持久授权');
-    }
+    need(result._meta == null, '远程确认不接受额外持久授权元数据');
     if (result.action === 'accept' && p.mode === 'form') { schemaDefinition(p.requestedSchema); validateValue(p.requestedSchema, result.content, 'content'); }
   }
 }
@@ -99,7 +94,7 @@ class RemoteChat {
   constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], contexts = null, maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
     Object.assign(this, {defaultCwd, enabled, modelSources, contexts, maxEvents, maxBytes});
     this.connection = null; this.disposers = []; this.waiters = new Set(); this.sequence = 0;
-    this.mcpThreads = new Map(); this.usageSnapshots = new Map();
+    this.mcpThreads = new Map();
     this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.titleTasks = new Map(); this.reset();
   }
   reset({preserveTitles = false} = {}) {
@@ -216,7 +211,7 @@ class RemoteChat {
     if (!connection) return;
     this.disposers.push(connection.registerInternalNotificationHandler(event => this.observe(event)));
     this.disposers.push(connection.registerInternalConnectionStateHandler(() => this.reset()));
-    this.disposers.push(connection.registerInternalAuthenticatedPrincipalChangeHandler(() => { this.usageSnapshots.clear(); this.reset(); }));
+    this.disposers.push(connection.registerInternalAuthenticatedPrincipalChangeHandler(() => this.reset()));
     const service = this, dispatch = connection.dispatchServerRequest, respond = connection.handleClientResponse;
     this.approvalsAvailable = this.managers
       ? !!this.approvalBridge && this.managers.getCurrent('local') === this.managerInstance
@@ -267,14 +262,6 @@ class RemoteChat {
   publicRequest(record) { return {id: record.id, method: record.method, params: record.params, ...record.remoteApproval ? {remoteApproval:record.remoteApproval} : {}}; }
   observe({method, params = {}}) {
     if (!/^(?:thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
-    if (method === 'thread/tokenUsage/updated' && typeof params.threadId === 'string' && object(params.tokenUsage)) {
-      try {
-        const snapshot = clone({threadId:params.threadId,tokenUsage:params.tokenUsage});
-        this.usageSnapshots.delete(params.threadId);
-        this.usageSnapshots.set(params.threadId, snapshot);
-        while (this.usageSnapshots.size > 512) this.usageSnapshots.delete(this.usageSnapshots.keys().next().value);
-      } catch { /* Invalid native payloads are not retained as snapshots. */ }
-    }
     if (/^thread\/(?:closed|deleted|archived)$/.test(method)) this.mcpThreads.delete(params.threadId);
     if (/^thread\/(?:closed|deleted|archived)$/.test(method) || method === 'thread/name/updated' && this.titleTasks.get(params.threadId)?.state !== 'writing') this.titleTasks.delete(params.threadId);
     if (method === 'serverRequest/resolved') {
@@ -428,14 +415,6 @@ class RemoteChat {
     need(delivered, '原生连接未接收该回复', 'STALE_REQUEST');
     return {accepted: true};
   }
-  usageSnapshot(args, {signal, check = () => {}} = {}) {
-    check(); signal?.throwIfAborted();
-    need(object(args) && Object.keys(args).length === 1, '参数无效');
-    const {threadId} = args;
-    need(typeof threadId === 'string' && /^[\w-]{1,200}$/.test(threadId), 'threadId 无效');
-    const snapshot = this.usageSnapshots.get(threadId);
-    return snapshot ? clone(snapshot) : null;
-  }
   dispatch(method, args, options) {
     if (method === 'remoteChat.screenshot') return this.screenshot(args,options);
     if (method === 'remoteChat.plugins') { need(this.webPlugins, '网页插件桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.webPlugins.request(args, options); }
@@ -448,7 +427,6 @@ class RemoteChat {
       const pending = () => clone({requests: [...this.pending.values()].map(item => this.publicRequest(item)), cursor: this.sequence, connectionEpoch: this.epoch});
       return this.approvalBridge ? this.refreshApprovals(options).then(pending) : pending();
     }
-    if (method === 'remoteChat.usageSnapshot') return this.usageSnapshot(args, options);
     throw new ForgeError('METHOD_NOT_FOUND', '未知远程聊天方法');
   }
   dispose() { this.managerDispose?.(); this.managerDispose = null; this.bind(null); }

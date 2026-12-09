@@ -11,13 +11,11 @@ export interface RemoteChatBootstrap {
 }
 export interface RemoteChatEvents {events:RemoteChatEvent[];cursor:number;reset:boolean;connectionEpoch:string}
 export interface RemoteChatPending {requests:RemoteChatRequest[];cursor:number;connectionEpoch:string}
-export interface RemoteChatUsageSnapshot {threadId:string;tokenUsage:JsonObject}
 export interface RemoteChatCalls {
   'remoteChat.request':{args:{method:RemoteChatMethod;params?:JsonObject};result:JsonValue};
   'remoteChat.bootstrap':{args:Record<string,never>;result:RemoteChatBootstrap};
   'remoteChat.events':{args:{after?:number;waitMs?:number;connectionEpoch?:string};result:RemoteChatEvents};
   'remoteChat.pending':{args:Record<string,never>;result:RemoteChatPending};
-  'remoteChat.usageSnapshot':{args:{threadId:string};result:RemoteChatUsageSnapshot|null};
   /** New native manager approvals require explicit per-request user confirmation. */
   'remoteChat.respond':{args:{requestId:string;threadId:string;result:JsonObject;userConfirmed?:true};result:{accepted:true}};
 }
