@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "apiVersion": 7,
-  "version": "0.9.7",
+  "version": "0.9.6",
   "compatibility": {
     "codex": [
       "26.1106.6628.0",
@@ -20,7 +20,7 @@
       "26.1201.5006.0"
     ],
     "forge": [
-      "0.9.7"
+      "0.9.6"
     ]
   },
   "permissions": [
@@ -56,13 +56,6 @@
     }
   ],
   "changelog": [
-    {
-      "version": "0.9.7",
-      "date": "2026-12-09",
-      "items": [
-        "同步 Codex Forge 0.9.7；Forge API 保持 7。"
-      ]
-    },
     {
       "version": "0.9.6",
       "date": "2026-12-08",

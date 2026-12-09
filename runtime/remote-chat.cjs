@@ -34,9 +34,6 @@ function localPath(value, directory = false) {
   let stat; try { stat = fs.statSync(value); } catch { throw new ForgeError('INVALID_ARGUMENT', '本机路径不存在'); }
   need(directory ? stat.isDirectory() : stat.isFile(), directory ? '工作路径必须为目录' : '附件必须为本机文件');
 }
-function existingLocalDirectory(value) {
-  try { localPath(value, true); return value; } catch { return null; }
-}
 function validateRequest(method, params) {
   need(METHODS.includes(method), '未开放的远程聊天方法', 'METHOD_NOT_FOUND');
   need(object(params), 'params 必须为对象');
@@ -356,10 +353,8 @@ class RemoteChat {
     guard(); return clone(result);
   }
   async request({method, params = {}}, options) {
-    params = clone(params);
-    if (method === 'thread/start' && typeof params.cwd === 'string' && params.cwd === this.defaultCwd() && !existingLocalDirectory(params.cwd)) delete params.cwd;
-    validateRequest(method, params);
-    if (method === 'thread/start' && params.cwd == null) { const cwd = existingLocalDirectory(this.defaultCwd()); if (cwd) params.cwd = cwd; }
+    params = clone(params); validateRequest(method, params);
+    if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     if (this.titleService && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
     let bindContext = true;
     if (this.contexts && method === 'thread/resume' && !this.hasMcpBinding(params.threadId)) {
@@ -389,7 +384,7 @@ class RemoteChat {
   }
   async bootstrap(options={}) {
     await this.refreshApprovals(options);
-    const defaults = {model: null, effort: null, serviceTier: null, cwd: existingLocalDirectory(this.defaultCwd())};
+    const defaults = {model: null, effort: null, serviceTier: null, cwd: this.defaultCwd()};
     if (this.connected()) {
       const result = await this.call('config/read', {includeLayers: false, cwd: defaults.cwd}, options);
       const config = result.config || {};

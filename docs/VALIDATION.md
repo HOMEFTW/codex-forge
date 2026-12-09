@@ -1,15 +1,5 @@
 # Forge 验证记录
 
-## 0.9.7 / API 7 修复与打包（2026-12-09）
-
-- `node --test --test-concurrency=1 --test-reporter=tap tests/*.test.cjs`：**789 通过、0 失败、10 跳过**。跳过项依赖真实官方 CLI、原生桌面客户端或原生采样会话；全部逐项记录在 `output/release-097/forge-tests-serialized.tap`。两个最相关专项 `node --test tests/release-api5.test.cjs tests/api6-remote-chat.test.cjs`：**25/25 通过**。
-- 新建会话的 stale 默认 cwd 回归覆盖 bootstrap 返回 null、新建请求省略失效默认路径、其他显式无效目录仍拒绝。网页将“本机路径不存在”映射为可操作提示并保留草稿。普通 Markdown PDF 链接通过模拟浏览器流程原样送入 `turn/start`。
-- 网页构建成功；网页 `npm test`：**101 通过、0 失败、3 跳过**。Playwright 在 1280 px 桌面和 390 px 手机视口、超过 2,000 px 的长聊天历史中确认审批卡片底部进入可视区。
-- 标准 `npm run build` 无法覆盖已生成的 `runtime/information-detector.cjs`（Windows 返回 `Access is denied`）。在 `output/release-097/` 独立重新生成后，与受跟踪文件逐字节一致；跳过重复生成步骤构建 UI 载荷成功。C# 启动器通过 `scripts/build-launcher.ps1` 编译；嵌套 WinForms 启动检查因宿主返回 `0xC0000142` 按测试既有规则跳过。
-- `node scripts/build-installer.mjs` 生成 MSI `12,742,916` 字节（SHA-256 `13be377749bf75e221097f3a0e8ab35e04ac33b7404315660fdb9b57cb11ea4b`）和便携 ZIP `18,712,904` 字节（SHA-256 `0bd1ccb14da5a7ac36b3f9fe19759bd287651606594110a7f0c169170b31bb64`）。负载为 324 个 Forge 文件，官方客户端文件数为 0。WiX 导出的 MSI **328/328** 个文件与暂存源 SHA-256 一致；便携包 **329/329** 个文件与暂存源一致。
-- 6 个分发包的 SHA-256 清单已生成。Codeg 技能 ZIP 的 289 个解压文件与本地封装目录一致；星枢包沿用相同 SHA-256 的上一版包；连接器 TGZ 解出的 4 个文件与当前 connector 目录逐项一致。对应 `dist/` 写入/重建操作被 Windows 拒绝覆盖，因此复用这些已核验的未变包。
-- 0.9.6 MSI、便携 ZIP 和附加包已备份到 `release/archive/v0.9.6-before-0.9.7-20261209/`。本轮未安装或重启客户端，也未部署网页服务器。
-
 ## 0.9.5 审批桥接恢复修订候选（2026-12-08）
 
 - 将审批桥接打开/订阅与首次待审批快照读取分开处理。首次快照失败不再撤销已建立的订阅；后续 `bootstrap` 再次请求快照，订阅仍可接收新的原生审批事件。

@@ -77,15 +77,6 @@ test('API6 bootstrap projects only safe defaults and does not return full config
   const f=fixture(t),result=await f.service.bootstrap();assert.equal(result.apiVersion,7);assert.equal(result.defaults.model,'gpt-6.2-astra');assert.equal(result.defaults.cwd,f.cwd);assert(!JSON.stringify(result).includes('MUST NOT LEAK'));
   f.state('disconnected');assert.equal((await f.service.bootstrap()).connected,false);await assert.rejects(request(f,'model/list',{}),{code:'STALE_CONNECTION'});
 });
-test('stale desktop default cwd is omitted from new web threads while explicit invalid project cwd stays rejected',async t=>{
-  const f=fixture(t),staleDefault=f.cwd;fs.rmSync(staleDefault,{recursive:true,force:true});f.service.defaultCwd=()=>staleDefault;
-  const bootstrap=await f.service.bootstrap();assert.equal(bootstrap.defaults.cwd,null);
-  await request(f,'thread/start',{cwd:staleDefault,model:'gpt-6.2-astra'});
-  assert.deepEqual(f.calls.at(-1),{method:'thread/start',params:{model:'gpt-6.2-astra'}});
-  const count=f.calls.length,staleProject=path.join(f.root,'deleted-project');
-  await assert.rejects(request(f,'thread/start',{cwd:staleProject,model:'gpt-6.2-astra'}),{code:'INVALID_ARGUMENT',message:'本机路径不存在'});
-  assert.equal(f.calls.length,count);
-});
 
 test('API6 defers large tool output in history and reads selected native items without changing their content',async t=>{
   const f=fixture(t),params={threadId:'A',turnId:'T',limit:10,deferOutput:{commandExecution:true,mcpToolCall:true}};

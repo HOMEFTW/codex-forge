@@ -12,8 +12,8 @@ const read = relative => JSON.parse(fs.readFileSync(path.join(root, relative), '
 const config = read('forge.config.json');
 const versions = { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion };
 
-test('0.9.7 release metadata, API 7 SDK, adapters, bundle and builtins agree', t => {
-  assert.equal(config.version, '0.9.7'); assert.equal(config.apiVersion, 7);
+test('0.9.6 release metadata, API 7 SDK, adapters, bundle and builtins agree', t => {
+  assert.equal(config.version, '0.9.6'); assert.equal(config.apiVersion, 7);
   assert.equal(config.codexVersion, '26.1201.5006.0');
   assert.equal(read('package.json').version, config.version);
   const lock = read('package-lock.json');
