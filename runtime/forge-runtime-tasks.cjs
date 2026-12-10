@@ -29,27 +29,44 @@ function parseCron(expression) {
 }
 function nextCron(expression, after, timeZone = 'UTC') {
   const { fields, sets } = parseCron(expression), utc = timeZone === 'UTC';
+  const minuteMs=60000,hourMs=60*minuteMs,first=Math.floor(after/minuteMs)*minuteMs+minuteMs,end=first+8*366*86400000;
   let format;
-  try { if (!utc) format = new Intl.DateTimeFormat('en-US', { timeZone, minute: 'numeric', hour: 'numeric', day: 'numeric', month: 'numeric', weekday: 'short', hourCycle: 'h23' }); }
+  try { if (!utc) format = new Intl.DateTimeFormat('en-US', { timeZone, year:'numeric', minute:'numeric', hour:'numeric', day:'numeric', month:'numeric', weekday:'short', hourCycle:'h23' }); }
   catch { fail('cron 时区无效'); }
   const weekdays = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-  // Leap days can be eight years apart across a non-leap century (e.g. 2100).
-  // Keep the search bounded and skip entire nonmatching UTC calendar days.
-  for (let at = Math.floor(after / 60000) * 60000 + 60000, end = at + 8 * 366 * 86400000; at < end; at += 60000) {
-    const date = new Date(at);
-    let values;
-    if (utc) values = [date.getUTCMinutes(), date.getUTCHours(), date.getUTCDate(), date.getUTCMonth() + 1, date.getUTCDay()];
-    else {
-      const parts = Object.fromEntries(format.formatToParts(date).map(item => [item.type, item.value]));
-      values = [Number(parts.minute), Number(parts.hour), Number(parts.day), Number(parts.month), weekdays[parts.weekday]];
+  const values = date => [date.getUTCMinutes(),date.getUTCHours(),date.getUTCDate(),date.getUTCMonth()+1,date.getUTCDay()];
+  const matches = current => {
+    const day=sets[2].has(current[2]),week=sets[4].has(current[4])||current[4]===0&&sets[4].has(7);
+    const calendar=fields[2]==='*'?week:fields[4]==='*'?day:day||week;
+    return sets[0].has(current[0])&&sets[1].has(current[1])&&sets[3].has(current[3])&&calendar;
+  };
+  if(utc){
+    for(let at=first;at<end;at+=minuteMs){
+      const date=new Date(at),current=values(date);
+      if(matches(current))return at;
+      if(!sets[3].has(current[3])){at=Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()+1)-minuteMs;continue;}
+      const day=sets[2].has(current[2]),week=sets[4].has(current[4])||current[4]===0&&sets[4].has(7),calendar=fields[2]==='*'?week:fields[4]==='*'?day:day||week;
+      if(!calendar)at=Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()+1)-minuteMs;
     }
-    const day = sets[2].has(values[2]), week = sets[4].has(values[4]) || values[4] === 0 && sets[4].has(7);
-    const calendar = fields[2] === '*' ? week : fields[4] === '*' ? day : day || week;
-    if (utc && (!sets[3].has(values[3]) || !calendar)) {
-      at = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1) - 60000;
-      continue;
+  }else{
+    const partsAt=at=>Object.fromEntries(format.formatToParts(new Date(at)).map(item=>[item.type,item.value]));
+    const wallTime=parts=>Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day),Number(parts.hour),Number(parts.minute));
+    const offset=(parts,at)=>wallTime(parts)-at;
+    const currentValues=parts=>[Number(parts.minute),Number(parts.hour),Number(parts.day),Number(parts.month),weekdays[parts.weekday]];
+    for(let hourAt=Math.floor(first/hourMs)*hourMs;hourAt<end;hourAt+=hourMs){
+      const startParts=partsAt(hourAt),lastAt=hourAt+hourMs-minuteMs,lastParts=partsAt(lastAt),startOffset=offset(startParts,hourAt),lastOffset=offset(lastParts,lastAt);
+      if(startOffset===lastOffset){
+        const base=wallTime(startParts);let candidate=null;
+        for(const minute of sets[0]){
+          const delta=(minute-Number(startParts.minute)+60)%60,at=hourAt+delta*minuteMs;
+          if(at<first||at>=hourAt+hourMs||at>=end)continue;
+          if(matches(values(new Date(base+delta*minuteMs)))&&(candidate===null||at<candidate))candidate=at;
+        }
+        if(candidate!==null)return candidate;
+      }else{
+        for(let at=Math.max(first,hourAt);at<hourAt+hourMs&&at<end;at+=minuteMs)if(matches(currentValues(partsAt(at))))return at;
+      }
     }
-    if (sets[0].has(values[0]) && sets[1].has(values[1]) && sets[3].has(values[3]) && calendar) return at;
   }
   fail('cron 在未来 8 年内没有运行时间');
 }

@@ -111,11 +111,11 @@ await forge.request('remoteChat.respond', {
 ```
 
 - 新的 manager 通道要求 `userConfirmed:true`，仅由用户对当前请求的明确点击/提交触发；重连或失败重试不得自动发送响应。
-- command/file 审批：`{decision:'accept'|'decline'|'cancel'}`，还需符合原生 availableDecisions；不开放会话或永久授权。
+- command/file 审批：`{decision:'accept'|'decline'|'cancel'}`，还需符合原生 availableDecisions。宿主给出 `remoteApproval.acceptForSession:true` 时可发送 `acceptForSession`，缺少该字段时只使用单次决定。
 - `item/permissions/requestApproval`：允许为 `{permissions:请求中的permissions,scope:'turn'}`；拒绝/取消为 `{permissions:{},scope:'turn'}`。此类型没有 decision/availableDecisions；不可扩大请求范围、改为 session 或关闭严格审查。
 - requestUserInput：`{answers:{问题ID:{answers:['回答']}}}`，拒绝未知问题 ID。
-- 普通 MCP form：`{action:'accept'|'decline'|'cancel',content?:...}`。接受前验证 requestedSchema；`codex_apps` 经原生公共审批方法执行原有绑定检查。额外 `_meta` 持久授权不开放。
-- Windows Computer Use 的 `requestComputerUseApproval` 经可信 `node_repl.createElicitation` 转成 MCP 表单，按上述单次人工响应处理。操作系统权限、`openai/userVerification`、浏览器账户/OTP、URL 授权和复杂专用表单继续在桌面处理；已进入 manager 的此类请求以 supported:false 提示。
+- 普通 MCP form：`{action:'accept'|'decline'|'cancel',content?:...}`。接受前验证 requestedSchema；`codex_apps` 经原生公共审批方法执行原有绑定检查。接受时仅可在 `_meta.persist` 中使用宿主通过 `remoteApproval.persist` 列出的 `session` 或 `always`。缺少该列表时只提交单次确认。
+- Windows Computer Use 的 `requestComputerUseApproval` 经可信 `node_repl.createElicitation` 转成 MCP 表单，按上述表单规则处理。操作系统权限、`openai/userVerification`、浏览器账户/OTP、URL 授权和复杂专用表单继续在桌面处理；已进入 manager 的此类请求以 supported:false 提示。
 
 响应调用 manager 的公共审批方法，经原有 router、admission、`handleClientResponse` / `sendThreadResponse` 发送；最终发送前再次检查远端授权及原生账户/连接绑定。仅发送成功后应用原生审批界面完成状态；发送失败保留可处理的请求。桌面/远端并发不会重复交付。错误 threadId、过期、连接切换、停用或撤权会拒绝。
 

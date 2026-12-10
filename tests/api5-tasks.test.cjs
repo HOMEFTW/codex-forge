@@ -74,6 +74,15 @@ test('API5 cron supports steps, calendar OR semantics and IANA time zones', () =
   assert.throws(() => nextCron('0 1 * * *', from, 'Invalid/Zone'), { code: 'INVALID_ARGUMENT' });
 });
 
+test('IANA cron lookup stays quick across sparse dates and preserves DST gaps and folds',()=>{
+  const start=performance.now(),from=Date.parse('2028-03-01T00:00:00Z');
+  const next=nextCron('0 9 29 2 *',from,'Asia/Hong_Kong');
+  assert.equal(new Date(next).toISOString(),'2032-02-29T01:00:00.000Z');
+  assert.ok(performance.now()-start<2000,'sparse IANA lookup exceeded 2 seconds');
+  assert.equal(new Date(nextCron('30 2 * * 0',Date.parse('2026-03-08T00:00:00Z'),'America/New_York')).toISOString(),'2026-03-15T06:30:00.000Z');
+  assert.equal(new Date(nextCron('30 1 * * 0',Date.parse('2026-11-01T05:45:00Z'),'America/New_York')).toISOString(),'2026-11-01T06:30:00.000Z');
+});
+
 test('leap-day cron runs once when due and stays enabled for the next leap year', async t => {
   let clock=Date.parse('2028-02-28T00:00:00Z'),calls=0;
   const f=fixture(t,async()=>++calls,{now:()=>clock});

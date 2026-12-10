@@ -24,8 +24,22 @@ test('actual codex_apps execution binding rejects malformed/canonical mismatch; 
   await assert.rejects(answer(h),/Unsafe MCP server elicitation approval/);assert.equal(h.replies.length,0);assert.equal(h.bridge.snapshot().length,1);
   await answer(h,{action:'decline',content:null});
   h.humanRequest(form(13,{serverName:'codex_apps',_meta:metadata}));
-  await assert.rejects(answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),/持久授权/);
+  await assert.rejects(answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),/持久确认/);
   assert.equal(await answer(h),true);assert.equal(h.replies.length,2);
+});
+
+test('actual manager forwards session and always persistence only when the native form advertises them',async t=>{
+  const h=await host(t);
+  h.humanRequest(form(28));
+  await assert.rejects(answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),/持久确认/);
+  assert.equal(await answer(h),true);assert.equal(h.replies.at(-1).id,28);
+  h.humanRequest(form(29,{_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',tool_name:'click',tool_params:{app:'fixture'},persist:['session','always']}}));
+  assert.equal(await answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),true);
+  assert.equal(h.replies.at(-1).id,29);assert.equal(h.replies.at(-1).result._meta.persist,'always');
+  h.humanRequest(form(30,{_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',tool_name:'click',tool_params:{app:'fixture'},persist:'session'}}));
+  await assert.rejects(answer(h,{action:'accept',content:{},_meta:{persist:'always'}}),/持久确认/);
+  assert.equal(await answer(h,{action:'accept',content:{},_meta:{persist:'session'}}),true);
+  assert.equal(h.replies.at(-1).result._meta.persist,'session');
 });
 
 test('actual permissions action grants only requested scope for this turn; rejects expansion and session persistence',async t=>{

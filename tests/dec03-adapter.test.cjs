@@ -51,6 +51,18 @@ test('Dec03 both app-server launch paths retain native options and forward Forge
  }
 });
 
+
+test('26.1201 approval control forwards its actual router and native lease into Forge bridge',async()=>{
+ const {patchDec08RemoteHost}=await import('../scripts/native-dec08-main.mjs');
+ const source=fs.readFileSync(path.join(__dirname,'../output/native-1201/app-server-host.js'),'utf8');
+ assert.equal(hash(source),'456e424cd9fd66a37ba1501be80f8e3134d5485d6dec706ec4aaf411b1f6de54');
+ const patched=patchDec08RemoteHost(source),tree=ts.createSourceFile('host.js',patched,ts.ScriptTarget.Latest,true);let control;
+ function visit(node){if(ts.isClassDeclaration(node)&&node.name?.text==='Sm')control=node.getText(tree);ts.forEachChild(node,visit);}visit(tree);assert(control);
+ const method=control.slice(control.indexOf('openForgeRemoteApprovals(){'),control.indexOf('openForgeRemoteTitles(){'));
+ assert.match(method,/manager:this\.#D,router:this\.#L,assertCurrent:this\.#q,lease:o_/);
+ assert.match(patched,/handleClientResponse\(t,i\.threadId,Object\.assign\(\(\)=>s=this\.#eL\(\)&&this\.#eO\.get\(t\.id\)===i,\{authorize:forgeAuthorize\}\)\)/);
+});
+
 test('Dec03 model-source wrapper targets the new queue and rejects duplicate injection',async()=>{
  const {patchDec03ModelSources}=await import('../scripts/native-dec03-main.mjs');
  const source='this.clientRequestQueue=new RP({prepareDesktopRequest:this.options.prepareDesktopRequest,other:true})',calls=[],original=()=>{};

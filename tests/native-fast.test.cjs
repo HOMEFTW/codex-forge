@@ -13,7 +13,7 @@ test('API Fast respects managed limits, loading, logout and plugin disablement',
  for(const enabled of [false,true])for(const authMethod of ['apikey','chatgpt','personalAccessToken','amazonBedrock','copilot','unknown',null])for(const isLoading of [false,true])for(const pending of [false,true])for(const data of [null,{}, {requirements:{featureRequirements:{fast_mode:false}}},{supportsIndependentSpeedModes:true,requirements:{featureRequirements:{fast_mode:false}}}]){
   const before=mount(original,enabled),after=mount(patched,enabled);
   for(const probe of [before,after])Object.assign(probe.state,{auth:authMethod?{authMethod,isLoading}:null,pending,data});
-  if(enabled&&authMethod==='apikey')assert.deepEqual(normalize(after.call()),{serviceTierAccess:isLoading?null:{...fCe(data??{}),ultrafast:false},isLoading});
+  if(enabled&&authMethod==='apikey')assert.deepEqual(normalize(after.call()),{serviceTierAccess:isLoading?null:fCe(data??{}),isLoading});
   else assert.deepEqual(normalize(after.call()),normalize(before.call()));
  }
  const probe=mount(patched,true);probe.state.auth={requiresAuth:false};assert.equal(probe.call().serviceTierAccess.fast,true);assert.equal(probe.state.query.authMethod,'apikey');

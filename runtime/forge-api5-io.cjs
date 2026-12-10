@@ -7,6 +7,13 @@ const fail=(code,message)=>{throw new ForgeError(code,message);};
 const need=(value,message,code='INVALID_ARGUMENT')=>{if(!value)fail(code,message);};
 const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const MAX_BYTES=8*1024*1024;
+function validBase64(value){
+  if(value.length%4!==0)return false;
+  const padding=value.endsWith('==')?2:value.endsWith('=')?1:0,payloadLength=value.length-padding;
+  if(padding===2&&payloadLength%4!==2||padding===1&&payloadLength%4!==3)return false;
+  for(let at=0;at<payloadLength;at+=64*1024)if(!/^[A-Za-z0-9+/]*$/.test(value.slice(at,Math.min(payloadLength,at+64*1024))))return false;
+  return Buffer.from(value,'base64').toString('base64')===value;
+}
 function key(value){need(typeof value==='string'&&/^[A-Za-z][\w.-]{0,99}$/.test(value),'名称无效');return value;}
 function identity(stat){return `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;}
 class ForgeIO {
@@ -45,7 +52,7 @@ class ForgeIO {
     if(method==='write'){
       need(typeof args.expectedRevision==='string','写入需要 expectedRevision');need(typeof args.content==='string'&&args.content.length<=MAX_BYTES*2,'文件内容无效');
       const encoding=args.encoding||'utf8';need(['utf8','base64'].includes(encoding),'编码无效');
-      if(encoding==='base64')need(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(args.content),'Base64 内容无效');
+      if(encoding==='base64')need(validBase64(args.content),'Base64 内容无效');
       const bytes=Buffer.from(args.content,encoding);need(bytes.length<=MAX_BYTES,'文件超过 8 MiB');
       let before;try{before=this.readTarget(target);}catch(error){if(error.code!=='ENOENT')throw error;}
       need((before?.revision||'')===args.expectedRevision,'文件已变化，请重新读取并合并','REVISION_CONFLICT');

@@ -56,6 +56,16 @@ function validateRequest(method, params) {
   }
   return params;
 }
+function nativeApprovalScopes(request) {
+  const p = request.params;
+  if (['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(request.method) && Array.isArray(p.availableDecisions) && p.availableDecisions.includes('acceptForSession')) return {acceptForSession:true};
+  if (request.method === 'mcpServer/elicitation/request' && p.mode === 'form') {
+    const advertised = p._meta?.persist;
+    const persist = ['session','always'].filter(mode => advertised === mode || Array.isArray(advertised) && advertised.includes(mode));
+    if (persist.length) return {persist};
+  }
+  return {};
+}
 function validateResponse(request, result, {nativeManager = false} = {}) {
   need(object(result), 'result 必须为对象');
   validateValue(responses[request.method], result, request.method);
@@ -73,7 +83,7 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
     need(subset(result.permissions,p.permissions), '授予权限超过原生请求范围');
   } else if (request.method.endsWith('/requestApproval')) {
     need(typeof result.decision === 'string', '远程审批仅支持原生单次或会话决定');
-    if (nativeManager) need(['accept','decline','cancel'].includes(result.decision), '远程审批仅允许单次决定');
+    if (nativeManager) need(['accept','decline','cancel'].includes(result.decision) || result.decision === 'acceptForSession' && nativeApprovalScopes(request).acceptForSession, '会话级审批必须由原生请求明确允许');
     if (p.availableDecisions) need(p.availableDecisions.includes(result.decision), '审批决定不在原生允许列表中');
   }
   if (request.method === 'item/tool/requestUserInput') {
@@ -86,7 +96,10 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
     // native manager. Keep those approvals in that manager until an adapter
     // can call its public approval actions, rather than bypassing the check.
     need(nativeManager || result.action !== 'accept' || p.serverName !== 'codex_apps', 'Codex Apps 的确认需要在桌面完成', 'PERMISSION_DENIED');
-    need(result._meta == null, '远程确认不接受额外持久授权元数据');
+    if (result._meta != null) {
+      const allowed = nativeApprovalScopes(request).persist?.includes(result._meta?.persist);
+      need(nativeManager && result.action === 'accept' && object(result._meta) && Object.keys(result._meta).length === 1 && allowed, '原生请求未允许此持久确认', 'PERMISSION_DENIED');
+    }
     if (result.action === 'accept' && p.mode === 'form') { schemaDefinition(p.requestedSchema); validateValue(p.requestedSchema, result.content, 'content'); }
   }
 }
@@ -391,4 +404,4 @@ class RemoteChat {
   }
   dispose() { this.managerDispose?.(); this.managerDispose = null; this.bind(null); }
 }
-module.exports = {RemoteChat, METHODS, APPROVAL_METHODS, validateRequest, validateResponse};
+module.exports = {RemoteChat, METHODS, APPROVAL_METHODS, validateRequest, validateResponse, nativeApprovalScopes};

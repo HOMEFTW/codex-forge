@@ -1,0 +1,71 @@
+'use strict';
+const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs'), os=require('node:os'), path=require('node:path');
+const {applyFastModelSettings,modelOptions,validateModelSelection}=require('../runtime/model-catalog.cjs');
+const {ModelSources,encodeModel}=require('../runtime/model-sources.cjs');
+const {readOfficial}=require('../plugins/forge.fast/picker.cjs');
+const sol='gpt-6.2-sol', astra='gpt-6.2-astra', efforts=['low','medium','high','xhigh','max','ultra'];
+test('Fast owns picker visibility and repairs none-only reasoning without changing cache or saved model selections',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-fast-picker-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const stale=slug=>({slug,visibility:'list',default_reasoning_level:'none',supported_reasoning_levels:[{effort:'none'}],supports_reasoning_effort_updates:false});
+ const catalog={models:[stale(sol),stale(astra),stale('gpt-daybreak-red-latest'),stale('vendor-only'),{...stale('gpt-6-astra'),visibility:'hide'}]};
+ const cache=path.join(root,'models_cache.json');fs.writeFileSync(cache,JSON.stringify(catalog));
+ const store=new ModelSources({root,credentials:{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:s=>s.toString()},
+   fetchImpl:async()=>Response.json({data:[{id:sol,supportedReasoningEfforts:[{reasoningEffort:'high'},{reasoningEffort:'ultra'}],service_tiers:[{id:'priority'},{id:'ultrafast'}]},{id:astra,reasoning_efforts:[],service_tiers:[]},{id:'vendor-only'}]})});
+ const base={baseUrl:'https://example.test/v1',apiKey:'fixture',models:[sol,astra,'vendor-only','gpt-6-astra','gpt-daybreak-red-latest']};
+ const [one]=store.save({...base,name:'One'});const two=store.save({...base,name:'Two',reasoningLevels:{[sol]:['max']}})[1];
+ const picker=require('../plugins/forge.fast/picker.cjs');
+ const found=await store.discover(one.id,picker.discovered);
+ assert.deepEqual(found.models,[astra,sol,'vendor-only']);assert.deepEqual(found.detectedReasoningLevels[sol],['high','ultra']);assert.deepEqual(found.detectedServiceTiers,{[sol]:['priority','ultrafast'],[astra]:[]});
+ store.save({...base,id:one.id,name:'One',apiKey:'',detectedReasoningLevels:found.detectedReasoningLevels,detectedServiceTiers:found.detectedServiceTiers});
+ let enabled=true,hiddenModels=[],ultrafastModels=[];
+ const registry={root,status:()=>({enabled}),settings:()=>({enableTerra:false,defaultSpeed:'native',hiddenModels,ultrafastModels})};
+ const overlay=()=>JSON.parse(fs.readFileSync(applyFastModelSettings({registry,codexHome:root,env:{},sources:store.list()}).path)).models;
+ const models=overlay(),get=(id,list=models)=>list.find(m=>m.slug===id);
+ for(const id of [sol,astra]){assert.deepEqual(get(id).supported_reasoning_levels.map(x=>x.effort),efforts);assert.equal(get(id).supports_reasoning_effort_updates,true);}
+ assert.deepEqual(get(encodeModel(one.id,sol)).supported_reasoning_levels.map(x=>x.effort),['high','ultra']);assert.deepEqual(get(encodeModel(one.id,sol)).service_tiers.map(x=>x.id),['priority','ultrafast']);assert.deepEqual(get(encodeModel(one.id,astra)).service_tiers,[]);
+ assert.deepEqual(get(encodeModel(one.id,astra)).supported_reasoning_levels.map(x=>x.effort),['none']);
+ assert.equal(get(encodeModel(one.id,astra)).default_reasoning_level,'none');
+ assert.equal(get(encodeModel(one.id,astra)).supports_reasoning_effort_updates,false);
+ assert.deepEqual(get(encodeModel(two.id,sol)).supported_reasoning_levels.map(x=>x.effort),['max']);
+ assert.deepEqual(get(encodeModel(two.id,astra)).supported_reasoning_levels.map(x=>x.effort),efforts);
+ for(const id of ['vendor-only','gpt-daybreak-red-latest','gpt-6-astra'])for(const m of [get(id),get(encodeModel(one.id,id)),get(encodeModel(two.id,id))])assert.equal(m.visibility,'hide');
+ assert.deepEqual(store.list()[0].models,base.models);
+ assert.deepEqual(modelOptions({codexHome:root,settings:{enableTerra:false}}).map(x=>x.id),[sol,astra]);
+ assert.throws(()=>validateModelSelection({hiddenModels:[sol,astra],enableTerra:false},{codexHome:root}),/至少保留/);
+ hiddenModels=[sol];for(const id of [sol,encodeModel(one.id,sol),encodeModel(two.id,sol)])assert.equal(get(id,overlay()).visibility,'hide');
+ enabled=false;const disabled=overlay();assert.deepEqual(get(astra,disabled),catalog.models[1]);assert.equal(get('vendor-only',disabled).visibility,'list');assert(!disabled.some(m=>m.slug.startsWith('forge-source/')));
+ enabled=true;ultrafastModels=[astra];assert.deepEqual(get(encodeModel(one.id,astra),overlay()).service_tiers.map(x=>x.id),['ultrafast']);
+ store.save({...base,id:one.id,name:'One',apiKey:'new-fixture'});assert.deepEqual(store.list()[0].detectedReasoningLevels,{});assert.deepEqual(store.list()[0].detectedServiceTiers,{});
+ assert.deepEqual(JSON.parse(fs.readFileSync(cache)),catalog);
+});
+
+test('Fast refreshes stale default windows without overriding explicit catalogs or per-Key windows',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-fast-windows-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const legacy={slug:'gpt-6-astra',context_window:1050000,max_context_window:1050000};
+ const placeholder={slug:sol,context_window:272000,max_context_window:272000,supports_reasoning_effort_updates:false,supported_reasoning_levels:[{effort:'none'}]};
+ const limited={slug:astra,context_window:192000,max_context_window:192000};
+ const catalog={models:[legacy,placeholder,limited]},cache=path.join(root,'models_cache.json');
+ fs.writeFileSync(cache,JSON.stringify(catalog));
+ const key={id:'a'.repeat(24),name:'Fixture',enabled:true,models:[legacy.slug],contextWindows:{[legacy.slug]:1000000}};
+ const registry={root,status:()=>({enabled:true}),settings:()=>({enableTerra:false,defaultSpeed:'native'})};
+ const overlay=()=>JSON.parse(fs.readFileSync(applyFastModelSettings({registry,codexHome:root,env:{},sources:[key]}).path)).models;
+ const [defaultAstra,defaultSol,limitedAstra,extraAstra]=overlay();
+ assert.deepEqual([defaultAstra.context_window,defaultAstra.max_context_window],[272000,872000]);
+ assert.deepEqual([defaultSol.context_window,defaultSol.max_context_window],[500000,872000]);
+ assert.equal(limitedAstra.context_window,192000);
+ assert.equal(extraAstra.slug,encodeModel(key.id,legacy.slug));
+ assert.deepEqual([extraAstra.context_window,extraAstra.max_context_window],[1000000,1000000]);
+ assert.deepEqual(JSON.parse(fs.readFileSync(cache)),catalog);
+ fs.copyFileSync(cache,path.join(root,'explicit.json'));
+ fs.writeFileSync(path.join(root,'config.toml'),'model_catalog_json = "explicit.json"\n');
+ assert.equal(overlay()[0].context_window,legacy.context_window);
+});
+
+test('official Codex catalog detects Ultra for Sol and Astra',{skip:!process.env.FORGE_NATIVE_CODEX},()=>{
+ const models=readOfficial(process.env.FORGE_NATIVE_CODEX),byId=new Map(models.map(model=>[model.id,model]));
+ for(const id of [sol,astra]){
+  const model=byId.get(id);assert(model,`official catalog omitted ${id}`);
+  assert(model.efforts.includes('ultra'),`${id} did not advertise ultra`);
+  assert.equal(model.multiAgentVersion,'v2');assert.equal(model.multiAgentEffort,'xhigh');
+ }
+});

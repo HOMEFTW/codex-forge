@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
+const { execFileSync } = require('node:child_process');
 const { ForgeRegistry } = require('../runtime/forge-registry.cjs');
 const { validate } = require('../runtime/forge-manifest.cjs');
 const { validateRelease, checkUpdates, matchUpdate } = require('../runtime/forge-updates.cjs');
@@ -12,12 +13,40 @@ const read = relative => JSON.parse(fs.readFileSync(path.join(root, relative), '
 const config = read('forge.config.json');
 const versions = { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion };
 
-test('0.9.4 release metadata, API 7 SDK, adapters, bundle and builtins agree', t => {
-  assert.equal(config.version, '0.9.4'); assert.equal(config.apiVersion, 7);
-  assert.equal(config.codexVersion, '26.1123.13983.0');
-  assert.equal(read('package.json').version, config.version);
+test('packaged 26.1201 builder preserves feature and title patches in their shared ASAR member', {
+  skip: !process.env.FORGE_RELEASE_PAYLOAD || !process.env.FORGE_NATIVE_APP,
+  timeout: 120_000,
+}, t => {
+  const payload = path.resolve(process.env.FORGE_RELEASE_PAYLOAD);
+  const source = path.resolve(process.env.FORGE_NATIVE_APP);
+  const target = fs.mkdtempSync(path.join(root, 'output', 'forge-release-client-'));
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  execFileSync(process.execPath, [path.join(payload, 'scripts/build-client.mjs'), source, target], { windowsHide: true, timeout: 90_000 });
+
+  const installation = JSON.parse(fs.readFileSync(path.join(target, 'forge-install.json'), 'utf8'));
+  const adapter = read('adapters/26.1201.5006.0.json');
+  const { desktopFeatures, metadataGeneration } = adapter.members;
+  assert.equal(desktopFeatures, metadataGeneration);
+  assert.equal(installation.modifications.filter(({ member }) => member === metadataGeneration).length, 1);
+  assert.equal(installation.modifications.filter(({ member }) => member === adapter.nativePredictionPolicy.member).length, 1);
+
+  const archive = fs.readFileSync(path.join(target, 'app/resources/app.asar'));
+  const header = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)));
+  const entry = metadataGeneration.split('/').reduce((parent, name) => parent.files[name], header);
+  const offset = 8 + archive.readUInt32LE(4) + Number(entry.offset);
+  const patched = archive.toString('utf8', offset, offset + entry.size);
+  assert(patched.includes('browserPane:process.env.CODEX_FAST_IAB'));
+  assert(patched.includes('getThreadDefaults:async t=>({...await async function'));
+  assert(patched.includes('["mcp_servers."+e+".enabled",!1]'));
+});
+
+test('0.9.6 release metadata, API 7 SDK, adapters, bundle and builtins agree', t => {
+  assert.equal(config.version, '0.9.6'); assert.equal(config.apiVersion, 7);
+  assert.equal(config.codexVersion, '26.1201.5006.0');
+  const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
+  assert.equal(read('package.json').version, npmVersion);
   const lock = read('package-lock.json');
-  assert.equal(lock.version, config.version); assert.equal(lock.packages[''].version, config.version);
+  assert.equal(lock.version, npmVersion); assert.equal(lock.packages[''].version, npmVersion);
   for (const name of fs.readdirSync(path.join(root, 'adapters'))) {
     const adapter = read('adapters/' + name);
     assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, config.apiVersion);
@@ -35,7 +64,8 @@ test('0.9.4 release metadata, API 7 SDK, adapters, bundle and builtins agree', t
     assert.equal(plugin.apiVersion, config.apiVersion); assert.equal(plugin.version, config.version);
     assert.equal(plugin.enabled, !plugin.permissions.includes('remote.control'), plugin.id + ': ' + plugin.reasons.join(';'));
   }
-  assert.equal(read('bundles/forge.builtin/bundle.json').version, config.version);
+  assert.equal(require('../runtime/forge-bundles.cjs').loadBundle(path.join(root, 'bundles/forge.builtin'), {builtin:true}).version, config.version);
+  assert(new RegExp(read('sdk/plugin.schema.json').properties.version.pattern).test(config.version));
   assert.deepEqual(read('bundles/forge.builtin/bundle.patch.json').entries.map(item => item.id).sort(), state.plugins.map(item => item.id).sort());
   assert.equal(read('examples/hello-forge/plugin.json').apiVersion, 5);
 });

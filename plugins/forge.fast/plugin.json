@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "apiVersion": 7,
-  "version": "0.9.4",
+  "version": "0.9.6",
   "compatibility": {
     "codex": [
       "26.1106.6628.0",
@@ -16,10 +16,11 @@
       "26.1111.2228.0",
       "26.1117.4957.0",
       "26.1120.5083.0",
-      "26.1123.13983.0"
+      "26.1123.13983.0",
+      "26.1201.5006.0"
     ],
     "forge": [
-      "0.9.4"
+      "0.9.6"
     ]
   },
   "permissions": [
@@ -44,6 +45,20 @@
     }
   ],
   "changelog": [
+    {
+      "version": "0.9.6",
+      "date": "2026-12-09",
+      "items": [
+        "检测官方 Sol / Astra 的 Ultra 能力，并读取 API 来源声明的思考档位。"
+      ]
+    },
+    {
+      "version": "0.9.5.1",
+      "date": "2026-12-09",
+      "items": [
+        "对话框按官方客户端过滤模型；修复额外 API 的 Sol、Astra 思考档位与 Ultra 委派配置。"
+      ]
+    },
     {
       "version": "0.9.4",
       "date": "2026-12-03",
@@ -210,7 +225,7 @@
   ],
   "id": "forge.fast",
   "name": "Fast 与模型配置",
-  "description": "模型显示控制、GPT-6.2-Sol / Astra、GPT-6.1-Terra、Fast 与 Ultrafast；保存后重启生效。",
+  "description": "管理官方对话模型及额外 API 来源，识别 Sol / Astra 的 ultra 思考档位；保存后重启生效。",
   "contributes": {
     "settings": {
       "properties": {

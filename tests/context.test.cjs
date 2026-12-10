@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ThreadContexts, userSubmission } = require('../runtime/context.cjs');
+const { attach } = require('../runtime/native-thread-contexts.cjs');
 test('MCP context binds backend thread response and never trusts model-selected thread IDs', t => {
  const base = path.resolve(__dirname, '../output'); fs.mkdirSync(base, { recursive: true });
  const root = fs.mkdtempSync(path.join(base, 'context-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -20,4 +21,23 @@ test('MCP context binds backend thread response and never trusts model-selected 
  assert.throws(() => contexts.resolve('../escape'), /Invalid/);
  assert.equal(userSubmission({ type: 'mcp-request', request: { method: 'tools/call', params: { threadId: 'thread-1', input: [{ type: 'text', text: '开启协作' }] } } }), null);
  assert.equal(userSubmission({ type: 'mcp-request', request: { id: 'turn-1', method: 'turn/start', params: { threadId: 'thread-1', input: [{ type: 'text', text: '请让 Claude 协作' }] } } }).text, '请让 Claude 协作');
+});
+
+test('desktop receives the native thread response even if the Forge context file is missing', async t => {
+ const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'forge-native-context-'));
+ t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+ const contexts = new ThreadContexts(root), deliver = t.mock.fn(() => 'delivered');
+ const warn = t.mock.method(console, 'warn', () => {});
+ const connection = { options: { hostId: 'local' }, captureRequestLifetime: () => () => {}, deliverResponse: deliver };
+ attach(connection, contexts);
+ const request = await connection.options.prepareDesktopRequest({ id: 1, method: 'thread/start', params: { cwd: root } });
+ const token = request.params.config['mcp_servers.fast_canvas.env.CODEX_FAST_CONTEXT_TOKEN'];
+ fs.unlinkSync(contexts.file(token));
+ const response = { id: 1, result: { thread: { id: 'thread-1', cwd: root } } };
+ assert.equal(connection.deliverResponse(response, 'native'), 'delivered');
+ assert.equal(deliver.mock.callCount(), 1);
+ assert.equal(deliver.mock.calls[0].this, connection);
+ assert.deepEqual(deliver.mock.calls[0].arguments, [response, 'native']);
+ assert.equal(contexts.pending.size, 0);
+ assert.equal(warn.mock.callCount(), 1);
 });

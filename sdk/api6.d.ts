@@ -2,7 +2,7 @@ import type {JsonObject, JsonValue, RequestOptions} from './api5.js';
 export type RemoteChatMethod = 'model/list'|'project/list'|'thread/list'|'thread/read'|'thread/turns/list'|'thread/items/list'|'thread/items/read'|'thread/start'|'thread/resume'|'thread/fork'|'thread/name/set'|'thread/archive'|'thread/unarchive'|'turn/start'|'turn/steer'|'turn/interrupt';
 export interface RemoteChatEvent {sequence:number;method:string;params:JsonObject}
 /** id is an opaque host token, not the native JSON-RPC id. */
-export interface RemoteChatRequest {id:string;method:string;params:JsonObject & {threadId:string};remoteApproval?:{supported:boolean;reason:string|null}}
+export interface RemoteChatRequest {id:string;method:string;params:JsonObject & {threadId:string};remoteApproval?:{supported:boolean;reason:string|null;acceptForSession?:true;persist?:('session'|'always')[]}}
 export interface RemoteChatBootstrap {
   apiVersion:6|7;capabilityVersion:1;hostId:'local';connected:boolean;connectionEpoch:string;cursor:number;
   defaults:{model:string|null;effort:string|null;serviceTier:string|null;cwd:string|null};

@@ -26,6 +26,13 @@ function reasoningLevels(value,models){
     return [id,REASONING_LEVELS.filter(level=>levels.includes(level))];
   }));
 }
+function detectedServiceTiers(value,models){
+  if(!value||typeof value!=='object'||Array.isArray(value))fail('模型速度档位检测无效');
+  return Object.fromEntries(Object.entries(value).map(([id,tiers])=>{
+    if(!models.includes(id)||!Array.isArray(tiers)||tiers.some(tier=>!['priority','ultrafast'].includes(tier)))fail('模型速度档位检测无效');
+    return [id,['priority','ultrafast'].filter(tier=>tiers.includes(tier))];
+  }));
+}
 function contextWindows(value,models){
   if(!value||typeof value!=='object'||Array.isArray(value))fail('模型上下文配置无效');
   return Object.fromEntries(Object.entries(value).map(([id,size])=>{
@@ -60,12 +67,17 @@ class ModelSources{
   list(){return this.data().sources.map(({secret,...value})=>({...value,hasKey:!!secret}));}
   identity(id){const value=this.data().sources.find(x=>x.id===id&&x.enabled);return value?crypto.createHash('sha256').update(JSON.stringify([value.id,value.baseUrl,value.secret])).digest('hex'):'';}
   save(args){
-    if(!args||Object.keys(args).some(k=>!['id','name','baseUrl','modelsUrl','models','apiKey','enabled','reasoningLevels','contextWindows'].includes(k)))fail('API 来源参数无效');
+    if(!args||Object.keys(args).some(k=>!['id','name','baseUrl','modelsUrl','models','apiKey','enabled','reasoningLevels','detectedReasoningLevels','detectedServiceTiers','contextWindows'].includes(k)))fail('API 来源参数无效');
     const data=this.data(),previous=args.id?data.sources.find(x=>x.id===args.id):null;if(args.id&&!previous)fail('API 来源已删除');
     if(typeof args.name!=='string'||!args.name.trim()||args.name.length>60||/[\x00-\x1f]/.test(args.name))fail('请输入 1–60 字的来源名称');
     if(data.sources.length>=20&&!previous)fail('最多保存 20 个 API 来源');
     const value={id:previous?.id||crypto.randomBytes(12).toString('hex'),name:args.name.trim(),baseUrl:endpoint(args.baseUrl),modelsUrl:args.modelsUrl?modelUrls(args.baseUrl,args.modelsUrl)[0]:'',models:modelIds(args.models||[]),enabled:args.enabled!==false,secret:previous?.secret};
     value.reasoningLevels=reasoningLevels(args.reasoningLevels??Object.fromEntries(Object.entries(previous?.reasoningLevels||{}).filter(([id])=>value.models.includes(id))),value.models);
+    const sameEndpoint=previous&&!args.apiKey&&previous.baseUrl===value.baseUrl&&previous.modelsUrl===value.modelsUrl;
+    const keptDetection=Object.fromEntries(Object.entries(previous?.detectedReasoningLevels||{}).filter(([id])=>value.models.includes(id)));
+    value.detectedReasoningLevels=reasoningLevels(sameEndpoint?(args.detectedReasoningLevels??keptDetection):{},value.models);
+    const keptTiers=Object.fromEntries(Object.entries(previous?.detectedServiceTiers||{}).filter(([id])=>value.models.includes(id)));
+    value.detectedServiceTiers=detectedServiceTiers(sameEndpoint?(args.detectedServiceTiers??keptTiers):{},value.models);
     value.contextWindows=contextWindows(args.contextWindows===undefined?Object.fromEntries(Object.entries(previous?.contextWindows||{}).filter(([id])=>value.models.includes(id))):args.contextWindows,value.models);
     if(args.apiKey!==undefined&&args.apiKey!==''){
       if(typeof args.apiKey!=='string'||args.apiKey.length>8192||/[\s\x00-\x1f\x7f]/.test(args.apiKey))fail('API Key 格式无效');
@@ -78,7 +90,7 @@ class ModelSources{
   }
   remove(id){const data=this.data();if(!data.sources.some(x=>x.id===id))fail('API 来源已删除');data.sources=data.sources.filter(x=>x.id!==id);atomic(this.file,data);return this.list();}
   resolve(id,model){const value=this.data().sources.find(x=>x.id===id&&x.enabled);if(!value)fail('该 API 来源已停用或删除');if(model&&!value.models.includes(model))fail('该模型未在 API 来源中启用');return {...value,key:this.credentials.decryptString(Buffer.from(value.secret,'base64'))};}
-  async discover(id){
+  async discover(id,inspect){
     const source=this.resolve(id);let status;
     for(const url of modelUrls(source.baseUrl,source.modelsUrl)){
       let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+source.key,Accept:'application/json','User-Agent':'Codex-Forge'},redirect:'error',signal:AbortSignal.timeout(15000)});}catch{fail('获取模型失败：请检查 API 地址、网络和证书');}
@@ -86,7 +98,7 @@ class ModelSources{
       if(!response.ok){await response.body?.cancel();fail('获取模型失败：HTTP '+status);}
       let size=0;const chunks=[];for await(const part of response.body){size+=part.length;if(size>2*1024*1024)fail('模型列表超过 2 MiB');chunks.push(part);}
       let parsed;try{parsed=JSON.parse(Buffer.concat(chunks).toString());}catch{fail('模型列表不是有效 JSON');}
-      return parseModels(parsed);
+      const models=parseModels(parsed);return inspect?inspect(parsed,models):models;
     }
     fail('未找到模型列表接口（HTTP '+status+'），可指定模型列表地址或手动填写模型 ID');
   }

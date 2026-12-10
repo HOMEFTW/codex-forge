@@ -51,7 +51,7 @@ test('all oct29 Fast factories preserve native auth/loading and managed policy w
     for(const enabled of [true,false])for(const account of [null,{authMethod:'apikey'},{authMethod:'apikey',isLoading:true},{authMethod:'chatgpt'},{authMethod:'personalAccessToken'},{authMethod:'amazonBedrock',isLoading:true},{requiresAuth:false},{requiresAuth:false,isLoading:true}])for(const data of [null,{}, {requirements:{featureRequirements:{fast_mode:false}}}])for(const pending of [true,false]){
       const actual=run(patched,enabled,account,data,pending,'remote');
       if(enabled&&(account?.authMethod==='apikey'||account?.requiresAuth===false)){
-        assert.deepEqual(actual.result,{serviceTierAccess:account?.isLoading?null:{...access(data??{}),ultrafast:false},isLoading:!!account?.isLoading});
+        assert.deepEqual(actual.result,{serviceTierAccess:account?.isLoading?null:access(data??{}),isLoading:!!account?.isLoading});
         assert.deepEqual(actual.queryArgs,{authMethod:'apikey',hostId:'remote'});
       }else assert.deepEqual(actual,run(source,enabled,account,data,pending,'remote'));
     }

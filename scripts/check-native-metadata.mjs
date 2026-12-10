@@ -81,7 +81,7 @@ try {
  child.on('error',error=>{for(const p of pending.values())p.reject(error)});
  lines=readline.createInterface({input:child.stdout});
  lines.on('line',line=>{let message;try{message=JSON.parse(line)}catch{return}const p=pending.get(message.id);if(p){pending.delete(message.id);clearTimeout(p.timer);message.error?p.reject(Error(message.error.message)):p.resolve(message.result);}else notifications.push(message);});
- await call('initialize',{clientInfo:{name:'forge_metadata_regression',version:JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
+ await call('initialize',{clientInfo:{name:'forge_metadata_regression',version:JSON.parse(fs.readFileSync(path.join(root,'forge.config.json'))).version},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
  const client={getUserSavedConfiguration:async()=> (await call('config/read',{includeLayers:false})).config};
  const options={appServerClient:client,model:'gpt-6-astra',cwd:home,feature:'thread_title',prompt:'Title fixture',outputSchema:{type:'object',properties:{title:{type:'string'},description:{type:'string'}},required:['title','description'],additionalProperties:false}};
  await assert.rejects(generation(fixture.source)(options),/invalid transport[\s\S]*mcp_servers.fast_canvas/);
@@ -98,7 +98,7 @@ try {
  const saved=await call('thread/read',{threadId:regular.thread.id,includeTurns:false});assert.equal(saved.thread.name,title);
  assert(notifications.some(n=>n.method==='thread/name/updated'&&n.params.threadId===regular.thread.id&&n.params.threadName===title));
  await call('thread/unsubscribe',{threadId:regular.thread.id});
- const report={forgeVersion:JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version,originalFailureReproduced:true,metadataGeneration:true,metadataMcpDisabled:true,ordinaryMcpRetained:true,titlePersisted:true,titleNotification:true,modelRequests:requests.length,provider:'localhost fixture',credentialsSent:false};
+ const report={forgeVersion:JSON.parse(fs.readFileSync(path.join(root,'forge.config.json'))).version,originalFailureReproduced:true,metadataGeneration:true,metadataMcpDisabled:true,ordinaryMcpRetained:true,titlePersisted:true,titleNotification:true,modelRequests:requests.length,provider:'localhost fixture',credentialsSent:false};
  fs.writeFileSync(path.join(out,process.argv[4]||'native-metadata-regression.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
 } finally {
  for(const process of children){const ended=new Promise(resolve=>process.once('exit',resolve));process.stdin.end();process.kill();await ended;}

@@ -31,8 +31,7 @@ export default function FastModelSettings({plugin,call}) {
       <label>额外启用 Ultrafast 的模型（每行一个模型 ID）<textarea value={ultrafastText} disabled={saving} onChange={e=>{setUltrafastText(e.target.value);setNotice('');setError('');}}/></label>
       <p className="forge-muted">模型目录自带的 Ultrafast 会自动显示。若自定义服务支持该档位，可在此补充模型 ID；发送独立的 ultrafast 参数，服务不支持时可能拒绝请求。</p>
       <div className="forge-model-heading"><h3>对话中可选择的模型</h3><span>{models?`${visible} / ${models.length} 个显示`:''}</span></div>
-      <p className="forge-muted">自动补齐 GPT-6.2-Sol / Astra 及 Fast、Ultrafast 档位；已有模型目录中的能力和限制优先保留。实际可用性与计费以模型服务为准。</p>
-      <p className="forge-muted">取消勾选后，模型将从切换菜单隐藏；已有对话的模型保持不变。原生默认隐藏的模型不在此列表中。</p>
+      <p className="forge-muted">对话框只显示官方客户端可选的模型。取消勾选后，默认来源和额外 API 的同名模型都会隐藏；已有对话保留原模型。完整 API 模型列表可在下方按来源查看。</p>
       <div className="forge-actions"><button type="button" disabled={saving||!hidden.length} onClick={()=>change({hiddenModels:[]})}>恢复默认显示</button><button type="button" disabled={saving} onClick={()=>setRevision(revision+1)}>重新读取模型</button></div>
       {listError&&<p className="forge-error" role="alert">{listError}</p>}
       {!models&&!listError&&<p role="status">正在读取模型…</p>}

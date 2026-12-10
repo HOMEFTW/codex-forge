@@ -29,7 +29,7 @@ test('oct27b Fast patch preserves auth, managed limits, loading and disablement 
   }
   for(const enabled of [true,false])for(const auth of [null,{authMethod:'apikey'},{authMethod:'chatgpt'},{authMethod:'chatgpt',isLoading:true},{requiresAuth:false}])for(const data of [null,{}, {requirements:{featureRequirements:{fast_mode:false}}}]){
     const actual=run(patched,enabled,auth,data);
-    if(enabled&&(auth?.authMethod==='apikey'||auth?.requiresAuth===false))assert.deepEqual(actual,{serviceTierAccess:{...access(data??{}),ultrafast:false},isLoading:false});
+    if(enabled&&(auth?.authMethod==='apikey'||auth?.requiresAuth===false))assert.deepEqual(actual,{serviceTierAccess:access(data??{}),isLoading:false});
     else assert.deepEqual(actual,run(original,enabled,auth,data));
   }
   assert.throws(()=>patchFastAccess(original,{version:'current'}),/does not match/);

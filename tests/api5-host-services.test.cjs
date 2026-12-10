@@ -77,6 +77,19 @@ test('API5 file IO enforces revisions, links and connected-directory identities'
  const connection=io.connect('test.plugin',outside);assert.equal(io.files('test.plugin','read',{root:connection.id,path:'secret'},context).content,'outside');assert.throws(()=>io.files('other.plugin','read',{root:connection.id,path:'secret'},context),{code:'PERMISSION_DENIED'});
  fs.renameSync(outside,outside+'-old');fs.mkdirSync(outside);fs.writeFileSync(path.join(outside,'secret'),'replacement');assert.throws(()=>io.files('test.plugin','read',{root:connection.id,path:'secret'},context),{code:'PERMISSION_DENIED'});
 });
+test('API5 file restore handles multi-MiB Base64 without regex stack growth',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-api5-large-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const workspace=path.join(root,'workspace');fs.mkdirSync(workspace);const io=new ForgeIO({root}),context={cwd:workspace};
+ for(const size of [4*1024*1024,8*1024*1024]){
+  const name='large-'+size+'.bin',bytes=Buffer.alloc(size,0x5a),file=path.join(workspace,name);fs.writeFileSync(file,bytes);
+  const revision=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const removed=io.files('test.plugin','remove',{path:name,expectedRevision:revision},context);
+  const restored=io.files('test.plugin','restore',{path:name,restoreToken:removed.restoreToken},context);
+  assert.equal(restored.bytes,size);assert.deepEqual(fs.readFileSync(file),bytes);
+ }
+ for(const content of ['a','abc','ab==','AA==AA==','!!!!','AA=A'])assert.throws(()=>io.files('test.plugin','write',{path:'bad-'+content.length+'-'+content,content,encoding:'base64',expectedRevision:''},context),/Base64 内容无效/);
+});
+
 test('API5 credentials remain encrypted at rest and are injected only into declared origins',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-api5-secrets-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));let seen;
  const io=new ForgeIO({root,encrypt:value=>Buffer.from(value.split('').reverse().join('')),decrypt:value=>value.toString().split('').reverse().join(''),fetchImpl:async(url,options)=>{seen={url,options};return new Response('ok');}});

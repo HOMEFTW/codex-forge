@@ -12,6 +12,21 @@ function find(node,predicate){if(Array.isArray(node)){for(const child of node){c
 const control=(tree,label)=>find(tree,node=>node.props['aria-label']===label);
 const button=(tree,label)=>find(tree,node=>node.type==='button'&&node.children.includes(label));
 
+test('discovery in the Fast settings panel displays all returned IDs and saves detected ultra only for selected models',async()=>{
+ const sol='gpt-6.2-sol',vendor='vendor-only',source={id:'a'.repeat(24),name:'Test',baseUrl:'https://example.test/v1',modelsUrl:'',enabled:true,hasKey:true,models:[sol]};
+ let saved;
+ const render=mount(async(method,args)=>{
+  if(method==='modelSources')return [source];
+  if(method==='discoverSourceModels'){assert.equal(args.includeReasoning,true);return {models:[sol,vendor],detectedReasoningLevels:{[sol]:['high','ultra'],[vendor]:['low']},detectedServiceTiers:{[sol]:['priority','ultrafast'],[vendor]:[]}};}
+  assert.equal(method,'saveModelSource');saved=JSON.parse(JSON.stringify(args));return [{...source,...saved}];
+ });
+ let tree=await render();control(tree,'编辑 API 来源').props.onChange({target:{value:source.id}});tree=await render();
+ await button(tree,'获取模型列表').props.onClick();tree=await render();
+ assert(find(tree,node=>node.type==='code'&&node.children.includes(vendor)));
+ assert(find(tree,node=>node.type==='p'&&node.children.some(text=>typeof text==='string'&&text.includes('high / ultra'))));
+ await button(tree,'保存 API 来源').props.onClick();assert.deepEqual(saved.models,[sol]);assert.deepEqual(saved.detectedReasoningLevels,{[sol]:['high','ultra']});assert.deepEqual(saved.detectedServiceTiers,{[sol]:['priority','ultrafast']});assert.deepEqual(saved.reasoningLevels,{});
+});
+
 test('model source context UI edits two models independently, persists numbers, reopens and clears to default',async()=>{
  let saved={id:'a'.repeat(24),name:'Fixture',baseUrl:'https://example.test/v1',modelsUrl:'',hasKey:true,enabled:true,models:['vendor-model','gpt-6.2-sol'],reasoningLevels:{}};let calls=0;
  const call=async(method,args)=>{if(method==='modelSources')return [saved];assert.equal(method,'saveModelSource');calls++;saved={...saved,...JSON.parse(JSON.stringify(args))};return [saved];};

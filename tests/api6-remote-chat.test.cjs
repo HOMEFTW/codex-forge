@@ -1,4 +1,5 @@
 'use strict';
+const {validateResponse}=require('../runtime/remote-chat.cjs');
 const {test} = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const {RemoteChat} = require('../runtime/remote-chat.cjs');
@@ -149,4 +150,19 @@ test('API6 actual worker path supports global remote calls, refuses renderer and
 });
 test('API5 conversation-only plugins cannot acquire remote control through the backend',async t=>{
   const f=hostFixture(t,{apiVersion:5,permissions:['backend.node','conversation.history']});f.registry.setEnabled(f.id,true);f.registry.recordReview(f.id);await f.api.sync();await assert.rejects(f.api.backends.call(f.id,'request',{method:'remoteChat.bootstrap',args:{}},{threadId:null}),/权限|能力/);assert.equal(f.calls.length,0);
+});
+
+test('native remote approvals distinguish session command decisions from advertised MCP persistence',()=>{
+  const request={method:'item/commandExecution/requestApproval',params:{availableDecisions:['accept','acceptForSession','decline','cancel']}};
+  assert.doesNotThrow(()=>validateResponse(request,{decision:'acceptForSession'},{nativeManager:true}));
+  assert.throws(()=>validateResponse({...request,params:{}},{decision:'acceptForSession'},{nativeManager:true}),/原生请求明确允许/);
+  assert.throws(()=>validateResponse({...request,params:{availableDecisions:['accept','decline']}},{decision:'acceptForSession'},{nativeManager:true}),/原生请求明确允许/);
+  const form={method:'mcpServer/elicitation/request',params:{mode:'form',requestedSchema:{type:'object',properties:{}},_meta:{persist:['session','always']}}};
+  assert.doesNotThrow(()=>validateResponse(form,{action:'accept',content:{},_meta:{persist:'always'}},{nativeManager:true}));
+  assert.doesNotThrow(()=>validateResponse(form,{action:'accept',content:{},_meta:{persist:'session'}},{nativeManager:true}));
+  assert.throws(()=>validateResponse({...form,params:{...form.params,_meta:{persist:'session'}}},{action:'accept',content:{},_meta:{persist:'always'}},{nativeManager:true}),/持久确认/);
+  assert.throws(()=>validateResponse({...form,params:{...form.params,_meta:{}}},{action:'accept',content:{},_meta:{persist:'always'}},{nativeManager:true}),/持久确认/);
+  assert.throws(()=>validateResponse(form,{action:'decline',_meta:{persist:'always'}},{nativeManager:true}),/持久确认/);
+  assert.throws(()=>validateResponse(form,{action:'accept',content:{},_meta:{persist:'always',other:true}},{nativeManager:true}),/持久确认/);
+  assert.throws(()=>validateResponse(form,{action:'accept',content:{},_meta:{persist:'always'}}),/持久确认/);
 });

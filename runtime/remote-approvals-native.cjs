@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const {ForgeError} = require('./forge-errors.cjs');
 const {jsonValue, schemaDefinition} = require('./forge-backend-values.cjs');
-const {APPROVAL_METHODS, validateResponse} = require('./remote-chat.cjs');
+const {APPROVAL_METHODS, validateResponse, nativeApprovalScopes} = require('./remote-chat.cjs');
 const bridges = new WeakMap();
 const need = (ok, message, code = 'STALE_REQUEST') => { if (!ok) throw new ForgeError(code, message); };
 
@@ -21,7 +21,7 @@ function open({manager, router, assertCurrent, lease}) {
       if (context.getEquivalentConnectorAuthRequests(request, context.getConversationRequests(p.threadId)).length !== 1) return {supported:false,reason:'关联的授权请求需要在桌面逐项处理'};
       try { schemaDefinition(p.requestedSchema); } catch { return {supported:false,reason:'此表单格式需要在桌面完成'}; }
     }
-    return {supported:true,reason:null};
+    return {supported:true,reason:null,...nativeApprovalScopes(request)};
   }
   function snapshot() {
     assertCurrent();

@@ -17,10 +17,10 @@ test('6.2-Sol defaults to 500K for default and extra API sources despite a legac
   for (const settings of [{}, { sol62Context500k: false }, { sol62Context500k: true }]) {
     const result = prepareModelCatalog({ codexHome: home, settings, sources: [source] });
     const models = JSON.parse(fs.readFileSync(result.path)).models;
-    assert.deepEqual(models.find(model => model.slug === sol.slug), { ...sol, context_window: 500000 });
+    assert.deepEqual(models.find(model => model.slug === sol.slug), { ...sol, context_window: 500000, service_tiers: [{ id: 'priority', name: 'Fast', description: '使用优先处理档位；可用性与计费以模型服务为准。' }] });
     assert.equal(models.find(model => model.slug === encodeModel(source.id, sol.slug)).context_window, 500000);
     assert.equal(models.find(model => model.slug === encodeModel(source.id, 'vendor-model')).context_window, 128000);
-    assert.deepEqual(models.find(model => model.slug === astra.slug), astra);
+    assert.deepEqual(models.find(model => model.slug === astra.slug), { ...astra, service_tiers: [{ id: 'priority', name: 'Fast', description: '使用优先处理档位；可用性与计费以模型服务为准。' }] });
     assert.equal(fs.readFileSync(file, 'utf8'), original);
   }
 });
@@ -145,8 +145,8 @@ test('visibility hides picker entries without removing their descriptors or expo
 test('saving rejects an empty picker while startup recovers if a refreshed catalog removes the last visible model', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-empty-picker-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'provider-model', visibility: 'list' }] }));
-  const settings = { enableTerra: false, hiddenModels: ['provider-model'] };
+  fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-5.5', visibility: 'list' }] }));
+  const settings = { enableTerra: false, hiddenModels: ['gpt-5.5'] };
   const { validateModelSelection } = require('../runtime/model-catalog.cjs');
   assert.throws(() => validateModelSelection(settings, { codexHome: home }), /至少保留/);
   const result = prepareModelCatalog({ codexHome: home, settings });
@@ -213,7 +213,7 @@ test('6.2 models preserve family capabilities and apply 500K only to Sol', t => 
     assert.equal(model.max_context_window, 922000);
     assert.equal(model.default_reasoning_level, 'medium');
     assert.deepEqual(model.supported_reasoning_levels.map(l => l.effort), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
-    assert.deepEqual(model.service_tiers.map(tier => tier.id), ['priority', 'ultrafast']);
+    assert.deepEqual(model.service_tiers.map(tier => tier.id), ['priority']);
     assert.equal(model.upgrade, null); assert.equal(model.availability_nux, null);
     assert.equal(model.visibility, slug.endsWith('astra') ? 'hide' : 'list');
   }
@@ -231,7 +231,7 @@ test('legacy 6.2-Sol settings migrate to default 500K while respecting provider 
   const config = require('../forge.config.json');
   const options = { root: path.join(home, 'forge'), codexHome: home, bundledRoot: path.join(__dirname, '../plugins'), versions: { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion } };
   const registry = new ForgeRegistry(options), file = path.join(home, 'models_cache.json');
-  const sol = { slug: 'gpt-6.2-sol', context_window: 272000, max_context_window: 922000, effective_context_window_percent: 90 };
+  const sol = { slug: 'gpt-6.2-sol', context_window: 272000, max_context_window: 922000, effective_context_window_percent: 90, supported_reasoning_levels: [{effort:'high'}] };
   const catalog = { models: [sol, { slug: 'gpt-6.2-astra', context_window: 192000 }, { slug: 'gpt-6.1-sol', context_window: 272000 }] };
   fs.writeFileSync(file, JSON.stringify(catalog));
   const settingsFile = path.join(options.root, 'storage', 'forge.fast.settings.json');
@@ -241,7 +241,7 @@ test('legacy 6.2-Sol settings migrate to default 500K while respecting provider 
   const overlay = () => JSON.parse(fs.readFileSync(applyFastModelSettings({ registry: new ForgeRegistry(options), codexHome: home, env: {} }).path)).models;
   const original = overlay();
   const reviewer = { auto_review_model_override: sol.slug };
-  assert.deepEqual(original[0], { ...sol, ...reviewer, context_window: 500000 });
+  assert.deepEqual(original[0], { ...sol, ...reviewer, context_window: 500000, service_tiers: [{ id: 'priority', name: 'Fast', description: '使用优先处理档位；可用性与计费以模型服务为准。' }] });
   registry.settings('forge.fast', { sol62Context500k: false, defaultSpeed: 'native' });
   assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(settingsFile)), 'sol62Context500k'), false);
   const on = overlay();
@@ -252,7 +252,7 @@ test('legacy 6.2-Sol settings migrate to default 500K while respecting provider 
   registry.setEnabled('forge.fast', true);
   sol.max_context_window = 320000;
   fs.writeFileSync(file, JSON.stringify(catalog));
-  assert.deepEqual(overlay()[0], { ...sol, ...reviewer, context_window: 320000 });
+  assert.deepEqual(overlay()[0], { ...sol, ...reviewer, context_window: 320000, service_tiers: [{ id: 'priority', name: 'Fast', description: '使用优先处理档位；可用性与计费以模型服务为准。' }] });
   assert.throws(() => registry.settings('forge.fast', { unknownSetting: true }), /未知设置/);
 });
 
@@ -284,4 +284,30 @@ test('both native network adapters forward the generated catalog as a model cata
     assert(args.includes('model_catalog_json="D:/fixture/catalog.json"'));
     assert(!args.some(arg => arg.startsWith('model_context_window=')), 'no global per-model limit leak');
   }
+});
+
+test('existing GPT-6.2 catalog entries expose Fast while preserving detected service tiers', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-62-fast-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const source = { models: [
+    { slug: 'gpt-6.2-sol', service_tiers: [{ id: 'standard' }, { id: 'ultrafast' }] },
+    { slug: 'gpt-6.2-astra', service_tiers: [{ id: 'standard' }] },
+  ] };
+  fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify(source));
+
+  const result = prepareModelCatalog({ codexHome: home });
+  const models = JSON.parse(fs.readFileSync(result.path)).models;
+  const sol = models.find(model => model.slug === 'gpt-6.2-sol');
+  const astra = models.find(model => model.slug === 'gpt-6.2-astra');
+  assert.deepEqual(sol.service_tiers.map(tier => tier.id), ['standard', 'ultrafast', 'priority']);
+  assert.deepEqual(astra.service_tiers.map(tier => tier.id), ['standard', 'priority']);
+});
+
+test('official model-picker snapshot follows the adapted Codex and includes Ultra delegation',()=>{
+ const snapshot=JSON.parse(fs.readFileSync(path.join(__dirname,'../plugins/forge.fast/official-picker.json'),'utf8'));
+ assert.equal(snapshot.codexVersion,'26.1201.5006.0');
+ for(const id of ['gpt-6.2-sol','gpt-6.2-astra']){
+  const model=snapshot.models.find(item=>item.id===id);assert(model);assert(model.efforts.includes('ultra'));
+  assert.equal(model.multiAgentVersion,'v2');assert.equal(model.multiAgentEffort,'xhigh');
+ }
 });

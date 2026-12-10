@@ -87,7 +87,7 @@ try {
       notifications.push(message);
     } else notifications.push(message);
   });
-  await call('initialize', { clientInfo: { name: 'forge_prediction_regression', version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version }, capabilities: { experimentalApi: true } });
+  await call('initialize', { clientInfo: { name: 'forge_prediction_regression', version: JSON.parse(fs.readFileSync(path.join(root, 'forge.config.json'), 'utf8')).version }, capabilities: { experimentalApi: true } });
   child.stdin.write('{"method":"initialized"}\n');
   const { thread } = await call('thread/start', { model: 'gpt-6.1-sol', modelProvider: 'fixture', cwd: home, ephemeral: false, sandbox: 'read-only', approvalPolicy: 'never' });
   const sourceTurnId = await completedTurn(thread.id);

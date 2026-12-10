@@ -4,6 +4,8 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const {encodeModel}=require('./model-sources.cjs');
+// The builtin is beside runtime in the checkout and inside it in the client.
+const fastPicker=()=>require(path.join(fs.existsSync(path.join(__dirname,'plugins'))?__dirname:path.dirname(__dirname),'plugins/forge.fast/picker.cjs'));
 const MODEL = 'gpt-6.1-sol';
 const CONTEXT_WINDOW = 500_000;
 const TERRA_MODEL = 'gpt-6.1-terra';
@@ -16,9 +18,15 @@ const GPT62_MODELS = [
 
 function gpt62Descriptors(models) {
   return GPT62_MODELS.flatMap(({ slug, name, description, templates }) => {
-    // Native/provider descriptors are authoritative, including hidden entries
-    // and restricted tiers. Only fill missing models from compatible GPT peers.
-    if (models.some(model => model.slug === slug)) return [];
+    // Keep native descriptor fields and tiers while ensuring Forge Fast remains
+    // available when a newer Codex catalog already contains either 6.2 model.
+    const existing = models.find(model => model.slug === slug);
+    if (existing) {
+      if (existing.supported_in_api === false) return [];
+      const tiers = Array.isArray(existing.service_tiers) ? existing.service_tiers : [];
+      if (!tiers.some(tier => tier.id === 'priority')) existing.service_tiers = [...tiers, { ...FAST_TIER }];
+      return [];
+    }
     const template = templates.map(id => models.find(model => model.slug === id)).find(Boolean);
     if (!template) return [];
     const levels = (template.supported_reasoning_levels || []).filter(level => !['none', 'minimal'].includes(level.effort));
@@ -30,7 +38,7 @@ function gpt62Descriptors(models) {
     return [{ ...template, slug, display_name: name, description, visibility: 'list', supported_in_api: true,
       context_window: Math.min(Number(template.context_window) || 272_000, 922_000), max_context_window: 922_000,
       default_reasoning_level: levels.some(level => level.effort === 'medium') ? 'medium' : levels[0].effort,
-      supported_reasoning_levels: levels, service_tiers: [{ ...FAST_TIER }, { ...ULTRA_TIER }],
+      supported_reasoning_levels: levels, service_tiers: [{ ...FAST_TIER }],
       upgrade: null, availability_nux: null }];
   });
 }
@@ -63,7 +71,7 @@ function readModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.h
   if (!fs.existsSync(source)) throw Error('未找到模型目录；请先让 Codex 获取模型列表');
   const catalog = JSON.parse(fs.readFileSync(source, 'utf8'));
   if (!Array.isArray(catalog.models)) throw Error('模型目录缺少 models 数组');
-  return { source, catalog };
+  return { source, catalog, fromCache: !catalogPath };
 }
 
 function configuredModels(catalog, { enableTerra = true, enable62Models = true, ultrafastModels = [] } = {}) {
@@ -108,7 +116,7 @@ function configuredModels(catalog, { enableTerra = true, enable62Models = true, 
 function modelOptions({ settings = {}, ...options } = {}) {
   const { catalog } = readModelCatalog(options);
   const { models } = configuredModels(catalog, settings);
-  return models.filter(model => model.visibility !== 'hide').map(model => ({
+  return models.filter(model => model.visibility !== 'hide' && fastPicker().reference(model.slug)).map(model => ({
     id: model.slug, name: model.display_name || model.slug,
     fast: !!model.service_tiers?.some(tier => tier.id === 'priority'),
     ultrafast: !!model.service_tiers?.some(tier => tier.id === 'ultrafast'),
@@ -122,25 +130,30 @@ function validateModelSelection(settings, options = {}) {
 }
 
 // Build a Forge-owned overlay, never change the user's config or model cache.
-function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[], reviewCurrentModel=false } = {}) {
-  const { source, catalog } = readModelCatalog({ codexHome, catalogPath });
-  const { models, target, derived } = configuredModels(catalog, settings);
+function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[], reviewCurrentModel=false, picker } = {}) {
+  const { source, catalog, fromCache } = readModelCatalog({ codexHome, catalogPath });
+  const base = picker && fromCache ? { ...catalog, models: catalog.models.map(picker.refreshCachedWindow) } : catalog;
+  const { models, target, derived } = configuredModels(base, settings);
+  if(picker)for(const model of models)picker.configure(model,model.slug,{original:catalog.models.find(m=>m.slug===model.slug)});
   const hidden = new Set(settings.hiddenModels || []), selectable = models.filter(model => model.visibility !== 'hide');
   // A refreshed catalog can remove the user's last visible model. Keep the picker
   // usable in that case; settings stay intact so the user can revise the selection.
   const visibilityFallback = selectable.length > 0 && selectable.every(model => hidden.has(model.slug));
   if (!visibilityFallback) for (const model of models) if (hidden.has(model.slug)) model.visibility = 'hide';
   if(sources.some(s=>s.enabled&&s.models.length)){
-    const template=models.find(m=>m.slug==='gpt-6.2-sol')||models.find(m=>m.visibility!=='hide');
+    const template=models.find(m=>m.slug==='gpt-6.2-sol')||models.find(m=>m.visibility!=='hide')||models[0];
     if(!template)throw Error('请先获取默认来源的模型目录');
     for(const source of sources.filter(s=>s.enabled))for(const id of source.models){
-      const known=models.find(m=>m.slug===id)||template;
+      const original=models.find(m=>m.slug===id),known=original||template;
       const levels=source.reasoningLevels?.[id];
       const contextWindow=source.contextWindows?.[id];
-      models.push({...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:'list',supported_in_api:true,upgrade:null,availability_nux:null,
-        ...(!models.some(m=>m.slug===id)?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{}),
+      const alias={...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:picker&&(original?.visibility==='hide'||(!visibilityFallback&&hidden.has(id)))?'hide':'list',supported_in_api:true,upgrade:null,availability_nux:null,
+        ...(!original?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{}),
         ...(Number.isSafeInteger(contextWindow)&&contextWindow>0?{context_window:contextWindow,max_context_window:contextWindow}:{}),
-        ...(levels?.length?{supported_reasoning_levels:levels.map(effort=>({effort,description:effort})),default_reasoning_level:levels.includes('medium')?'medium':levels[0]}:{})});
+        ...(levels?.length?{supported_reasoning_levels:levels.map(effort=>({effort,description:effort})),default_reasoning_level:levels.includes('medium')?'medium':levels[0]}:{})};
+      picker?.configure(alias,id,{source,original});
+      if(settings.ultrafastModels?.includes(id)&&!alias.service_tiers?.some(tier=>tier.id==='ultrafast'))alias.service_tiers=[...(alias.service_tiers||[]),{...ULTRA_TIER}];
+      models.push(alias);
     }
   }
   // Native Guardian resolves this field from the model of each reviewed turn.
@@ -172,9 +185,9 @@ function applyFastModelSettings({ registry, codexHome, env = process.env, source
     const settings = enabled ? registry.settings('forge.fast') : { defaultSpeed: 'native', enableTerra: false, enable62Models: false, hiddenModels: [] };
     env.CODEX_FORGE_FAST = enabled ? '1' : '0';
     env.CODEX_FORGE_SPEED = settings.defaultSpeed;
-    const result = prepareModelCatalog({ codexHome, root: registry.root, settings, sources:enabled?sources:[], reviewCurrentModel:enabled });
+    const result = prepareModelCatalog({ codexHome, root: registry.root, settings, sources:enabled?sources:[], reviewCurrentModel:enabled, picker:enabled?fastPicker():null });
     env.CODEX_FORGE_MODEL_CATALOG = result.path;
     return result;
   } catch (error) { delete env.CODEX_FORGE_MODEL_CATALOG; throw error; }
 }
-module.exports = { prepareModelCatalog, modelOptions, validateModelSelection, applyFastModelSettings, MODEL, CONTEXT_WINDOW, TERRA_MODEL };
+module.exports = { prepareModelCatalog, modelOptions, validateModelSelection, applyFastModelSettings, fastPicker, MODEL, CONTEXT_WINDOW, TERRA_MODEL };

@@ -1,0 +1,185 @@
+{
+  "codexVersion": "26.1201.5006.0",
+  "models": [
+    {
+      "id": "gpt-6.2-sol",
+      "default": "low",
+      "contextWindow": 500000,
+      "maxContextWindow": 872000,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "multiAgentEffort": "xhigh",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "default": "low",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "multiAgentEffort": "xhigh",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-6-astra",
+      "default": "low",
+      "contextWindow": 272000,
+      "maxContextWindow": 872000,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "multiAgentEffort": "xhigh",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "default": "low",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "multiAgentEffort": "xhigh",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "default": "low",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "multiAgentEffort": "xhigh",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-6-sol",
+      "default": "medium",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-6-luna",
+      "default": "medium",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "multiAgentVersion": "v2",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "default": "low",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "default": "medium",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "multiAgentVersion": "v2",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "default": "medium",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "multiAgentVersion": "v1",
+      "serviceTiers": [
+        "priority"
+      ]
+    },
+    {
+      "id": "gpt-5.5",
+      "default": "medium",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "serviceTiers": [
+        "priority"
+      ]
+    }
+  ]
+}

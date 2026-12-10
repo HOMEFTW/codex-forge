@@ -41,12 +41,12 @@ internal static class UpdaterTests {
     }
     static async Task Run(string root){
         await BootstrapDownloads(root);
-        var apiRelease=new Dictionary<string,object>{{"schemaVersion",3},{"platform","win32-x64"},{"repository","A/B"},{"distribution","msi-portable"},{"containsOfficialClient",false},{"apiVersion",6},{"forgeVersion","0.8.0"},{"codexVersion","26.1120.5083.0"},{"url","https://github.com/A/B/releases/download/v0.8.0/Forge.msi"},{"sha256",new string('a',64)},{"bytes",100},{"portableUrl","https://github.com/A/B/releases/download/v0.8.0/Forge.zip"},{"portableSha256",new string('b',64)},{"portableBytes",100}};
-        ForgeUpdateCore.Validate(apiRelease,"A/B");Check(true,"API 6 release accepted");
-        foreach(int api in new[]{1,2,3,4,5,7}){apiRelease["apiVersion"]=api;Reject(()=>ForgeUpdateCore.Validate(apiRelease,"A/B"),"non API 6 release rejected");}
-        apiRelease["apiVersion"]=6;
-        foreach(int api in new[]{1,2,3,4,5,6})Check(ForgeUpdateCore.SupportsApi(api,apiRelease),"API 6 host supports plugin API "+api);
-        Check(!ForgeUpdateCore.SupportsApi(7,apiRelease),"unknown future plugin API rejected");
+        var apiRelease=new Dictionary<string,object>{{"schemaVersion",3},{"platform","win32-x64"},{"repository","A/B"},{"distribution","msi-portable"},{"containsOfficialClient",false},{"apiVersion",7},{"forgeVersion","0.9.6"},{"codexVersion","26.1201.5006.0"},{"url","https://github.com/A/B/releases/download/v0.9.6/Forge.msi"},{"sha256",new string('a',64)},{"bytes",100},{"portableUrl","https://github.com/A/B/releases/download/v0.9.6/Forge.zip"},{"portableSha256",new string('b',64)},{"portableBytes",100}};
+        ForgeUpdateCore.Validate(apiRelease,"A/B");Check(true,"API 7 release accepted");
+        foreach(int api in new[]{1,2,3,4,5,6}){apiRelease["apiVersion"]=api;Reject(()=>ForgeUpdateCore.Validate(apiRelease,"A/B"),"non API 7 release rejected");}
+        apiRelease["apiVersion"]=7;
+        foreach(int api in new[]{1,2,3,4,5,6,7})Check(ForgeUpdateCore.SupportsApi(api,apiRelease),"API 7 host supports plugin API "+api);
+        Check(!ForgeUpdateCore.SupportsApi(0,apiRelease)&&!ForgeUpdateCore.SupportsApi(8,apiRelease),"unknown plugin API rejected");
         var data=Encoding.UTF8.GetBytes("abcdefghij");string sha=Hash(data,root),file=Path.Combine(root,"download.msi");
         var handler=new FixtureHTTP();int calls=0;
         handler.Response=request=>{calls++;Check(request.Headers.Range.Ranges.ToString()!=null,"range request");var response=new HttpResponseMessage(HttpStatusCode.PartialContent){Content=new ByteArrayContent(Encoding.UTF8.GetBytes("fghij"))};response.Content.Headers.ContentRange=new ContentRangeHeaderValue(5,9,10);return response;};
@@ -71,6 +71,10 @@ internal static class UpdaterTests {
         var install=new Dictionary<string,object>{{"portableBytes",new FileInfo(zip).Length},{"portableSha256",BootstrapCore.Hash(zip)}};Reject(()=>ForgeUpdateCore.InstallPortable(zip,root,install,CancellationToken.None),"zip traversal rejected");Check(!File.Exists(Path.Combine(root,"escaped.txt")),"no escaped file");
         Reject(()=>ForgeUpdateCore.Asset("https://github.com/A/C/releases/download/v1/a.zip","A/B"),"foreign repository");
         Check(ForgeUpdateCore.Compatible("0.5.0",new[]{">=0.4.0 <0.6.0"})&&!ForgeUpdateCore.Compatible("0.5.0",new[]{">=0.4.0 <0.5.0"}),"external plugin range respected");
+        Check(ForgeUpdateCore.Compatible("26.1201.5006.0",new[]{"=26.1201.5006"}),"three-part Codex pin matches four-part identity version");
+        Check(ForgeUpdateCore.Compatible("26.1201.5006.0",new[]{">=26.1201.5006\t<26.1202.0"}),"tab-separated version ranges parse like spaces");
+        Check(ForgeUpdateCore.Compatible("0.0.4",new[]{"^0.0.4"})&&!ForgeUpdateCore.Compatible("0.0.5",new[]{"^0.0.4"})&&ForgeUpdateCore.Compatible("0.0.5",new[]{"^0.0.0"}),"caret ranges match the JS zero-version boundary");
+        Check(ForgeUpdateCore.Compatible("1.2.4.0",new[]{"~1.2.3"})&&!ForgeUpdateCore.Compatible("1.3.0",new[]{"~1.2.3"}),"tilde ranges preserve minor boundaries with four-part versions");
         string pluginHome=Path.Combine(root,"plugins-home");Directory.CreateDirectory(Path.Combine(pluginHome,"plugins","test.notes"));File.WriteAllText(Path.Combine(pluginHome,"plugins.json"),"{\"plugins\":{\"test.notes\":{\"enabled\":true}}}");File.WriteAllText(Path.Combine(pluginHome,"plugins","test.notes","plugin.json"),"{\"apiVersion\":3,\"compatibility\":{\"forge\":[\">=0.4.0 <0.5.0\"],\"codex\":[\"26.1103.4239.0\"]}}");
         var plan=Dict("{\"forgeVersion\":\"0.5.0\",\"codexVersion\":\"26.1103.4239.0\",\"apiVersion\":3}");Reject(()=>ForgeUpdateCore.CheckPlugins(plan,pluginHome),"enabled incompatible plugin blocks update");
         var compatPlan=Dict("{\"forgeVersion\":\"0.6.1\",\"codexVersion\":\"26.1106.6628.0\",\"apiVersion\":4}");

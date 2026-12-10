@@ -87,7 +87,7 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
       case 'modelSources': return modelSources.list();
       case 'saveModelSource': {const result=modelSources.save(args);broadcast();return result;}
       case 'removeModelSource': {const result=modelSources.remove(args.id);broadcast();return result;}
-      case 'discoverSourceModels': return modelSources.discover(args.id);
+      case 'discoverSourceModels': return modelSources.discover(args.id,args.includeReasoning?require('./model-catalog.cjs').fastPicker().discovered:null);
       case 'fastModels': {
         check(args.enableTerra === undefined || typeof args.enableTerra === 'boolean', 'Terra 开关无效');
         return require('./model-catalog.cjs').modelOptions({ settings: { enableTerra: args.enableTerra !== false } });

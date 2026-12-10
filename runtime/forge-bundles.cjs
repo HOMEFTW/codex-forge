@@ -49,7 +49,7 @@ function loadBundle(directory, { builtin = false } = {}) {
   check(manifest.schemaVersion === 1, '不支持的 bundle 清单版本');
   check(typeof manifest.id === 'string' && bundleIdPattern.test(manifest.id), 'bundle ID 无效');
   check(typeof manifest.name === 'string' && manifest.name.length <= 100, 'bundle 名称无效');
-  check(typeof manifest.version === 'string' && /^\d+\.\d+\.\d+$/.test(manifest.version), 'bundle 版本无效');
+  check(typeof manifest.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(manifest.version), 'bundle 版本无效');
   const patchFile = manifest.patch === undefined ? null : safeResolve(directory, manifest.patch);
   const entries = patchFile ? readJSON(patchFile, 'bundle patch').entries : [];
   check(entries === undefined || Array.isArray(entries), 'bundle patch 的 entries 必须为数组');

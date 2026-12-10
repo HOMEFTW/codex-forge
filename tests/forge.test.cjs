@@ -133,6 +133,15 @@ test('Forge updater stages a verified MSI and records its receipt',async t=>{
  assert.match(receipt.file,/\.msi$/);assert.equal(fs.statSync(receipt.file).size,body.length);assert.equal(JSON.parse(fs.readFileSync(receipt.file+'.json','utf8')).sha256,plan.sha256);
  await assert.rejects(stageUpdate({...plan,sha256:'0'.repeat(64)},path.join(root,'bad'),async()=>new Response(body)),/摘要/);
 });
+test('Forge updater retries a verified stage when a legacy partial file is left behind',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-msi-stale-partial-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const body=Buffer.from('verified-msi-fixture'),plan={schemaVersion:3,platform:'win32-x64',apiVersion:7,forgeVersion:'0.9.6',codexVersion:'26.1201.5006.0',repository:'test/forge',distribution:'msi-portable',containsOfficialClient:false,sha256:crypto.createHash('sha256').update(body).digest('hex'),bytes:body.length,portableSha256:'e'.repeat(64),portableBytes:10,url:'https://github.com/test/forge/releases/download/v0.9.6/Setup.msi',portableUrl:'https://github.com/test/forge/releases/download/v0.9.6/Portable.zip',compatible:true};
+ const file=path.join(root,`codex-forge-${plan.forgeVersion}-${plan.codexVersion}.msi`),legacyPartial=file+'.partial';fs.writeFileSync(legacyPartial,'stale download from an earlier attempt');
+ const receipt=await stageUpdate(plan,root,async()=>new Response(body));
+ assert.equal(fs.readFileSync(receipt.file).toString(),body.toString());assert.equal(fs.readFileSync(legacyPartial,'utf8'),'stale download from an earlier attempt');
+ assert.deepEqual(fs.readdirSync(root).filter(name=>name.endsWith('.partial')),[path.basename(legacyPartial)]);
+});
+
 test('Forge updater launches from the versioned payload root',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-launch-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const installer=path.join(root,'update.msi'),sha256=crypto.createHash('sha256').update('fixture').digest('hex');

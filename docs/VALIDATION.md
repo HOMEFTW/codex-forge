@@ -1,5 +1,15 @@
 # Forge 验证记录
 
+## Forge 0.9.6 / API 7 / Codex 26.1201.5006.0（2026-12-10，本地候选）
+
+- 官方更新清单与本机已验签 CLI 显示 Codex `26.1201.5006.0`，内部发行版 `26.1201.41126`。Fast 插件优先使用额外来源的手工或发现档位，按官方目录恢复 Sol / Astra 旧占位的 `low / medium / high / xhigh / max / ultra` 及 `v2 → xhigh` 委派；隔离原生 API 回合验证 Ultra 实际发送 `reasoning.effort=xhigh`。旧 Astra 和 Sol 窗口占位得到更新，Sol 默认 500,000，仍支持额外来源逐模型覆盖。
+- 网页客户端依据原生 `_meta.persist` 显示 MCP 表单审批范围。12 月 10 日使用该版本 SHA 固定的新夹具，经真实注入的 control 订阅、原生 RPC 和审批动作验证 `always` / `session`、未声明持久授权时的拒绝。Forge 宿主定向 15/15、网页隔离集成 1/1，均无跳过。
+- 网页新会话复用客户端标题生成与持久化流程，依靠原生标题事件同步；切换 thread 时按会话恢复上下文用量。源码标题竞态 8 项、审批 UI 6 项、网页历史/线程列表 15 项通过。
+- 全仓审查修复了高容量 Base64 恢复、稀疏时区计划、旧 MSI 暂存文件、C# 版本范围与过时 API6 更新器测试样例。C# 更新器 64 项通过。完整审查见 [0.9.6 代码审查](REVIEW-0.9.6.md)。
+- 最终全量：`node --test --test-reporter=tap --test-concurrency=1 tests/*.test.cjs`，Forge 779/779，网页在隔离工作区运行 `npm run build` 后 93/93，均 0 失败、0 跳过。使用已核验的官方 CLI 和宿主模块，模型上游为本地模拟服务。
+- 构建器定向 7/7：同一 ASAR 成员的功能和标题补丁可叠加；隔离客户端的 3,009 个文件、2 个 ASAR 归档、15,213 个成员、15,216 个完整性块核对通过。MSI、便携包和更新器在隔离目录打包。
+- 本候选未执行 GUI 手点、真实服务商请求、MSI 安装/升级/卸载或生产配对和部署；没有提交 Git、安装、覆盖或重启正式客户端。
+
 ## 0.9.4 网页人工审批订阅修复（2026-12-04，同版本修订）
 
 - 正式 0.9.4 / Codex `26.1123.13983.0` 的 ASAR 审批入口已注入，runtime 与源码逐字一致。故障来自 `native-dec03-main.mjs` 将 `RD` 当作订阅类；该版本 `RD` 实际是请求判定函数。通过已核验官方模块的真实生成入口复现 `TypeError: lease.subscribe is not a function`，随后改用同一原生 control 的 `watchWait/subscribeAuthChanges` 使用的 `li`。未修改网页接口、审批权限或原生风险策略。

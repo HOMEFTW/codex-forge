@@ -3,10 +3,11 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),readline=require('node:readline'),zlib=require('node:zlib'),{spawn}=require('node:child_process');
 const {ModelSources,encodeModel}=require('../runtime/model-sources.cjs');
 const {ModelSourceRouter}=require('../runtime/model-source-router.cjs');
-const {prepareModelCatalog}=require('../runtime/model-catalog.cjs');
+const {applyFastModelSettings}=require('../runtime/model-catalog.cjs');
 const {wrap}=require('../runtime/native-model-sources.cjs');
+const {discovered}=require('../plugins/forge.fast/picker.cjs');
 
-test('official CLI applies configured non-GPT context and forwards the selected effort to its source', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
+test('official CLI keeps existing custom sessions and sends both Fast picker ultra selections to their source', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-reasoning-native-')),requests=[],notifications=[],pending=new Map();
  let child,router,serial=0,stderr='';
  const server=http.createServer(async(req,res)=>{
@@ -30,10 +31,14 @@ test('official CLI applies configured non-GPT context and forwards the selected 
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port;
  const sources=new ModelSources({root,credentials:{isEncryptionAvailable:()=>true,encryptString:v=>Buffer.from(v),decryptString:v=>v.toString()}});
- const source=sources.save({name:'Test vendor',baseUrl:base+'/vendor',apiKey:'fixture-only-vendor-key',models:['vendor-model'],reasoningLevels:{'vendor-model':['low','medium','high']},contextWindows:{'vendor-model':300000}})[0];
+ const pair=['gpt-6.2-sol','gpt-6.2-astra'];
+ const source=sources.save({name:'Test vendor',baseUrl:base+'/vendor',apiKey:'fixture-only-vendor-key',models:['vendor-model',...pair],reasoningLevels:{'vendor-model':['low','medium','high']},contextWindows:{'vendor-model':300000}})[0];
+ const limited={name:'Test no effort',baseUrl:base+'/limited',apiKey:'fixture-only-limited-key',models:[pair[0]]};
+ const {id:limitedId}=sources.save(limited).at(-1);
+ sources.save({...limited,id:limitedId,apiKey:'',...discovered({data:[{id:pair[0],supportedReasoningEfforts:[]}]},limited.models)});
  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/model-source-template.json')));
- fs.writeFileSync(path.join(root,'models_cache.json'),JSON.stringify({models:[template]}));
- const catalog=prepareModelCatalog({codexHome:root,root,sources:sources.list()}),model=encodeModel(source.id,'vendor-model');
+ fs.writeFileSync(path.join(root,'models_cache.json'),JSON.stringify({models:[template,...pair.map(slug=>({...template,slug,default_reasoning_level:'none',supported_reasoning_levels:[{effort:'none',description:'none'}],supports_reasoning_effort_updates:false,multi_agent_version:null,multi_agent_reasoning_effort:null}))]}));
+ const catalog=applyFastModelSettings({codexHome:root,registry:{root,status:()=>({enabled:true}),settings:()=>({})},env:{},sources:sources.list()}),model=encodeModel(source.id,'vendor-model');
  fs.writeFileSync(path.join(root,'config.toml'),`model=${JSON.stringify(model)}\nmodel_provider="fixture"\nmodel_catalog_json=${JSON.stringify(catalog.path)}\nweb_search="disabled"\n[features]\napps=false\nplugins=false\n[model_providers.fixture]\nname="Local fixture"\nbase_url="${base}/default"\nwire_api="responses"\nrequires_openai_auth=false\nexperimental_bearer_token="fixture-default-key"\n`);
  const env={...process.env,CODEX_HOME:root,OTEL_SDK_DISABLED:'true'};
  for(const key of Object.keys(env))if(/API_KEY|AUTH_TOKEN|BASE_URL|_PROXY$/i.test(key))delete env[key];
@@ -56,8 +61,12 @@ test('official CLI applies configured non-GPT context and forwards the selected 
  const prepare=wrap(connection,async m=>m,{sources,router,enabled:()=>true});
  const call=async(method,params)=>{const message=await prepare({method,params});return raw(message.method,message.params);};
  await raw('initialize',{clientInfo:{name:'forge_reasoning_test',version:'0.9.1'},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
- const models=await raw('model/list',{limit:100}),entry=models.data.find(entry=>entry.model===model);
- assert(entry,'configured source must be in native model/list');
+ const models=await raw('model/list',{limit:100});assert(!models.data.some(m=>m.model===model));
+ const limitedEntry=models.data.find(m=>m.model===encodeModel(limitedId,pair[0]));
+ assert.deepEqual(limitedEntry?.supportedReasoningEfforts.map(level=>level.reasoningEffort),['none']);
+ assert.equal(limitedEntry.defaultReasoningEffort,'none');
+ const all=await raw('model/list',{limit:100,includeHidden:true}),entry=all.data.find(entry=>entry.model===model);
+ assert(entry?.hidden,'existing custom model keeps its descriptor outside the picker');
  assert.deepEqual(entry.supportedReasoningEfforts.map(level=>level.reasoningEffort),['low','medium','high']);
  assert.equal(entry.defaultReasoningEffort,'medium');
  const started=await call('thread/start',{model,cwd:root,sandbox:'read-only',approvalPolicy:'never'});
@@ -73,4 +82,15 @@ test('official CLI applies configured non-GPT context and forwards the selected 
  assert.equal(requests.length,2);
  assert.deepEqual(requests.map(request=>request.body.reasoning?.effort),['medium','high']);
  for(const request of requests){assert.equal(request.url,'/vendor/responses');assert.equal(request.body.model,'vendor-model');assert.equal(request.authorization,'Bearer fixture-only-vendor-key');}
+ for(const id of pair){
+  const alias=encodeModel(source.id,id),row=models.data.find(m=>m.model===alias);
+  assert.deepEqual(row?.supportedReasoningEfforts.map(x=>x.reasoningEffort),['low','medium','high','xhigh','max','ultra']);
+  assert.equal(row.multiAgentVersion,'v2');
+  const result=await call('turn/start',{threadId:started.thread.id,model:alias,effort:'ultra',input:[{type:'text',text:'Reply OK.'}]});
+  let done;for(let i=0;i<300&&!done;i++){done=notifications.find(n=>n.method==='turn/completed'&&n.params.turn.id===result.turn.id);if(!done)await new Promise(r=>setTimeout(r,30));}
+  assert.equal(done?.params.turn.status,'completed',JSON.stringify(done));
+  const request=requests.at(-1);assert.equal(request.body.model,id);assert.equal(request.url,'/vendor/responses');assert.equal(request.authorization,'Bearer fixture-only-vendor-key');
+  t.diagnostic(`${id}: turn effort=ultra, Responses reasoning.effort=${request.body.reasoning?.effort}`);
+  assert.equal(request.body.reasoning?.effort,'xhigh','26.1123 uses its bundled delegation effort for ultra');
+ }
 });

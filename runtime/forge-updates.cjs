@@ -98,7 +98,7 @@ async function stageUpdate(plan, directory, fetcher=fetch, {installRoot=process.
   const portable=portableRoot(installRoot);
   if(portable)return openPortableUpdater(portable,plan.repository,spawnProcess);
   fs.mkdirSync(directory,{recursive:true});
-  const file=path.join(directory,`codex-forge-${plan.forgeVersion}-${plan.codexVersion}.msi`), temporary=file+'.partial';
+  const file=path.join(directory,`codex-forge-${plan.forgeVersion}-${plan.codexVersion}.msi`), temporary=`${file}.${process.pid}.${crypto.randomUUID()}.partial`;
   const response=await fetcher(plan.url,{signal:AbortSignal.timeout(30*60*1000)});check(response.ok,'下载失败');
   const fd=fs.openSync(temporary,'wx'), hash=crypto.createHash('sha256');let bytes=0;
   try { for await (const chunk of response.body) { bytes+=chunk.length;check(bytes<=plan.bytes,'下载大小超出清单');fs.writeSync(fd,chunk);hash.update(chunk); } fs.fsyncSync(fd); }
