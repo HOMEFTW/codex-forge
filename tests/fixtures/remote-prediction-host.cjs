@@ -38,7 +38,7 @@ function fixture(t) {
 async function workerFixture(t,{id='forge.web-chat',builtin=true,permissions=[]}={}) {
   const f=fixture(t),root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-remote-prediction-'));
   const directory=path.join(root,builtin?'bundled':'plugins',id);fs.mkdirSync(directory,{recursive:true});
-  fs.writeFileSync(path.join(directory,'plugin.json'),JSON.stringify({schemaVersion:1,apiVersion:7,id,name:'Prediction fixture',version:'1.0.0',compatibility:{forge:['>=0.9.0 <0.10.0']},permissions:['backend.node','remote.control',...permissions],backend:{entry:'backend.cjs',scope:'global',methods:['rpc']}}));
+  fs.writeFileSync(path.join(directory,'plugin.json'),JSON.stringify({schemaVersion:1,apiVersion:7,id,name:'Prediction fixture',version:'1.0.0',compatibility:{forge:['>=0.9.0 <0.11.0']},permissions:['backend.node','remote.control',...permissions],backend:{entry:'backend.cjs',scope:'global',methods:['rpc']}}));
   fs.writeFileSync(path.join(directory,'backend.cjs'),"exports.activate=forge=>forge.handle('rpc',args=>forge.request(args.method,args.args));");
   const registry=new ForgeRegistry({root,bundledRoot:path.join(root,'bundled'),versions:{forge:forgeConfig.version,apiVersion:forgeConfig.apiVersion,codex:forgeConfig.codexVersion}});
   const api=new ForgeAPI5({registry,services:{remoteChat:f.service},nodePath:process.execPath});

@@ -10,7 +10,7 @@
 {"id":"forge-source/aaaaaaaaaaaaaaaaaaaaaaaa/Z3B0LTYuMi1zb2w","model":"forge-source/aaaaaaaaaaaaaaaaaaaaaaaa/Z3B0LTYuMi1zb2w","displayName":"工作 · Key · gpt-6.2-sol","modelSource":{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","name":"工作 · Key","model":"gpt-6.2-sol"}}
 ```
 
-Forge 0.9.0 / API 7 将现有插件面板提供给已配对的网页。API 1–6 原有调用、存储与兼容规则保留；只有声明 API 7 的插件可登记网页面板。网页入口通过已审阅、已启用的内置 `forge.web-chat` global Node backend 代理。普通插件的权限仍由自身清单决定。
+Forge 0.9.0 / API 7 将现有插件面板提供给已配对的网页。API 1–6 原有调用、存储与兼容规则保留；声明 API 7 或更高且宿主支持的插件可登记网页面板。网页入口通过已审阅、已启用的内置 `forge.web-chat` global Node backend 代理。普通插件的权限仍由自身清单决定。
 
 ## 插件注册
 
@@ -47,10 +47,16 @@ Forge 0.9.0 / API 7 将现有插件面板提供给已配对的网页。API 1–6
 | list | 无 | `{version:1,plugins:[{id,name,version,enabled,reviewed,sidebar,reasons,panels,methods}]}` |
 | open | pluginId,panelId,threadId（string 或 null） | `{handle,pluginId,panelId,threadId,bridge,context,resource,methods,limitations}` |
 | resource | handle,offset（默认0） | `{name,mime,size,sha256,offset,nextOffset,data}` |
-| call | handle,method,args（对象） | 原方法结果 |
+| call | handle,method,args（对象），`requestId`（支持取消的 SDK 面板可选） | 原方法结果 |
 | close | 可选 handle | `{closed:true}`；省略 handle 释放此浏览器全部面板 |
+| room.open | 无；只打开已审阅并启用的内置多智能体聊天室 | 附带 `nativeRoom:true` 的面板句柄、校验资源和房间方法白名单 |
+| room.call | handle,method,args（对象），可选 requestId | 房间后端方法的结果，或 `rpc.cancel` 的取消结果 |
+| approval.read | handle,roomId,approvalId（仅 `roomApprovals === 1` 的句柄） | 当前原生请求详情和一次性 `ticket` |
+| approval.respond | handle,roomId,approvalId,ticket,decision（`accept` 或 `decline`）,userConfirmed（`true`） | `{accepted:boolean}` |
 
 `panels` 的条目为 `{id,title,bridge:'fastCanvas'|'sdk',limitations:string[]}`。`sidebar` 表示原插件是否登记侧栏入口，开发者工具和网页聊天为 false；仍可从统一插件列表打开。
+
+`open.context` 与 SDK 的 `capabilities.get` 区分插件 `apiVersion` 和宿主 `hostApiVersion`；网页传输协议版本独立于两者。更新后的 SDK 面板 `open` 返回 `events` 事件白名单和 `cancellable: true`。浏览器可为 `call` 设置面板内唯一的正整数 `requestId`，然后以 `method: 'rpc.cancel'`、`args: {requestId}` 取消同浏览器同面板的在途调用。旧宿主未声明支持时不发送此增量字段。后端收到的可信调用上下文含 `source: 'web'`，不能由面板参数替换。
 
 `resource` 为 `{name:'index.html',mime:'text/html',size,sha256}`。固定每块最多 262144 字节，data 为 base64。网页累计到 nextOffset===size，核验完整 SHA-256 后才挂载。单个完整 HTML 最多 8 MiB。宿主只生成对应已声明面板的 HTML；内置页面内联安装包中的 app.js/app.css，普通面板内联既有 SDK，插件作者须将自身脚本/样式打包到 panel.html，与桌面当前资源规则一致。没有外部路径参数。
 
@@ -68,6 +74,10 @@ Forge 0.9.0 / API 7 将现有插件面板提供给已配对的网页。API 1–6
 connector 对 event/invalidated 按 clientId 定向，frame 父页同时核对窗口来源和句柄。fastCanvas 使用 `{fastCanvasEvent:event}`，SDK 使用 `{forgePluginEvent:event}`。close/mode 可在网页本地处理。iframe 置于独立 HTTP 文档：opaque sandbox `allow-scripts allow-forms allow-modals`，不含 allow-same-origin；CSP 禁止 connect/frame/object/base/form-action，资源仅内联脚本/样式与 data 图片。表单事件 preventDefault 后经桥执行，原生 confirm 已在隔离 Chromium 验证可用。
 
 SDK `panels.close({id})` 由网页父页仅在 id 与当前 panelId 一致时处理，回复后关闭当前 frame 并释放宿主句柄。静态网页 frame 暂未建立与目标权限绑定的 Worker 策略；不开放 blob Worker，星枢 DataviewJS 在网页显示桌面运行提示，普通笔记与图谱照常使用。
+
+`roomApprovals: 1` 仅由 API 8 宿主为已审阅的内置多智能体聊天室主面板返回。iframe 只可请求网页父页面打开审阅界面，决定由父页面的用户操作提交，两项 action 都不经过 iframe SDK。宿主核对浏览器、句柄、房间、原生待审批请求和已展示的内容；详情变化、对应任务停止或面板关闭后旧确认失效。命令与文件操作只允许单次许可，权限申请只限当前回合并保留逐次审查。外部智能体授权、审批以及插件审阅仍由桌面处理。
+
+网页主导航使用 `room.open` 在会话区复用聊天室的同一份插件页面，仍通过 `resource` 校验并在 iframe 中隔离。此句柄不绑定普通聊天；`room.call` 仅接受 `rooms`、`catalog`、`configure`、`read`、`events`、`post`、`control`、`addGoal` 和取消操作，不接受通用 `call`。旧的 `open` 和 `call` 路径保留兼容。
 
 浏览器锁定、断线、退出、切换及设备 WSS 断线时关闭对应句柄，在途后端调用收到 abort。close 幂等。资源/面板不写入浏览器持久缓存；账号口令、设备令牌和配对配置不进入面板描述或状态。
 

@@ -6,6 +6,8 @@ const { atomic, json } = require('./collaboration-store.cjs');
 const { DshCompatibilityLayer } = require('./dsh-compat.cjs');
 const { CAPABILITIES, METHOD_CAPABILITY, granted, negotiate } = require('./forge-capabilities.cjs');
 const { ForgeError, reply } = require('./forge-errors.cjs');
+const { API_VERSIONS } = require('./forge-versions.cjs');
+const api8 = require('./forge-api8-contract.cjs');
 const { SLOTS, slotEntries, slotConfig } = require('./forge-slots.cjs');
 function installForge({ ipcMain, dialog, host, threadContext, nativeCall, nativeMessage, open, notify, states, collaboration, nexus, predictions, services = {}, nodePath, executable, safeStorage, onRegistryChange = () => {} }) {
   const config = json(fs.existsSync(path.join(__dirname,'forge.config.json'))?path.join(__dirname,'forge.config.json'):path.join(__dirname,'../forge.config.json'));
@@ -153,7 +155,7 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
       default: throw Error('未知 Forge 管理操作');
     }
   }
-  api5 = new (require('./forge-api5.cjs').ForgeAPI5)({registry,root,services:{...services,nexus},nativeCall,contextFor:threadContext,notify,changed:broadcast,states,dialog,open,nodePath,executable,safeStorage});
+  api5 = new (require('./forge-api5.cjs').ForgeAPI5)({registry,root,services:{...services,nexus,modelSources:()=>registry.status('forge.fast').enabled?modelSources.list():[]},nativeCall,contextFor:threadContext,notify,changed:broadcast,states,dialog,open,nodePath,executable,safeStorage});
   if (services.agentCall) {
     agentBridge = new (require('./collaboration-bridge.cjs').CollaborationBridge)({root,call:services.agentCall,enabled:()=>registry.status('forge.collaboration').enabled,nodePath,changed:broadcast});
     collaboration.bridge = agentBridge;
@@ -178,14 +180,14 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
   });
   ipcMain.handle('forge:api', (event, request = {}) => reply(async () => {
     const state = host(event), { id, method, args = {} } = request, entry = registry.get(id);
-    if(Object.hasOwn(require('./forge-api5-contract.cjs').methods,method)||method?.startsWith('rpc.'))return api5.handle(event,state,request);
+    if(Object.hasOwn(api8.methods,method)||Object.hasOwn(require('./forge-api5-contract.cjs').methods,method)||method?.startsWith('rpc.'))return api5.handle(event,state,request);
     const blocked = granted(entry.manifest, method, enabledCapabilities());
     if (blocked) throw new ForgeError('CAPABILITY_UNAVAILABLE', blocked);
     const permission = name => registry.permission(id, name);
     switch (method) {
       case 'context.get': { const value={...publicContext(event,state), apiVersion:entry.manifest.apiVersion, hostApiVersion:config.apiVersion}; if(!require('./forge-api5-contract.cjs').canReadContext(entry.manifest)) value.threadId=null; return value; }
       case 'metadata.get': return entry.manifest;
-      case 'capabilities.get': return { apiVersion: entry.manifest.apiVersion, hostApiVersion: config.apiVersion, supportedApiVersions: [1,2,3,4,5,6,7], codexVersion: config.codexVersion, forgeVersion: config.version, permissions: [...entry.manifest.permissions], capabilities: entry.manifest.capabilities.map(item => ({ ...item })), available: Object.fromEntries(Object.entries(CAPABILITIES).map(([name, spec]) => [name, spec.version])), negotiated: negotiate(entry.manifest, enabledCapabilities()), denied: deniedMethods(entry.manifest), slots: Object.entries(SLOTS).map(([id, spec]) => ({ id, kind: spec.kind, scope: spec.scope, label: spec.label })), events: ['ready','context.changed','settings.changed','dispose','output.changed',...(entry.manifest.apiVersion>=5?['theme.changed','slot.changed']:[]),...(entry.manifest.contributes?.events || []).map(item => item.name)], surfaces: ['panels','sidebar','toolbar','composer'] };
+      case 'capabilities.get': return { apiVersion: entry.manifest.apiVersion, hostApiVersion: config.apiVersion, supportedApiVersions: API_VERSIONS.filter(version=>version<=config.apiVersion), codexVersion: config.codexVersion, forgeVersion: config.version, permissions: [...entry.manifest.permissions], capabilities: entry.manifest.capabilities.map(item => ({ ...item })), available: Object.fromEntries(Object.entries(CAPABILITIES).map(([name, spec]) => [name, spec.version])), negotiated: negotiate(entry.manifest, enabledCapabilities()), denied: deniedMethods(entry.manifest), slots: Object.entries(SLOTS).map(([id, spec]) => ({ id, kind: spec.kind, scope: spec.scope, label: spec.label })), events: ['ready','context.changed','settings.changed','dispose','output.changed',...(entry.manifest.apiVersion>=5?['theme.changed','slot.changed']:[]),...(entry.manifest.contributes?.events || []).map(item => item.name)], surfaces: ['panels','sidebar','toolbar','composer'] };
       case 'settings.get': permission('settings'); return registry.settings(id);
       case 'nexus.request': {
         permission('nexus.read'); check(nexus, '宿主不支持 Nexus', 'CAPABILITY_UNAVAILABLE');

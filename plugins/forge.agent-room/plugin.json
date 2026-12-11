@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 8,
+  "id": "forge.agent-room",
+  "name": "多智能体聊天室",
+  "version": "0.10.0",
+  "description": "用独立职位组成项目小组，在房间内讨论、派单和审阅执行。",
+  "compatibility": { "forge": ["0.10.0"] },
+  "permissions": [
+    "backend.node", "backend.data", "llm.models", "llm.call", "collaboration.read",
+    "collaboration.room", "agent-sessions.manage", "panels", "sidebar", "web.register", "events"
+  ],
+  "capabilities": [
+    { "name": "backend", "version": 1 },
+    { "name": "backend-data", "version": 1 },
+    { "name": "model-catalog", "version": 1 },
+    { "name": "llm", "version": 1 },
+    { "name": "agent-catalog", "version": 1 },
+    { "name": "room-collaboration", "version": 1 },
+    { "name": "agent-sessions", "version": 1 },
+    { "name": "panels", "version": 1 },
+    { "name": "ui", "version": 1 },
+    { "name": "web-plugins", "version": 1 },
+    { "name": "events", "version": 1 }
+  ],
+  "backend": {
+    "entry": "backend.cjs",
+    "scope": "global",
+    "methods": [
+      "rooms", "catalog", "configure", "read", "events", "post", "control", "addGoal",
+      "authorize", "reviewApproval", "list_members", "assign_task", "ask_member", "update_goal", "finish_goal"
+    ]
+  },
+  "contributes": {
+    "events": [{ "name": "plugin.forge.agent-room.changed" }],
+    "web": {
+      "panels": ["main"],
+      "methods": ["rooms", "catalog", "configure", "read", "events", "post", "control", "addGoal"],
+      "events": ["plugin.forge.agent-room.changed"]
+    },
+    "panels": [{
+      "id": "main", "title": "多智能体聊天室", "entry": "panel.html", "placement": "expanded",
+      "placementReason": "同时显示房间消息、待审批动作、成员状态和目标任务看板。"
+    }],
+    "sidebar": [{
+      "id": "agentRoom", "title": "多智能体聊天室", "panel": "main",
+      "icon": { "viewBox": "0 0 24 24", "paths": ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"] }
+    }],
+    "scopedTools": [
+      {
+        "name": "list_members", "method": "list_members",
+        "description": "List this room's members by memberId, role and busy status, and the active goal.",
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      },
+      {
+        "name": "assign_task", "method": "assign_task",
+        "description": "Durably enqueue a task for a room member. Returns the task ID immediately; results arrive in a later turn.",
+        "inputSchema": {
+          "type": "object", "additionalProperties": false, "required": ["memberId", "goalId", "title", "requirements", "acceptance"],
+          "properties": {
+            "memberId": { "type": "string" }, "goalId": { "type": "string" }, "title": { "type": "string", "maxLength": 120 },
+            "requirements": { "type": "string", "maxLength": 12000 }, "acceptance": { "type": "string", "maxLength": 4000 }
+          }
+        }
+      },
+      {
+        "name": "ask_member", "method": "ask_member",
+        "description": "Enqueue a question or follow-up for a specific room member. The answer arrives in a later turn.",
+        "inputSchema": {
+          "type": "object", "additionalProperties": false, "required": ["memberId", "goalId", "question"],
+          "properties": { "memberId": { "type": "string" }, "goalId": { "type": "string" }, "question": { "type": "string", "maxLength": 12000 } }
+        }
+      },
+      {
+        "name": "update_goal", "method": "update_goal",
+        "description": "Record the active goal's progress and a short checkpoint note.",
+        "inputSchema": {
+          "type": "object", "additionalProperties": false, "required": ["goalId", "progress", "note"],
+          "properties": {
+            "goalId": { "type": "string" }, "progress": { "type": "integer", "minimum": 0, "maximum": 99 },
+            "note": { "type": "string", "maxLength": 4000 }
+          }
+        }
+      },
+      {
+        "name": "finish_goal", "method": "finish_goal",
+        "description": "Finish the active goal after reviewing its tasks. Include an evidence-based final summary.",
+        "inputSchema": {
+          "type": "object", "additionalProperties": false, "required": ["goalId", "summary"],
+          "properties": { "goalId": { "type": "string" }, "summary": { "type": "string", "maxLength": 12000 } }
+        }
+      }
+    ]
+  }
+}

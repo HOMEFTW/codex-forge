@@ -17,13 +17,13 @@ test('offline Codeg installs without network and runs its original SDK panel thr
   await f.request('close',{handle:view.handle});f.registry.setEnabled(id,false);await f.api.sync();assert.equal(f.api.services.skills.available(),false);
 });
 
-test('offline Nexus installs disabled and opens its API7 panel through the real worker after review',async t=>{
+test('offline Nexus installs on the current host and opens its API7 panel through the real worker after review',async t=>{
   const f=await fixture(t),id='homeftw.nexus';
   f.api.market.fetchImpl=async()=>{throw Error('Offline installation must not access network');};
   f.api.services.nexus=new(require('../runtime/nexus.cjs').NexusService)({root:path.join(f.root,'nexus')});
   assert.equal(f.registry.entries.has(id),false);
   const installed=await f.api.market.install({id,source:'bundled'});assert.equal(installed.id,id);
-  const manifest=f.registry.get(id,false).manifest;assert.equal(manifest.version,'0.4.0');assert.equal(manifest.apiVersion,7);
+  const manifest=f.registry.get(id,false).manifest;assert.equal(manifest.version,'0.4.1');assert.equal(manifest.apiVersion,7);
   assert.equal(manifest.compatibility.codex,undefined);assert.equal(manifest.update.repository,'HOMEFTW/codex-forge-nexus');
   assert.equal(f.registry.status(id).enabled,false);assert.equal(f.registry.reviewed(id),false);
   await assert.rejects(f.open(id,'main'),{code:'PLUGIN_DISABLED'});

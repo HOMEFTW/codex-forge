@@ -1,68 +1,127 @@
 'use strict';
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),readline=require('node:readline');
-const {spawn}=require('node:child_process');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {ForgeError}=require('./forge-errors.cjs');
-function need(value,message){if(!value)throw new ForgeError('INVALID_ARGUMENT',message);}
+const {ForgeAppServer}=require('./forge-app-server.cjs');
+const {need,fields,text,efforts}=require('./forge-api8-values.cjs');
+const {sourceCall}=require('./native-model-sources.cjs');
+
+function structuredInput(args){
+  if(args.system!==undefined)text(args.system,16000);
+  if(args.messages===undefined){text(args.prompt,200000);return {prompt:args.prompt,history:[]};}
+  need(args.prompt===undefined&&Array.isArray(args.messages)&&args.messages.length>=1&&args.messages.length<=100,'prompt 与 messages 必须二选一，消息最多 100 条');
+  let length=args.system?.length||0;
+  const messages=args.messages.map(message=>{
+    fields(message,['role','name','content']);
+    need(['user','assistant','system'].includes(message.role),'消息角色无效');
+    if(message.name!==undefined)need(typeof message.name==='string'&&/^[\p{L}\p{N}_. -]{1,80}$/u.test(message.name)&&message.name.trim(),'消息名称无效');
+    const content=(message.name===undefined?'':'['+message.name+'] ')+text(message.content,200000);
+    length+=content.length;
+    return {type:'message',role:message.role==='system'?'developer':message.role,content:[{type:message.role==='assistant'?'output_text':'input_text',text:content}]};
+  });
+  need(length<=200000,'多轮输入超过 200000 字符');
+  const last=messages.at(-1);
+  return {prompt:last.role==='user'?messages.pop().content[0].text:'Continue the conversation as the assistant.',history:messages};
+}
 class ForgeNativeModels {
-  constructor({executable,env=process.env,spawnImpl=spawn}={}){this.executable=executable;this.env=env;this.spawnImpl=spawnImpl;}
-  async *stream(args,context,{signal}={}){
-    need(Object.keys(args).every(key=>['prompt','provider','model','effort','timeoutMs','outputSchema'].includes(key)),'原生模型接口包含未支持的参数；提供方自定义参数请使用已注册适配器');
-    need(typeof args.prompt==='string'&&args.prompt.trim()&&args.prompt.length<=200000,'模型提示词无效');
-    need(typeof context.model==='string'&&typeof context.provider==='string','当前模型服务不可用');
-    const effort=args.effort||context.effort||'low';need(['none','minimal','low','medium','high','xhigh','max','ultra'].includes(effort),'思考强度无效');
-    const timeoutMs=args.timeoutMs??120000;need(Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=600000,'模型超时无效');
-    const model=args.model||context.model;need(typeof model==='string'&&model.length>0&&model.length<=200,'模型 ID 无效');
-    if(signal?.aborted)throw new ForgeError('CANCELLED','模型调用已取消');
-    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'forge-api5-sample-')),queue=[],pending=new Map(),early=[];let child,lines,wake,routed,sequence=0,threadId,turnId,ended=false,error,seenDelta=false,textBytes=0,totalBytes=0;
-    const controller=new AbortController();
-    const abort=()=>fail(signal?.reason instanceof ForgeError?signal.reason:new ForgeError('CANCELLED','模型调用已取消'));
-    const fail=value=>{error||=value;ended=true;controller.abort(error);for(const item of pending.values()){clearTimeout(item.timer);item.reject(error);}pending.clear();child?.kill();wake?.();};
-    const push=value=>{const bytes=Buffer.byteLength(JSON.stringify(value));textBytes+=bytes;totalBytes+=bytes;if(queue.length>=128||totalBytes>2*1024*1024)return fail(new ForgeError('RESOURCE_EXHAUSTED','模型输出超过限制'));queue.push(value);wake?.();};
-    const notification=message=>{
-      const p=message.params||{};if(p.threadId!==threadId||turnId&&p.turnId&&p.turnId!==turnId)return;
-      if(!turnId){if(early.length>=128)return fail(new ForgeError('RESOURCE_EXHAUSTED','模型启动事件过多'));early.push(message);return;}
-      if(['item/started','item/completed'].includes(message.method)&&p.item&&!['userMessage','agentMessage','reasoning','contextCompaction'].includes(p.item.type))return fail(new ForgeError('PERMISSION_DENIED','采样尝试执行工具，已停止'));
-      if(message.method==='rawResponseItem/completed'&&/_call(?:_output)?$/.test(p.item?.type||''))return fail(new ForgeError('PERMISSION_DENIED','采样尝试执行工具，已停止'));
-      if(message.method==='item/agentMessage/delta'){seenDelta=true;push({type:'text',text:String(p.delta||'')});}
-      else if(message.method==='item/completed'&&p.item?.type==='agentMessage'&&!seenDelta)push({type:'text',text:p.item.text||''});
-      else if(message.method==='thread/tokenUsage/updated')push({type:'usage',usage:p.tokenUsage});
-      else if(message.method==='error'&&!p.willRetry)fail(new ForgeError('MODEL_ERROR','模型推理失败'));
-      else if(message.method==='turn/completed'){if(p.turn?.id&&p.turn.id!==turnId)return;if(p.turn?.status!=='completed')fail(new ForgeError('MODEL_ERROR','模型回合未成功完成'));else{ended=true;wake?.();}}
-    };
-    const timer=setTimeout(()=>fail(new ForgeError('TIMEOUT','模型调用超时')),timeoutMs);timer.unref?.();
+  constructor({executable,env=process.env,spawnImpl,sourceFactory=sourceCall,idleMs=30000,maxWorkers=4}={}){
+    Object.assign(this,{executable,env,spawnImpl,sourceFactory,idleMs,maxWorkers});
+    this.workers=new Set();this.closed=false;
+  }
+  retire(worker){
+    if(worker.retiring)return worker.retiring;
+    clearTimeout(worker.idle);worker.reusable=false;
+    worker.retiring=Promise.resolve().then(async()=>{
+      await worker.server?.close();
+      await fs.promises.rm(worker.directory,{recursive:true,force:true,maxRetries:3,retryDelay:50}).catch(()=>{});
+      this.workers.delete(worker);
+    });
+    return worker.retiring;
+  }
+  async acquire(reusable,signal){
+    need(!this.closed,'宿主模型服务已关闭','CANCELLED');
+    let worker=reusable&&[...this.workers].find(item=>item.reusable&&!item.active&&!item.server.error);
+    if(worker){clearTimeout(worker.idle);worker.active=true;return worker;}
+    if(reusable)need([...this.workers].filter(item=>item.reusable).length<this.maxWorkers,'模型采样并发已满，请稍后重试','RESOURCE_EXHAUSTED');
+    const directory=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'forge-api5-sample-'));
+    worker={directory,reusable,active:true,threadIds:new Set()};this.workers.add(worker);
     try{
-      signal?.throwIfAborted();
-      child=this.spawnImpl(this.executable,['app-server','--listen','stdio://','-c','notify=[]','-c','features.hooks=false',...(this.env.CODEX_FORGE_MODEL_CATALOG?['-c','model_catalog_json='+JSON.stringify(this.env.CODEX_FORGE_MODEL_CATALOG)]:[])],{cwd:directory,env:{...this.env},shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']});
-      child.on('error',()=>fail(new ForgeError('CAPABILITY_UNAVAILABLE','模型后端启动失败')));child.on('exit',()=>{if(!ended)fail(new ForgeError('BACKEND_EXITED','模型后端提前退出'));});child.stdin.on('error',()=>fail(new ForgeError('BACKEND_EXITED','模型连接已关闭')));child.stderr.resume();
-      signal?.addEventListener('abort',abort,{once:true});
-      lines=readline.createInterface({input:child.stdout});
-      lines.on('line',line=>{
-        if(line.length>4*1024*1024)return fail(new ForgeError('RESOURCE_EXHAUSTED','模型协议消息过长'));
-        let message;try{message=JSON.parse(line);}catch{return;}
-        if(message.id!=null&&message.method)return fail(new ForgeError('PERMISSION_DENIED','采样不允许工具或权限请求'));
-        const waiting=pending.get(message.id);if(waiting){clearTimeout(waiting.timer);pending.delete(message.id);message.error?waiting.reject(new ForgeError('MODEL_ERROR',String(message.error.message||'模型请求失败').slice(0,500))):waiting.resolve(message.result);return;}
-        notification(message);
-      });
-      const rawCall=(method,params)=>new Promise((resolve,reject)=>{if(error||controller.signal.aborted)return reject(error||controller.signal.reason);const id=++sequence,deadline=setTimeout(()=>fail(new ForgeError('TIMEOUT','模型协议调用超时')),15000);pending.set(id,{resolve,reject,timer:deadline});child.stdin.write(JSON.stringify({id,method,params})+'\n');});
-      routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model,env:this.env,signal:controller.signal});const call=routed.call;
-      await call('initialize',{clientInfo:{name:'codex_forge_api5',version:'0.7.4'},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
-      const original=await call('config/read',{includeLayers:false}),config={model_reasoning_effort:effort,web_search:'disabled'};
+      worker.server=new ForgeAppServer({executable:this.executable,cwd:directory,env:this.env,spawnImpl:this.spawnImpl,sampling:true,
+        onEvent:frame=>worker.event?.(frame),onRequest:()=>worker.server.close(new ForgeError('PERMISSION_DENIED','采样不允许工具或权限请求')),
+        onClose:error=>{worker.fail?.(error);void this.retire(worker);}});
+      await worker.server.initialize(signal);return worker;
+    }catch(error){await this.retire(worker);throw error;}
+  }
+  async *stream(args,context,{signal,api8=false}={}){
+    fields(args,['prompt','provider','model','effort','timeoutMs','outputSchema',...(api8?['system','messages']:[])]);
+    const {prompt,history}=structuredInput(args);
+    if(!api8)need(typeof context.model==='string'&&typeof context.provider==='string','当前模型服务不可用');
+    const effort=args.effort||context.effort||'low';need(efforts.includes(effort),'思考强度无效');
+    const timeoutMs=args.timeoutMs??120000;need(Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=600000,'模型超时无效');
+    const model=args.model||context.model;if(model!==undefined)text(model,api8?256:200);
+    if(signal?.aborted)throw new ForgeError('CANCELLED','模型调用已取消');
+    const controller=new AbortController(),queue=[],early=[];
+    let worker,routed,threadId,turnId,success=false,ended=false,error,wake,totalBytes=0,seenDelta=false;
+    const fail=value=>{if(!error){error=value;ended=true;controller.abort(error);if(worker)void this.retire(worker);wake?.();}};
+    const abort=()=>fail(signal.reason instanceof ForgeError?signal.reason:new ForgeError('CANCELLED','模型调用已取消'));
+    const timer=setTimeout(()=>fail(new ForgeError('TIMEOUT','模型调用超时')),timeoutMs);timer.unref?.();
+    signal?.addEventListener('abort',abort,{once:true});
+    const push=value=>{
+      totalBytes+=Buffer.byteLength(JSON.stringify(value));
+      if(queue.length>=128||totalBytes>2*1024*1024)return fail(new ForgeError('RESOURCE_EXHAUSTED','模型输出超过限制'));
+      queue.push(value);wake?.();
+    };
+    const event=({method,params:p={}})=>{
+      if(!threadId||p.threadId!==threadId||turnId&&p.turnId&&p.turnId!==turnId)return;
+      if(!turnId){if(early.length>=128)return fail(new ForgeError('RESOURCE_EXHAUSTED','模型启动事件过多'));early.push({method,params:p});return;}
+      if(['item/started','item/completed'].includes(method)&&p.item&&!['userMessage','agentMessage','reasoning','contextCompaction'].includes(p.item.type)||method==='rawResponseItem/completed'&&/_call(?:_output)?$/.test(p.item?.type||''))
+        return fail(new ForgeError('PERMISSION_DENIED','采样尝试执行工具，已停止'));
+      if(method==='item/agentMessage/delta'){seenDelta=true;push({type:'text',text:String(p.delta||'')});}
+      else if(method==='item/completed'&&p.item?.type==='agentMessage'&&!seenDelta)push({type:'text',text:p.item.text||''});
+      else if(method==='thread/tokenUsage/updated')push({type:'usage',usage:p.tokenUsage});
+      else if(method==='error'&&!p.willRetry)fail(new ForgeError('MODEL_ERROR','模型推理失败'));
+      else if(method==='turn/completed'&&(!p.turn?.id||p.turn.id===turnId)){
+        if(p.turn?.status!=='completed')fail(new ForgeError('MODEL_ERROR','模型回合未成功完成'));
+        else{ended=true;wake?.();}
+      }
+    };
+    try{
+      worker=await this.acquire(api8,controller.signal);worker.fail=fail;worker.event=event;
+      const raw=(method,params)=>worker.server.call(method,params,{signal:controller.signal});
+      const original=await raw('config/read',{includeLayers:false});
+      const selected=model||original.config?.model||undefined,provider=context.provider||original.config?.model_provider||'openai';
+      routed=this.sourceFactory(raw,{model:selected,env:this.env,signal:controller.signal});
+      const config={model_reasoning_effort:effort,web_search:'disabled'};
       for(const name of ['shell_tool','unified_exec','multi_agent','apps','code_mode','code_mode_host','plugins','hooks','computer_use','browser_use','browser_use_external','skill_search','sleep_tool','goals','workspace_dependencies','view_image'])config['features.'+name]=false;
       config['features.skip_host_skill_discovery']=true;
       for(const name of Object.keys(original.config?.mcp_servers||{})){need(/^[A-Za-z0-9_-]{1,100}$/.test(name),'无法关闭未识别的 MCP 服务');config['mcp_servers.'+name+'.enabled']=false;}
       const instructions='Return the requested answer as text. Do not use tools, shell, files, network tools, or delegated agents.';
-      const created=await call('thread/start',{model,modelProvider:context.provider,allowProviderModelFallback:false,ephemeral:true,experimentalRawEvents:true,cwd:directory,sandbox:'read-only',approvalPolicy:'never',approvalsReviewer:'user',environments:[],dynamicTools:[],config,baseInstructions:instructions,developerInstructions:instructions,threadSource:'forge_api5_sample'});
-      threadId=created?.thread?.id;need(threadId&&created.thread.ephemeral===true&&!created.thread.path&&threadId!==context.threadId&&created.modelProvider===context.provider&&created.model===model,'无法确认独立模型采样上下文');
-      const started=await call('turn/start',{threadId,effort,environments:[],input:[{type:'text',text:args.prompt}],turnTrigger:'forge_api5_sample',...(args.outputSchema?{outputSchema:args.outputSchema}:{})});turnId=started?.turn?.id;need(turnId,'模型回合尚未就绪');for(const event of early.splice(0))notification(event);
-      while(!ended||queue.length){if(queue.length){const item=queue.shift();textBytes-=Buffer.byteLength(JSON.stringify(item));yield item;}else await new Promise(resolve=>{wake=resolve;});}
+      const source=api8?'forge_api8_sample':'forge_api5_sample';
+      const created=await routed.call('thread/start',{model:selected,modelProvider:provider,allowProviderModelFallback:false,ephemeral:true,experimentalRawEvents:true,cwd:worker.directory,sandbox:'read-only',approvalPolicy:'never',approvalsReviewer:'user',environments:[],dynamicTools:[],config,baseInstructions:instructions,developerInstructions:args.system?args.system+'\n\n'+instructions:instructions,threadSource:source});
+      threadId=created?.thread?.id;
+      need(threadId&&created.thread.ephemeral===true&&!created.thread.path&&threadId!==context.threadId&&!worker.threadIds.has(threadId)&&created.modelProvider===provider&&(!selected||created.model===selected),'无法确认独立模型采样上下文');
+      worker.threadIds.add(threadId);
+      if(history.length)await raw('thread/inject_items',{threadId,items:history});
+      const started=await raw('turn/start',{threadId,effort,environments:[],input:[{type:'text',text:prompt}],turnTrigger:source,...(args.outputSchema?{outputSchema:args.outputSchema}:{})});
+      turnId=started?.turn?.id;need(turnId,'模型回合尚未就绪');for(const frame of early.splice(0))event(frame);
+      while(!ended||queue.length){if(queue.length)yield queue.shift();else await new Promise(resolve=>{wake=resolve;});}
+      if(error)throw error;
+      if(worker.reusable&&!worker.server.error){
+        try{const result=await raw('thread/unsubscribe',{threadId});success=['unsubscribed','notLoaded'].includes(result?.status)&&!error;}
+        catch{ /* A process whose thread was not released cannot be reused. */ }
+      }
       if(error)throw error;
     }finally{
+      clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();
       await routed?.close();
-      ended=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();for(const item of pending.values()){clearTimeout(item.timer);item.reject(new ForgeError('CANCELLED','模型调用已结束'));}pending.clear();lines?.close();child?.stdin?.destroy();child?.stdout?.destroy();child?.stderr?.destroy();child?.kill();
-      if(child&&child.exitCode===null)await new Promise(resolve=>{const deadline=setTimeout(resolve,1000);child.once('exit',()=>{clearTimeout(deadline);resolve();});});
-      const absolute=path.resolve(directory),base=path.resolve(os.tmpdir());if(absolute.startsWith(base+path.sep)&&path.basename(absolute).startsWith('forge-api5-sample-'))await fs.promises.rm(directory,{recursive:true,force:true,maxRetries:3,retryDelay:50}).catch(()=>{});
+      if(worker){
+        worker.event=worker.fail=null;
+        if(success&&!this.closed&&!worker.server.error&&worker.threadIds.size<64){
+          worker.active=false;worker.idle=setTimeout(()=>void this.retire(worker),this.idleMs);worker.idle.unref?.();
+        }else await this.retire(worker);
+      }
     }
   }
   async sample(args,context,options){let text='',usage;for await(const item of this.stream(args,context,options)){if(item.type==='text')text+=item.text;if(item.type==='usage')usage=item.usage;}return {text,...(usage?{usage}:{})};}
+  async dispose(){this.closed=true;await Promise.all([...this.workers].map(worker=>this.retire(worker)));}
 }
-module.exports={ForgeNativeModels};
+module.exports={ForgeNativeModels,structuredInput};

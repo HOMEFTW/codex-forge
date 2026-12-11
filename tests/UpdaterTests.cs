@@ -43,7 +43,9 @@ internal static class UpdaterTests {
         await BootstrapDownloads(root);
         var apiRelease=new Dictionary<string,object>{{"schemaVersion",3},{"platform","win32-x64"},{"repository","A/B"},{"distribution","msi-portable"},{"containsOfficialClient",false},{"apiVersion",7},{"forgeVersion","0.9.6"},{"codexVersion","26.1201.5006.0"},{"url","https://github.com/A/B/releases/download/v0.9.6/Forge.msi"},{"sha256",new string('a',64)},{"bytes",100},{"portableUrl","https://github.com/A/B/releases/download/v0.9.6/Forge.zip"},{"portableSha256",new string('b',64)},{"portableBytes",100}};
         ForgeUpdateCore.Validate(apiRelease,"A/B");Check(true,"API 7 release accepted");
-        foreach(int api in new[]{1,2,3,4,5,6}){apiRelease["apiVersion"]=api;Reject(()=>ForgeUpdateCore.Validate(apiRelease,"A/B"),"non API 7 release rejected");}
+        foreach(int api in new[]{1,2,3,4,5,6,9}){apiRelease["apiVersion"]=api;Reject(()=>ForgeUpdateCore.Validate(apiRelease,"A/B"),"unsupported API release rejected");}
+        apiRelease["apiVersion"]=8;ForgeUpdateCore.Validate(apiRelease,"A/B");
+        Check(ForgeUpdateCore.SupportsApi(7,apiRelease)&&ForgeUpdateCore.SupportsApi(8,apiRelease),"API 8 accepts existing API 7 plugins");
         apiRelease["apiVersion"]=7;
         foreach(int api in new[]{1,2,3,4,5,6,7})Check(ForgeUpdateCore.SupportsApi(api,apiRelease),"API 7 host supports plugin API "+api);
         Check(!ForgeUpdateCore.SupportsApi(0,apiRelease)&&!ForgeUpdateCore.SupportsApi(8,apiRelease),"unknown plugin API rejected");

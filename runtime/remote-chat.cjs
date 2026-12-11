@@ -322,10 +322,12 @@ class RemoteChat {
   }
   async request({method, params = {}}, options) {
     params = clone(params); validateRequest(method, params);
+    need(!['threadId','parentThreadId','ancestorThreadId','attachedToThreadId'].some(key=>this.agentSessions?.hidden(params[key])), '此会话由插件工作区管理', 'PERMISSION_DENIED');
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     if (this.titleService && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
     if (['thread/name/set','thread/archive','thread/delete'].includes(method)) this.titleTasks.delete(params.threadId);
-    const result = await this.call(method, params, options);
+    const response = await this.call(method, params, options);
+    const result = method==='thread/list'?this.agentSessions?.filterList(response)??response:response;
     if (this.titleService && method === 'thread/start' && result.thread?.id && !result.thread.ephemeral && !result.thread.parentThreadId && !result.thread.forkedFromId) {
       const threadId = result.thread.id;
       this.titleTasks.set(threadId,{threadId,epoch:this.titleEpoch,connection:this.connection,state:'pending'});

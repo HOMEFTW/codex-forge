@@ -1,9 +1,10 @@
 'use strict';
-const path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 const { fork, spawn } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
 const { ForgeError } = require('./forge-errors.cjs');
-const { safeFile } = require('./forge-manifest.cjs');
+const { safeFile, idPattern } = require('./forge-manifest.cjs');
+const { granted } = require('./forge-capabilities.cjs');
 const { fingerprint } = require('./forge-registry.cjs');
 const { MAX_MESSAGE, fail, jsonValue, schemaDefinition, validateValue, localName, namespaced } = require('./forge-backend-values.cjs');
 const HOOKS = new Set(['llm.before', 'llm.after', 'tools.before', 'tools.after', 'conversation.beforeSend', 'conversation.afterSend']);
@@ -12,6 +13,7 @@ const CONTRIB = { service: 'services', tool: 'tools', provider: 'providers', hoo
 const deadline = value => Number.isSafeInteger(value) && value >= 10 && value <= 120000 ? value : 30000;
 const abortError = () => new ForgeError('CANCELLED', '插件操作已取消');
 const publicError = error => ({ code: error.code || 'BACKEND_ERROR', message: String(error.message || error).slice(0, 4000) });
+const registrationKey = (id,kind,name) => kind + ':' + (['hook','method','job'].includes(kind) ? id + ':' : '') + name;
 class ForgeBackendManager {
   constructor({ registry, root = registry?.root, nodePath = process.execPath, request, onEvent = () => {} } = {}) {
     if (!registry || !root) fail('插件后端需要注册表与数据目录');
@@ -21,6 +23,21 @@ class ForgeBackendManager {
   }
   emit(type, data) { try { this.onEvent({ type, ...data }); } catch { /* Observers cannot change a committed lifecycle transition. */ } }
   settings(id) { return jsonValue(this.registry.settings ? this.registry.settings(id) : {}); }
+  dataDirectory(entry) {
+    const id = entry.manifest.id, denied = granted(entry.manifest, 'backend.dataDir');
+    if (denied) fail(denied, 'CAPABILITY_UNAVAILABLE');
+    if (!idPattern.test(id) || !this.registry.reviewed(id)) fail('请审阅插件持久化目录权限后启用', 'PERMISSION_DENIED');
+    const root = fs.realpathSync(this.root);
+    let directory = root;
+    for (const part of ['plugin-data', id]) {
+      const next = path.join(directory, part);
+      try { fs.mkdirSync(next, {mode:0o700}); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+      const stat = fs.lstatSync(next);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(directory, fs.realpathSync(next)) !== part) fail('插件数据目录不能使用链接或越出宿主目录', 'PERMISSION_DENIED');
+      directory = next;
+    }
+    return directory;
+  }
   assert(id, permission = 'backend.node') {
     const entry = this.registry.permission(id, 'backend.node');
     if (permission !== 'backend.node') this.registry.permission(id, permission);
@@ -82,7 +99,7 @@ class ForgeBackendManager {
         this.failures.set(id, { fingerprint: entry.fingerprint, settings: worker.settings });
         this.stop(worker, new ForgeError('TIMEOUT', '插件后端启动超时'));
       }, 10000);
-      this.send(worker, { type: 'init', entry: script });
+      this.send(worker, { type: 'init', entry: script, ...(entry.manifest.permissions.includes('backend.data') && !granted(entry.manifest,'backend.dataDir') ? {dataDir:this.dataDirectory(entry)} : {}) });
     } catch (error) { this.stop(worker, error); }
     await worker.ready; return worker;
   }
@@ -119,7 +136,7 @@ class ForgeBackendManager {
     if (kind === 'provider' && definition.models !== undefined) {
       if (!Array.isArray(definition.models) || definition.models.length > 200 || definition.models.some(model => !model || typeof model.id !== 'string' || !model.id || model.id.length > 200)) fail('模型目录无效');
     }
-    const key = kind + ':' + (kind === 'hook' ? worker.id + ':' : '') + name;
+    const key = registrationKey(worker.id,kind,name);
     if (worker.registrations.size >= 128) fail('插件后端贡献数量超限', 'RESOURCE_LIMIT');
     if (this.contributions.has(key)) fail('重复后端贡献：' + name, 'CONTRIBUTION_CONFLICT');
     this.contributions.set(key, { pluginId: worker.id, kind, name, definition, scope: declaration.scope || 'session', order: declaration.order || 0 });
@@ -135,7 +152,7 @@ class ForgeBackendManager {
         try { this.register(worker, message.kind, message.definition); this.send(worker, { type: 'reply', id: message.id, value: true }); }
         catch (error) { this.send(worker, { type: 'reply', id: message.id, error: publicError(error) }); }
       } else if (message.type === 'unregister') {
-        const key = message.kind + ':' + (message.kind === 'hook' ? worker.id + ':' : '') + message.name;
+        const key = registrationKey(worker.id,message.kind,message.name);
         if (worker.registrations.delete(key)) this.contributions.delete(key);
       } else if (message.type === 'ready') {
         clearTimeout(worker.timer); worker.resolve(); this.emit('backend.ready', { pluginId: worker.id });
@@ -270,7 +287,7 @@ class ForgeBackendManager {
   async call(pluginId, method, args = {}, context = {}, options = {}) {
     const worker = await this.ensure(pluginId), entry = this.assert(pluginId);
     localName(method);
-    const kind = worker.registrations.has('job:' + method) ? 'job' : 'method';
+    const kind = worker.registrations.has(registrationKey(pluginId,'job',method)) ? 'job' : 'method';
     this.declared(entry, kind, method);
     return this.invoke(worker, kind, method, null, args, this.scope(context, { scope: entry.manifest.backend.scope || 'session' }), options);
   }

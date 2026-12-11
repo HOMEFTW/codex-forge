@@ -15,7 +15,7 @@ test('the bundled prediction plugin loads with its scoped capability and shared 
     const plugin = registry.list().plugins.find(item => item.id === 'forge.prompt-prediction');
     assert.ok(plugin, JSON.stringify(registry.errors));
     assert.equal(plugin.builtin, true);
-    assert.equal(plugin.apiVersion, config.apiVersion);
+    assert.equal(plugin.apiVersion, 7);
     assert.equal(plugin.enabled, true, plugin.reasons?.join(';'));
     assert.equal(plugin.capabilities.some(item => item.name === 'prompt-prediction' && item.version === 1), true);
     assert.deepEqual(registry.settings(plugin.id), { enabled: true, prompt: DEFAULT_PROMPT, maxChars: 320, timeoutSeconds: 30 });

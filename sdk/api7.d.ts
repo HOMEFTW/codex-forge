@@ -18,11 +18,19 @@ export type RemotePromptPredictionResult = RemotePromptPredictionState | {closed
 export interface WebPluginPanel {id:string;title:string;bridge:'fastCanvas'|'sdk';limitations:string[]}
 export interface WebPluginDescriptor {id:string;name:string;version:string;enabled:boolean;reviewed:boolean;sidebar:boolean;reasons:string[];panels:WebPluginPanel[];methods:string[]}
 export interface WebPanelResource {name:'index.html';size:number;sha256:string;mime:'text/html'}
-export interface WebPanelSession {handle:string;pluginId:string;panelId:string;threadId:string|null;bridge:'fastCanvas'|'sdk';context:{threadId:string|null;generation:0;apiVersion:7;hostApiVersion:7};resource:WebPanelResource;methods:string[];limitations:string[]}
+export interface WebPanelSession {handle:string;pluginId:string;panelId:string;threadId:string|null;bridge:'fastCanvas'|'sdk';context:{threadId:string|null;generation:0;apiVersion:7|8;hostApiVersion:7|8};resource:WebPanelResource;methods:string[];limitations:string[];cancellable?:true;events?:string[];roomApprovals?:1;nativeRoom?:true}
+export type WebRoomApprovalDecision = 'accept'|'decline';
+export interface WebRoomApprovalReview {
+  ticket:string;roomName:string;memberName:string|null;
+  approval:{id:string;method:string;params:JsonObject;createdAt:number;cwd:string;decisions:WebRoomApprovalDecision[];changes?:JsonObject[];reason:string|null};
+}
 export type WebPluginArgs = {clientId:string}&(
   {action:'list'} | {action:'open';pluginId:string;panelId:string;threadId:string|null} |
-  {action:'resource';handle:string;offset?:number} | {action:'call';handle:string;method:string;args:JsonObject} | {action:'close';handle?:string});
-export type WebPluginResult = {version:1;plugins:WebPluginDescriptor[]} | WebPanelSession | (WebPanelResource & {offset:number;nextOffset:number;data:string}) | JsonValue;
+  {action:'resource';handle:string;offset?:number} | {action:'call';handle:string;method:string;args:JsonObject;requestId?:number} | {action:'close';handle?:string} |
+  {action:'room.open'} | {action:'room.call';handle:string;method:'rooms'|'catalog'|'configure'|'read'|'events'|'post'|'control'|'addGoal'|'rpc.cancel';args:JsonObject;requestId?:number} |
+  {action:'approval.read';handle:string;roomId:string;approvalId:string} |
+  {action:'approval.respond';handle:string;roomId:string;approvalId:string;ticket:string;decision:WebRoomApprovalDecision;userConfirmed:true});
+export type WebPluginResult = {version:1;plugins:WebPluginDescriptor[]} | WebPanelSession | (WebPanelResource & {offset:number;nextOffset:number;data:string}) | WebRoomApprovalReview | JsonValue;
 export interface DesktopScreenshotCapability {version:1;state:'ready'|'unavailable';reason:string|null}
 export interface DesktopScreenshot {mime:'image/jpeg';data:string;width:number;height:number;capturedAt:string;displayName:string}
 export interface RemoteWebBootstrap extends Omit<RemoteChatBootstrap,'apiVersion'> {apiVersion:7;webPlugins:{version:1;state:'ready'|'unavailable'};promptPrediction:RemotePromptPredictionCapability;desktopScreenshot:DesktopScreenshotCapability}

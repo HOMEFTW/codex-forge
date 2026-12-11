@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "homeftw.codeg-skills",
   "name": "Codeg 技能包",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "apiVersion": 7,
   "description": "四组 37 项技能及完整参考资源，按 Codex、Claude Code、Grok Build、DSH 分别启用。",
-  "compatibility": { "forge": [">=0.9.0 <0.10.0"] },
+  "compatibility": { "forge": [">=0.9.0 <0.11.0"] },
   "permissions": ["panels", "sidebar", "skills.read", "skills.manage", "web.register"],
   "capabilities": [
     { "name": "panels", "version": 1 },

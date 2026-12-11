@@ -40,6 +40,10 @@
     {
       "id": "forge.web-chat",
       "enabled": false
+    },
+    {
+      "id": "forge.agent-room",
+      "enabled": false
     }
   ]
 }

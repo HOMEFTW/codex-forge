@@ -31,7 +31,7 @@ function register(kind, definition, methods) {
   return dispose;
 }
 function handler(value) { if (typeof value !== 'function') throw Error('Backend handler must be a function'); return value; }
-const forge = Object.freeze({
+const forge = {
   handle(name, fn) { localName(name); return register('method', { name }, handler(fn)); },
   services: Object.freeze({ provide(name, methods) {
     if (!methods || typeof methods !== 'object' || Array.isArray(methods)) throw Error('Service methods must be an object');
@@ -57,7 +57,7 @@ const forge = Object.freeze({
   },
   log(level, message, data = null) { send({ type: 'log', level, message: String(message).slice(0, 4000), data: jsonValue(data, 16 * 1024) }); },
   onDispose(fn) { disposers.push(handler(fn)); return () => { const i = disposers.indexOf(fn); if (i >= 0) disposers.splice(i, 1); }; },
-});
+};
 function finish(id, error, value) {
   if (error) send({ type: 'result', id, error: { code: String(error.code || 'BACKEND_ERROR'), message: String(error.message || error).slice(0, 4000) } });
   else send({ type: 'result', id, value: value === undefined ? null : value });
@@ -114,6 +114,8 @@ process.on('message', message => {
   try { jsonValue(message); } catch { return void stop(); }
   if (message.type === 'init') {
     void (async () => {
+      if (typeof message.dataDir === 'string') Object.defineProperty(forge, 'dataDir', {value:message.dataDir, enumerable:true});
+      Object.freeze(forge);
       const imported = await import(pathToFileURL(message.entry).href);
       const exported = imported.default || imported;
       const activate = typeof exported === 'function' ? exported : exported.activate;

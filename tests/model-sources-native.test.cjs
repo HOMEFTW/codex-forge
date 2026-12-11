@@ -50,6 +50,14 @@ for(const mode of ['api','subscription'])for(const customContext of [false,true]
   assert.equal(sample.text,replyText);
   for(const request of requests.slice(4)){assert.equal(request.url,'/two/responses');assert.equal(request.headers.authorization,'Bearer fixture-two');assert.equal(request.body.model,'gpt-6.2-sol');}
   assert.equal(requests.length,6);
+  const pool=new(require('../runtime/forge-model-runtime.cjs').ForgeNativeModels)({executable,env:sampleEnv});
+  try{
+    for(const source of [one,two])await pool.sample({prompt:'API 8 local alias',model:encodeModel(source.id,'gpt-6.2-sol')},{provider},{api8:true});
+    assert.equal(pool.workers.size,1);
+    assert.deepEqual(requests.slice(6).map(request=>[request.url,request.headers.authorization,request.body.model]),[
+      ['/one/responses','Bearer fixture-one','gpt-6.2-sol'],['/two/responses','Bearer fixture-two','gpt-6.2-sol'],
+    ]);
+  }finally{await pool.dispose();}
  }
  const authPath=path.join(root,'auth.json');if(authBefore)assert.equal(fs.readFileSync(authPath,'utf8'),authBefore);else assert(!fs.existsSync(authPath));
 });

@@ -4,9 +4,9 @@ Codex Forge 的可选独立插件。提供四组 37 项技能、237 个参考资
 
 ## 安装
 
-此插件 0.2.0 需要 Codex Forge 0.9.x，使用 Forge API 7，支持桌面与网页面板。
+此插件 0.2.1 支持 Codex Forge 0.9.x 和 0.10.x，使用 Forge API 7，支持桌面与网页面板。
 
-在「插件管理 → 插件市场」点击安装 Codeg 技能包，即可使用随客户端附带的离线包；也可导入 `Codeg-Skills-0.2.0.zip` 或 `.forge-plugin.json`。审阅权限并启用后，点击左侧的层叠图标，或在网页插件列表打开，选择智能体并勾选需要的技能。首次安装默认停用，技能也默认关闭。
+在「插件管理 → 插件市场」点击安装 Codeg 技能包，即可使用随客户端附带的离线包；也可导入 `Codeg-Skills-0.2.1.zip` 或 `.forge-plugin.json`。审阅权限并启用后，点击左侧的层叠图标，或在网页插件列表打开，选择智能体并勾选需要的技能。首次安装默认停用，技能也默认关闭。
 
 Forge 客户端附带未安装的离线 ZIP，首次启动不会加载其中的面板或技能。插件停用或卸载后，左栏入口和模型技能工具关闭，协作提示也不再注入这些技能。重新安装并启用后可继续使用原有按智能体保存的选择；旧内置版的偏好保留在 `fast-canvas/skills/enabled.json`。
 
@@ -20,4 +20,4 @@ Forge 客户端附带未安装的离线 ZIP，首次启动不会加载其中的�
 
 ## 本地构建
 
-在 Forge 仓库执行 `npm run build:codeg-skills`，产物在 `dist/codeg-skills/`；维护者用 `node scripts/update-offline-marketplace.mjs dist/codeg-skills/Codeg-Skills-0.2.0.zip` 更新内置市场的冻结包和摘要。普通 `npm run build` 会携带已冻结的离线包，启动时不自动安装。
+在 Forge 仓库执行 `npm run build:codeg-skills`，产物在 `dist/codeg-skills/`；维护者用 `node scripts/update-offline-marketplace.mjs dist/codeg-skills/Codeg-Skills-0.2.1.zip` 更新内置市场的冻结包和摘要。普通 `npm run build` 会携带已冻结的离线包，启动时不自动安装。

@@ -92,8 +92,8 @@
     }
   });
   const api = {
-    apiVersion: 7,
-    hostApiVersion: 7,
+    apiVersion: 8,
+    hostApiVersion: 8,
     rpc: { stream },
     context: { async get() { return context = await request('context.get'); } },
     events: { on, emit: (name, value) => request('events.emit', { name, value }) },
@@ -123,7 +123,7 @@
     capabilities: { get: () => request('capabilities.get') },
     diagnostics: { get: () => request('diagnostics.collect') },
     devtools: { eval: code => request('devtools.eval', { code }) },
-    llm: { providers: (options = {}) => request('llm.providers', {}, options), sample: (args, options = {}) => request('llm.sample', args, options), stream: (args, options = {}) => stream('llm.stream', args, options) },
+    llm: { providers: (options = {}) => request('llm.providers', {}, options), sample: (args, options = {}) => request('llm.sample', args, options), stream: (args, options = {}) => stream('llm.stream', args, options), models:(args={},options={})=>request('llm.models',args,options) },
     services: { request: (name, method, args = {}, options = {}) => request('services.request', { name, method, args }, options), channel: (name, method, args = {}, options = {}) => stream('services.channel', { name, method, args }, options) },
     backend: { call: (method, args = {}, options = {}) => request('backend.call', { method, args }, options), channel: (method, args = {}, options = {}) => stream('backend.channel', { method, args }, options) },
     tools: { list: (options = {}) => request('tools.list', {}, options), call: (name, args = {}, options = {}) => request('tools.call', { name, args }, options) },
@@ -145,6 +145,7 @@
     shortcuts: { register: item => { const ready = request('shortcuts.register', item); return async () => { await ready; return request('shortcuts.unregister', { id: item.id }); }; }, unregister: id => request('shortcuts.unregister', { id }) },
   };
   for (const name of ['canvas', 'todos', 'skills', 'memory', 'statistics', 'collaboration', 'files', 'jobs', 'schedules']) api[name] = { request: (method, args = {}, options = {}) => request(name + '.request', { method, args }, options) };
+  api.collaboration.agents = (args={},options={}) => request('collaboration.agents',args,options);
   api.files.watch = (args, options = {}) => stream('files.watch', args, options);
   function register(surface, item) { const promise = request('ui.register', { surface, item }); return async () => { await promise; return request('ui.unregister', { surface, id: item.id }); }; }
   Object.defineProperty(window, 'CodexForge', { value: Object.freeze(api), writable: false });

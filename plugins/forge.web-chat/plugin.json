@@ -3,11 +3,11 @@
   "apiVersion": 7,
   "id": "forge.web-chat",
   "name": "网页聊天",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "通过自己的 HTTPS 网页访问这台电脑上的 Codex，查看历史、继续聊天并处理审批。",
   "compatibility": {
     "forge": [
-      "0.9.6"
+      "0.10.0"
     ]
   },
   "permissions": [
@@ -86,6 +86,13 @@
     }
   },
   "changelog": [
+    {
+      "version": "0.10.0",
+      "date": "2026-12-11",
+      "items": [
+        "配套 Forge API 8 多智能体聊天室，网页可逐项审阅 Codex 成员的原生请求。"
+      ]
+    },
     {
       "version": "0.9.6",
       "date": "2026-12-09",

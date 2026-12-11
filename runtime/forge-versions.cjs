@@ -23,9 +23,10 @@ function satisfies(version, range) {
   }).every(Boolean)).some(Boolean);
 }
 function ranges(value) { if (!Array.isArray(value) || !value.length || value.length > 20) throw Error('兼容版本必须为非空数组'); for (const range of value) satisfies('0.0.0', range); return value; }
+const API_VERSIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
 // Backward support was introduced in Forge 0.6.1, not in every API 4 host.
 function supportsApi(api, versions) {
-  return [1, 2, 3, 4, 5, 6, 7].includes(api) && (api === versions.apiVersion || versions.apiVersion >= 5 && api <= versions.apiVersion || versions.apiVersion === 4 && api < 4 && compare(versions.forge, '0.6.1') >= 0);
+  return API_VERSIONS.includes(api) && (api === versions.apiVersion || versions.apiVersion >= 5 && api <= versions.apiVersion || versions.apiVersion === 4 && api < 4 && compare(versions.forge, '0.6.1') >= 0);
 }
 function compatibility(manifest, versions) {
   const reasons = [];
@@ -33,4 +34,4 @@ function compatibility(manifest, versions) {
   for (const key of ['forge', ...(Object.hasOwn(manifest.compatibility || {}, 'codex') ? ['codex'] : [])]) if (!ranges(manifest.compatibility?.[key]).some(range => satisfies(versions[key], range))) reasons.push(`${key} ${versions[key]} 不在声明兼容范围内`);
   return { compatible: reasons.length === 0, reasons };
 }
-module.exports = { parts, compare, satisfies, ranges, compatibility, supportsApi };
+module.exports = { parts, compare, satisfies, ranges, compatibility, supportsApi, API_VERSIONS };

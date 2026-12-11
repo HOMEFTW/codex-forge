@@ -5,10 +5,11 @@ const { pluginResponse } = require('../runtime/forge-content.cjs');
 
 function fakeRegistry(plugins) {
   const entries = new Map(plugins.map(plugin => [plugin.id, {
-    manifest: { id: plugin.id, name: plugin.name || plugin.id, entry: plugin.entry, networkOrigins: [], permissions: ['ui'], contributes: plugin.contributes || {} },
+    manifest: { id: plugin.id, apiVersion:7, name: plugin.name || plugin.id, entry: plugin.entry, networkOrigins: [], permissions: ['ui'], contributes: plugin.contributes || {} },
     root: '/tmp/' + plugin.id,
   }]));
   return {
+    versions:{apiVersion:8},
     entries,
     status: id => ({ enabled: plugins.find(plugin => plugin.id === id)?.enabled !== false }),
     get: id => entries.get(id),

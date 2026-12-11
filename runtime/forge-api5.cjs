@@ -5,10 +5,15 @@ const {atomic,json}=require('./collaboration-store.cjs');
 const {ForgeRPC}=require('./forge-rpc.cjs');
 const {ForgeIO}=require('./forge-api5-io.cjs');
 const {ForgeMarketplace}=require('./forge-plugin-market.cjs');
-const {ForgeNativeModels}=require('./forge-model-runtime.cjs');
+const {ForgeNativeModels,structuredInput}=require('./forge-model-runtime.cjs');
+const {ForgeAgentSessions}=require('./forge-agent-sessions.cjs');
+const {ForgeRoomCollaboration}=require('./forge-room-collaboration.cjs');
+const {models:modelDirectory}=require('./forge-model-directory.cjs');
+const {fingerprint}=require('./forge-registry.cjs');
 const contract=require('./forge-api5-contract.cjs');
 const api7=require('./forge-api7-contract.cjs');
 const api6=require('./forge-api6-contract.cjs');
+const api8=require('./forge-api8-contract.cjs');
 const remoteContract={methods:{...api6.methods,...Object.fromEntries(Object.entries(api7.methods).filter(([method])=>method.startsWith('remoteChat.')))},capabilities:api6.capabilities};
 const backendOrigin=Symbol('trusted backend request');
 const {granted}=require('./forge-capabilities.cjs');
@@ -31,6 +36,10 @@ class ForgeAPI5 {
     this.market=new ForgeMarketplace({registry,root,fetchImpl});this.models=new ForgeNativeModels({executable});
     const {ForgeBackendManager}=require('./forge-backends.cjs'),{ForgeTaskRuntime}=require('./forge-runtime-tasks.cjs');
     this.backends=backendManager||new ForgeBackendManager({registry,root,nodePath,request:(id,method,args,context,options)=>this.backendRequest(id,method,args,context,options),onEvent:event=>this.backendEvent(event)});
+    if(registry.versions.apiVersion>=8){
+      this.agentSessions=new ForgeAgentSessions({root,executable,confirm:services.confirmApi8,callTool:(record,method,args,signal)=>this.backends.call(record.pluginId,method,args,{threadId:record.threadId,cwd:record.cwd,pluginId:record.pluginId,roomId:record.roomId,sessionId:record.sessionId},{signal})});
+      if(services.collaboration?.store)this.rooms=new ForgeRoomCollaboration({collaboration:services.collaboration,confirm:services.confirmApi8,checkPlugin:(id,expected)=>this.verifyApi8(id,expected,'collaboration.room.run',true)});
+    }
     this.tasks=taskRuntime||new ForgeTaskRuntime({root:path.join(root,'tasks'),isEnabled:id=>this.registry.status(id).enabled,execute:async({pluginId,method,args,context,signal})=>{this.permission(pluginId,'jobs.manage');const entry=this.registry.get(pluginId);need(entry.manifest.contributes?.jobs?.some(job=>(job.method||job.name)===method),'任务方法未声明','PERMISSION_DENIED');return this.backends.call(pluginId,method,args,{...context,backgroundTask:true},{signal});},onEvent:event=>this.backendEvent(event)});
     if(services.toolContext){this.broker=new(require('./forge-api5-broker.cjs').ForgePluginBroker)({root,tools:()=>this.backends.tools(),callTool:(name,args,context,options)=>this.callTool(name,args,context,options),contextFor:services.toolContext});this.brokerReady=this.broker.start().catch(error=>this.logHostError(error));}
     if(services.remoteChat){this.web=new(require('./web-plugins.cjs').WebPlugins)({api:this,remote:services.remoteChat,assetsRoot:services.webAssetsRoot});services.remoteChat.webPlugins=this.web;}
@@ -38,10 +47,17 @@ class ForgeAPI5 {
   }
   logHostError(error){console.error('[Forge API5]',error.code||'INTERNAL_ERROR',String(error.message).slice(0,500));}
   permission(id,...permissions){let entry;for(const permission of permissions)entry=this.registry.permission(id,permission);return entry||this.registry.get(id);}
-  backendContext(context){return Object.fromEntries(['threadId','cwd','windowId','generation','pluginId','channelId','backendDepth','backgroundTask'].filter(key=>context[key]!==undefined).map(key=>[key,context[key]]));}
+  backendContext(context){return Object.fromEntries(['threadId','cwd','windowId','generation','pluginId','channelId','backendDepth','backgroundTask','source'].filter(key=>context[key]!==undefined).map(key=>[key,context[key]]));}
   backendRequest(id,method,args,context,options){
-    if(Object.hasOwn(remoteContract.methods,method))return this.dispatch(id,method,args,context,{...options,[backendOrigin]:true});
+    if(Object.hasOwn(remoteContract.methods,method)||Object.hasOwn(api8.methods,method))return this.dispatch(id,method,args,context,{...options,[backendOrigin]:true});
     const candidate=[...this.states.values()].find(item=>item.win.webContents.id===context.windowId),current=candidate&&this.contextFor({sender:candidate.win.webContents},candidate),state=current?.threadId===context.threadId&&(candidate?.api5Generation||0)===context.generation?candidate:undefined;if(context.windowId!==undefined&&!context.backgroundTask)need(state,'后端请求上下文已变化或窗口已关闭','STALE_CONTEXT');return this.dispatch(id,method,args,{...context,state},options);
+  }
+  verifyApi8(id,expected,method,backend=false){
+    const entry=this.authorize(id,method);
+    let actual;try{actual=fingerprint(entry.root);}catch{actual=null;}
+    need(entry.fingerprint===expected&&actual===expected,'插件磁盘内容已变化，请重新审阅并启用','PLUGIN_CHANGED');
+    if(backend){this.permission(id,'backend.node');need(entry.manifest.backend&&this.registry.reviewed(id),'仅限已审阅并启用的 API 8 Node 后端','PERMISSION_DENIED');}
+    return entry;
   }
   available(service){need(this.services[service],'宿主服务不可用：'+service,'CAPABILITY_UNAVAILABLE');return this.services[service];}
   registerFrame(event,{id,frameToken,fingerprint}){
@@ -73,11 +89,12 @@ class ForgeAPI5 {
   async sync(){
     for(const [token,frame]of this.frames){const entry=this.registry.entries.get(frame.id);if(!entry||!this.registry.status(frame.id).enabled||entry.fingerprint!==frame.fingerprint){this.frames.delete(token);for(const [owner,item]of this.owners)if(item.frameToken===token){this.rpc.disposeOwner(owner);this.owners.delete(owner);}}}
     for(const map of [this.ui.themes,this.ui.shortcuts])for(const [key,item]of map)if(!this.registry.status(item.pluginId).enabled)map.delete(key);
-    await this.backends.sync();
+    await this.agentSessions?.sync();this.rooms?.sync();await this.backends.sync();
     this.web?.sync();
   }
   backendEvent(event){if(event.type==='backend.log'){try{this.appendLog(event.pluginId,event);}catch(error){this.logHostError(error);}}else this.broker?.publish();for(const state of this.states.values())this.notify(state,{type:'forge-api5-change',event});}
   requiresThread(id,method,args){
+    if(['llm.sample','llm.stream'].includes(method)&&this.registry.get(id).manifest.apiVersion>=8)return false;
     if(method==='files.watch')return !args.root;
     if(['backend.call','backend.channel'].includes(method))return this.registry.get(id).manifest.backend?.scope!=='global';
     if(['services.request','services.channel'].includes(method))return this.backends.services().find(item=>item.name===args.name)?.scope!=='global';
@@ -103,11 +120,12 @@ class ForgeAPI5 {
     return this.rpc.run(context.owner,request.requestId,signal=>this.dispatch(request.id,method,args,context,{signal}),request.options||{});
   }
   authorize(id,method){
-    const entry=this.registry.get(id),legacy={'storage.get':'storage','storage.set':'storage','storage.delete':'storage','settings.get':'settings','nexus.request':'nexus'},capability=api7.methods[method]||remoteContract.methods[method]||contract.methods[method]||legacy[method];
+    const entry=this.registry.get(id),legacy={'storage.get':'storage','storage.set':'storage','storage.delete':'storage','settings.get':'settings','nexus.request':'nexus'},capability=api8.methods[method]||api7.methods[method]||remoteContract.methods[method]||contract.methods[method]||legacy[method];
+    if(Object.hasOwn(api8.methods,method))need(entry.manifest.apiVersion>=8&&this.registry.versions.apiVersion>=8,'此接口需要 API 8','CAPABILITY_UNAVAILABLE');
     if(Object.hasOwn(api7.methods,method))need(entry.manifest.apiVersion>=7,'此接口需要 API 7','CAPABILITY_UNAVAILABLE');
     if(['metadata.get','context.get','capabilities.get'].includes(method))return entry;need(capability,'未知 API 5 方法','METHOD_NOT_FOUND');
     const reason=granted(entry.manifest,method);need(!reason,reason,'CAPABILITY_UNAVAILABLE');
-    if(capability==='settings')this.permission(id,'settings');else{const permission=(api7.capabilities[capability]||remoteContract.capabilities[capability]||contract.capabilities[capability])?.permission;if(permission)this.permission(id,permission);}
+    if(capability==='settings')this.permission(id,'settings');else{const permission=(api8.capabilities[capability]||api7.capabilities[capability]||remoteContract.capabilities[capability]||contract.capabilities[capability])?.permission;if(permission)this.permission(id,permission);}
     return entry;
   }
   stream(id,method,args,context,{signal}){
@@ -146,15 +164,32 @@ class ForgeAPI5 {
   }
   async modelContext(context){if(this.services.modelContext)return this.services.modelContext(context);const result=await this.nativeCall(context.state,'thread/read',{threadId:context.threadId,includeTurns:false});return {...context,model:result.model||result.thread?.model,provider:result.modelProvider||result.thread?.modelProvider,effort:result.reasoningEffort||result.thread?.reasoningEffort};}
   async *modelStream(id,args,context,options){
-    this.permission(id,'llm.call');const trusted=this.backendContext(context);
-    if(args.provider){need(this.backends.providers().some(provider=>provider.name===args.provider),'模型提供方未注册','CAPABILITY_UNAVAILABLE');yield* this.backends.stream(id,args,trusted,options);return;}
+    const entry=this.permission(id,'llm.call'),trusted=this.backendContext(context),api8=entry.manifest.apiVersion>=8;
+    const check=()=>{options.signal?.throwIfAborted();if(api8)this.verifyApi8(id,entry.fingerprint,'llm.stream');};check();
+    if(args.system!==undefined||args.messages!==undefined){need(api8,'结构化采样需要 API 8','CAPABILITY_UNAVAILABLE');structuredInput(args);}
+    if(args.provider){need(this.backends.providers().some(provider=>provider.name===args.provider),'模型提供方未注册','CAPABILITY_UNAVAILABLE');for await(const value of this.backends.stream(id,args,trusted,options)){check();yield value;}return;}
     const input=await this.backends.applyHooks('llm.before',copy(args),trusted,options)||args;
-    const source=this.models.stream(input,await this.modelContext(context),options);let text='',usage;
-    for await(const delta of source){options.signal?.throwIfAborted();if(delta.type==='text')text+=delta.text||'';if(delta.type==='usage')usage=delta.usage;need(text.length<=2*1024*1024,'模型结果超过限制','RESOURCE_EXHAUSTED');yield delta;}
-    const settled=await this.backends.applyHooks('llm.after',{...args,result:{text,usage:usage||null}},trusted,options);yield {type:'result',result:settled?.result||{text,usage:usage||null}};
+    const modelContext=api8&&(!context.state||!context.threadId)?context:await this.modelContext(context);check();
+    const source=this.models.stream(input,modelContext,{...options,api8});let text='',usage;
+    for await(const delta of source){check();if(delta.type==='text')text+=delta.text||'';if(delta.type==='usage')usage=delta.usage;need(text.length<=2*1024*1024,'模型结果超过限制','RESOURCE_EXHAUSTED');yield delta;}
+    const settled=await this.backends.applyHooks('llm.after',{...args,result:{text,usage:usage||null}},trusted,options);check();yield {type:'result',result:settled?.result||{text,usage:usage||null}};
   }
   async dispatch(id,method,args={},context={},options={}){
     object(args);const entry=this.authorize(id,method);options.signal?.throwIfAborted();
+    if(Object.hasOwn(api8.methods,method)){
+      const backend=api8.backendOnly.has(method);
+      need(!backend||options[backendOrigin]===true,'此接口仅供已审阅的 API 8 Node 后端使用','PERMISSION_DENIED');
+      const check=()=>this.verifyApi8(id,entry.fingerprint,method,backend);
+      check();const checked={signal:options.signal,check};
+      const principal={id,manifest:entry.manifest,fingerprint:entry.fingerprint,check};
+      let result;
+      if(method==='llm.models')result=await modelDirectory(args,{list:params=>this.available('modelCatalog')(params,{...checked,context}),sources:this.services.modelSources?.()||[],signal:options.signal});
+      else if(method==='backend.dataDir'){need(Object.keys(args).length===0,'backend.dataDir 不接受参数');result=this.backends.dataDirectory(entry);}
+      else if(method==='collaboration.agents'){need(this.rooms,'智能体目录尚未就绪','CAPABILITY_UNAVAILABLE');result=await this.rooms.agents(args,context,checked);}
+      else if(method.startsWith('agentSessions.'))result=await this.agentSessions.dispatch(method.slice(14),args,principal,checked);
+      else{this.permission(id,'collaboration.read');need(this.rooms,'房间协作尚未就绪','CAPABILITY_UNAVAILABLE');result=await this.rooms.dispatch(method.slice(19),args,principal,checked);}
+      check();options.signal?.throwIfAborted();return result;
+    }
     if(Object.hasOwn(remoteContract.methods,method)){
       const worker=this.backends.workers.get(id);
       const check=()=>{const current=this.permission(id,'backend.node','remote.control');need(options[backendOrigin]===true&&current.manifest.apiVersion>=6&&current.manifest.backend?.scope==='global'&&this.registry.reviewed(id),'远程聊天仅限已审阅的 API 6+ 全局 Node 后端','PERMISSION_DENIED');need(current.fingerprint===entry.fingerprint,'插件内容已变化','PLUGIN_CHANGED');if(['remoteChat.prediction','remoteChat.plugins','remoteChat.screenshot'].includes(method))need(current.builtin&&id==='forge.web-chat'&&worker&&worker===this.backends.workers.get(id),'网页桥仅限内置网页聊天的当前后端','PERMISSION_DENIED');if(method==='remoteChat.screenshot')this.permission(id,'desktop.capture');};
@@ -220,7 +255,7 @@ class ForgeAPI5 {
     if(service==='collaboration'){need(!args.threadId||args.threadId===context.threadId,'不能访问其他对话','PERMISSION_DENIED');return api.dispatch(method,args,{...context,source:'plugin',trusted:false});}
   }
   async conversation(id,method,args,context,options){
-    if(method==='list'){this.permission(id,'conversation.history');return this.nativeCall(context.state,'thread/list',{limit:Math.min(Math.max(args.limit||20,1),100),cursor:args.cursor||null,...(context.cwd?{cwd:context.cwd}:{})},options);}
+    if(method==='list'){this.permission(id,'conversation.history');const result=await this.nativeCall(context.state,'thread/list',{limit:Math.min(Math.max(args.limit||20,1),100),cursor:args.cursor||null,...(context.cwd?{cwd:context.cwd}:{})},options);return this.agentSessions?.filterList(result)??result;}
     if(method==='read'){this.permission(id,'conversation.history');need(!args.threadId||args.threadId===context.threadId,'仅允许读取当前对话','PERMISSION_DENIED');const result=await this.nativeCall(context.state,'thread/turns/list',{threadId:context.threadId,limit:Math.min(Math.max(args.limit||20,1),100),itemsView:'summary',sortDirection:'desc',...(args.cursor?{cursor:args.cursor}:{})},options);return {threadId:context.threadId,turns:result.data||[],cursor:result.nextCursor||null};}
     if(method==='create'){this.permission(id,'conversation.manage');return this.nativeCall(context.state,'thread/start',{cwd:context.cwd,ephemeral:false,...(args.model?{model:args.model}:{})},options);}
     if(method==='fork'){this.permission(id,'conversation.manage','conversation.history');return this.nativeCall(context.state,'thread/fork',{threadId:context.threadId},options);}
@@ -264,6 +299,6 @@ class ForgeAPI5 {
   }
   uiSnapshot(context){const selected=json(path.join(this.root,'api5-ui.json'),{}).theme;return {theme:this.ui.themes.get(selected)||null,shortcuts:[...this.ui.shortcuts.values()],toolViews:context?[...this.toolViews.values()].filter(item=>item.threadId===context.threadId&&item.windowId===context.windowId):[]};}
   dispose(){return this.disposing??=this.close();}
-  async close(){this.web?.reset();this.broker?.stopPublishing();for(const value of this.nativeHooks.values()){clearTimeout(value.timer);value.controller.abort();}this.nativeHooks.clear();for(const subscription of this.events)subscription.close();await this.rpc.dispose();await this.tasks.dispose();await this.backends.dispose();await this.brokerReady;await this.broker?.dispose();this.frames.clear();this.owners.clear();}
+  async close(){this.web?.reset();this.broker?.stopPublishing();for(const value of this.nativeHooks.values()){clearTimeout(value.timer);value.controller.abort();}this.nativeHooks.clear();for(const subscription of this.events)subscription.close();await this.rpc.dispose();await this.tasks.dispose();await this.agentSessions?.dispose();await this.models.dispose();await this.backends.dispose();await this.brokerReady;await this.broker?.dispose();this.frames.clear();this.owners.clear();}
 }
 module.exports={ForgeAPI5};

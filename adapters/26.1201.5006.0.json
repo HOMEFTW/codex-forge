@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "forgeVersion": "0.9.6",
-  "apiVersion": 7,
+  "forgeVersion": "0.10.0",
+  "apiVersion": 8,
   "codexVersion": "26.1201.5006.0",
   "codexBuildVersion": "26.1201.5006.0",
   "architecture": "x64",

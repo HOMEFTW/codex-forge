@@ -4,7 +4,7 @@
   "id": "example.web-panel",
   "name": "网页面板示例",
   "version": "1.0.0",
-  "compatibility": {"forge": [">=0.9.0 <0.10.0"]},
+  "compatibility": {"forge": [">=0.9.0 <0.11.0"]},
   "permissions": ["panels", "storage", "backend.node", "events", "web.register"],
   "backend": {"entry": "backend.cjs", "scope": "global", "methods": ["echo"]},
   "contributes": {

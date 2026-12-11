@@ -5,12 +5,13 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { spawn } = require('node:child_process');
 const { ForgeNativeModels } = require('../runtime/forge-model-runtime.cjs');
 const fixtureSource = String.raw`
-  const readline=require('node:readline'), mode=process.argv[2], thread='isolated-fixture', turn='turn-fixture';
+  const readline=require('node:readline'), mode=process.argv[2], turn='turn-fixture';
+  let thread='isolated-fixture',threadNumber=0;
   const out=value=>process.stdout.write(JSON.stringify(value)+'\n');
   const notification=(method,params)=>({method,params:{threadId:thread,turnId:turn,...params}});
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function emit(){
-    if(mode==='hang')return;
+    if(mode==='hang'||mode==='pool'&&threadNumber===2)return;
     if(mode==='tool-started'){out(notification('item/started',{item:{type:'commandExecution',id:'dangerous'}}));return;}
     if(mode==='approval'){out({id:999,method:'item/commandExecution/requestApproval',params:{threadId:thread,turnId:turn}});return;}
     if(mode==='exit'){out(notification('item/agentMessage/delta',{delta:'partial'}));setTimeout(()=>process.exit(9),10);return;}
@@ -28,7 +29,10 @@ const fixtureSource = String.raw`
     const message=JSON.parse(line), p=message.params||{};
     if(message.method==='initialize')out({id:message.id,result:{}});
     else if(message.method==='config/read')out({id:message.id,result:{config:{mcp_servers:{fixture:{command:'unused'}}}}});
-    else if(message.method==='thread/start')out({id:message.id,result:{thread:{id:thread,ephemeral:true},modelProvider:'fixture',model:mode==='wrong-model'?'unexpected':p.model}});
+    else if(message.method==='thread/start'){
+      thread=++threadNumber===1?'isolated-fixture':'isolated-fixture-'+threadNumber;
+      out({id:message.id,result:{thread:{id:thread,ephemeral:true},modelProvider:'fixture',model:mode==='wrong-model'?'unexpected':p.model}});
+    }else if(message.method==='thread/unsubscribe')out({id:message.id,result:{status:'unsubscribed'}});
     else if(message.method==='turn/start'){
       if(mode==='noise'){
         process.stdout.write(JSON.stringify({id:message.id,result:{turn:{id:turn}}})+'\n'+JSON.stringify(notification('item/agentMessage/delta',{turnId:'other-turn',delta:'FOREIGN'}))+'\n');
@@ -47,6 +51,7 @@ function setup(t, mode = 'normal') {
     return child;
   } });
   t.after(async () => {
+    await models.dispose();
     for (const child of processes) if (child.exitCode === null && child.signalCode === null) { child.kill(); await new Promise(resolve => child.once('exit', resolve)); }
     for (const directory of directories) if (path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(directory).startsWith('forge-api5-sample-')) await fs.promises.rm(directory, { recursive: true, force: true });
     fs.rmSync(root, { recursive: true, force: true });
@@ -110,4 +115,16 @@ test('API5 invalid sampling options do not leave a temporary directory', async t
 test('API5 native unary sampling bounds accumulated output even when the stream is drained', async t => {
   const f = setup(t, 'large');
   await assert.rejects(f.models.sample({ prompt: 'fixture', timeoutMs: 2000 }, f.context), { code: 'RESOURCE_EXHAUSTED' }); clean(f);
+});
+test('API 8 sampling cancels only the borrowed process, then reaps the replacement when idle', async t => {
+  const f=setup(t,'pool');f.models.idleMs=150;
+  const options={api8:true};
+  assert.equal((await f.models.sample({prompt:'warm',timeoutMs:2000},f.context,options)).text,'AB');
+  const abort=new AbortController(),result=f.models.sample({prompt:'cancel',timeoutMs:2000},f.context,{...options,signal:abort.signal});
+  const cancelled=assert.rejects(result,{code:'CANCELLED'});
+  while(f.calls.filter(message=>message.method==='turn/start').length<2)await new Promise(resolve=>setTimeout(resolve,5));
+  abort.abort();await cancelled;assert.equal(f.processes.length,1);clean(f);
+  assert.equal((await f.models.sample({prompt:'replacement',timeoutMs:2000},f.context,options)).text,'AB');assert.equal(f.processes.length,2);
+  for(let i=0;i<100&&f.models.workers.size;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(f.models.workers.size,0);clean(f);
 });

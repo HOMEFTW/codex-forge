@@ -15,7 +15,7 @@ for (const apiVersion of [1, 2, 3, 4]) test(`historical API ${apiVersion} SDK us
   try { forge = installForge({ ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, host: () => state, threadContext: () => ({ threadId }), states: new Map([[1, state]]), notify: (_state, value) => events.push(value), open: (_state, value) => opened.push(value) }); }
   finally { Module._load = originalLoad; }
   const source = path.join(root, 'source'); fs.mkdirSync(source);
-  const manifest = { schemaVersion: 1, apiVersion, id: 'test.legacy', name: 'Legacy', version: '1.0.0', compatibility: { forge: ['>=0.6.1 <0.10.0'] },
+  const manifest = { schemaVersion: 1, apiVersion, id: 'test.legacy', name: 'Legacy', version: '1.0.0', compatibility: { forge: ['>=0.6.1 <0.11.0'] },
     permissions: ['storage', 'settings', 'events', 'composer', 'conversation.read', 'panels'], entry: 'main.js',
     contributes: { commands: [{ id: 'hello', title: 'Hello' }], panels: [{ id: 'main', title: 'Main', entry: 'ui.html' }], events: [{ name: 'plugin.test.legacy.changed' }], settings: { properties: { greeting: { title: 'Greeting', type: 'string', default: 'kept' } } } } };
   fs.writeFileSync(path.join(source, 'main.js'), 'void 0'); fs.writeFileSync(path.join(source, 'ui.html'), '<html><head></head><body>Legacy</body></html>');
@@ -35,8 +35,8 @@ for (const apiVersion of [1, 2, 3, 4]) test(`historical API ${apiVersion} SDK us
     vm.runInNewContext(sdk, { window: page, parent, setTimeout, clearTimeout, console });
     const api = page.CodexForge;
     assert.equal(api.apiVersion, apiVersion);
-    const context = await api.context.get(); assert.equal(context.apiVersion, apiVersion); assert.equal(context.hostApiVersion, 7); assert.equal(context.threadId, threadId);
-    const caps = await api.capabilities.get(); assert.equal(caps.apiVersion, apiVersion); assert.equal(caps.hostApiVersion, 7);
+    const context = await api.context.get(); assert.equal(context.apiVersion, apiVersion); assert.equal(context.hostApiVersion, 8); assert.equal(context.threadId, threadId);
+    const caps = await api.capabilities.get(); assert.equal(caps.apiVersion, apiVersion); assert.equal(caps.hostApiVersion, 8);
     await api.storage.set('note', { keep: true }); assert.deepEqual(await api.storage.get('note'), { keep: true });
     assert.equal((await api.settings.get()).greeting, 'kept');
     assert.equal((await api.metadata.get()).apiVersion, apiVersion);

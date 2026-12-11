@@ -10,10 +10,12 @@
 const api5 = require('./forge-api5-contract.cjs');
 const api6 = require('./forge-api6-contract.cjs');
 const api7 = require('./forge-api7-contract.cjs');
+const api8 = require('./forge-api8-contract.cjs');
 const CAPABILITIES = Object.freeze({
   ...api5.capabilities,
   ...api6.capabilities,
   ...api7.capabilities,
+  ...api8.capabilities,
   'prompt-prediction': { version: 1, permission: 'conversation.predict', description: '由内置插件预测当前会话的下一条草稿；不自动发送' },
   nexus: { version: 1, permission: 'nexus.read', description: '访问用户连接的星枢 Nexus 知识库；写入另需 nexus.write' },
   conversation: { version: 1, permission: 'conversation.title', description: '修改当前会话标题' },
@@ -35,6 +37,7 @@ const METHOD_CAPABILITY = Object.freeze({
   ...api5.methods,
   ...api6.methods,
   ...api7.methods,
+  ...api8.methods,
   'nexus.request': 'nexus',
   'nexus.connect': 'nexus', 'nexus.disconnect': 'nexus',
   'conversation.title': 'conversation',
@@ -92,6 +95,7 @@ function denial(method, capability) {
 function granted(manifest, method, enabled = {}) {
   const capability = requiredCapability(method);
   if (!capability) return null;
+  if (Object.hasOwn(api8.capabilities, capability) && manifest.apiVersion < 8) return `此接口 ${method} 需要 API 8。`;
   const declared = normalize(manifest).find(item => item.name === capability);
   if (!declared) return denial(method, capability);
   if (declared.version !== CAPABILITIES[capability].version) {
@@ -104,7 +108,7 @@ function granted(manifest, method, enabled = {}) {
 function negotiate(manifest, enabled = {}) {
   return normalize(manifest).map(item => {
     const spec = Object.hasOwn(CAPABILITIES, item.name) ? CAPABILITIES[item.name] : null;
-    const supported = !!spec && item.version === spec.version;
+    const supported = !!spec && item.version === spec.version && (!Object.hasOwn(api8.capabilities,item.name) || manifest.apiVersion >= 8);
     const active = !!spec && enabled[item.name] !== false;
     const permission = !spec?.permission || manifest.permissions.includes(spec.permission);
     return { ...item, supported, enabled: active, granted: supported && active && permission };

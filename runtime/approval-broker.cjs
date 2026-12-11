@@ -21,6 +21,7 @@ class ApprovalQueue {
       const job = this.store.reconcile(this.store.job(request.jobId)), thread = this.store.thread(job.threadId);
       return request.action.nativeDecision === 'ask' && job.threadId === request.threadId && job.agent === request.agent && job.cwd === request.cwd &&
         !terminal.has(job.status) && !this.store.cancelled(job.id) && thread.enabled && thread.agents.includes(job.agent) &&
+        (job.source!=='forge-room'||thread.source==='trusted-forge-room'&&thread.authorizationEventId===job.authorizationEventId&&thread.cwd===job.cwd&&thread.room?.fingerprint===job.room?.fingerprint) &&
         Date.now() < request.expiresAt && request.actionHash === digest(request.action);
     } catch { return false; }
   }
@@ -74,14 +75,15 @@ class ApprovalProcessor {
       try {
         if (!this.queue.valid(request)) return change('cancelled');
         let assessment;
-        if (!request.action.forceHuman) {
+        const forceHuman=request.action.forceHuman||job.source==='forge-room';
+        if (!forceHuman) {
           change('reviewing', { reason: 'Codex 正在审核此操作' });
           try { assessment = await this.review({ request, job, signal: abort.signal }); }
           catch (error) { assessment = { decision: 'manual', reason: 'Codex 审批不可用：' + clean(error.message, 500) }; }
           if (assessment?.decision === 'allow' && !abort.signal.aborted) return change('allowed', { reason: clean(assessment.reason || 'Codex 批准此次操作', 2000), approvedBy: 'codex' });
         }
         if (abort.signal.aborted || !this.queue.valid(request)) return change('cancelled');
-        change('human', { reason: clean(request.action.forceHuman ? '原生规则要求人工审批' : assessment?.reason || 'Codex 未批准，请人工决定', 2000) });
+        change('human', { reason: clean(forceHuman ? '此操作需要人工审批' : assessment?.reason || 'Codex 未批准，请人工决定', 2000) });
         const answer = await this.human({ request, job, signal: abort.signal });
         return change(answer?.approved === true && !abort.signal.aborted ? 'allowed' : 'denied', { reason: answer?.approved === true ? '用户批准此次操作' : '用户未批准此次操作', approvedBy: answer?.approved === true ? 'user' : null });
       } catch (error) { return change('denied', { reason: clean(error.message, 1000) }); }

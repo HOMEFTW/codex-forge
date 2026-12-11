@@ -114,7 +114,7 @@ async function runWorker(root, jobId) {
     slot = await acquireSlot(store, job, () => interrupted || store.cancelled(job.id));
     if (!slot) { job.status = interrupted ? 'interrupted' : 'cancelled'; job.error = interrupted ? '后台进程已停止' : '用户取消或已停用此对话协作'; return; }
     const current = store.thread(job.threadId);
-    check(current.enabled && current.agents.includes(job.agent), '本对话协作授权已撤销');
+    check(current.enabled && current.agents.includes(job.agent) && (job.source!=='forge-room'||current.authorizationEventId===job.authorizationEventId&&current.cwd===job.cwd), '本对话协作授权已撤销');
     check(!store.cancelled(job.id), '任务已取消');
     fs.writeFileSync(taskFile, job.prompt, { mode: 0o600 });
     const command = job.agent === 'dsh' ? dshInvocation(job.agentConfig, resolveCommand('dsh', job.agentConfig, process.execPath), { patchFile }) : invocation(job.agent, job.agentConfig, { nodePath: process.execPath, taskFile, patchFile, sessionId: job.resumeSessionId });
@@ -138,7 +138,7 @@ async function runWorker(root, jobId) {
       if (action.signal?.aborted || approvalAbort.signal.aborted) abort.abort();
       approvals.set(key, null);
       try {
-        return await approvalQueue.request(job, action, { signal: abort.signal, onState: value => {
+        return await approvalQueue.request(job, job.source==='forge-room'?{...action,forceHuman:true}:action, { signal: abort.signal, onState: value => {
           const summary = { id: value.id, state: value.state, toolName: value.action.toolName, reason: value.reason, approvedBy: value.approvedBy || null };
           approvals.set(key, summary); job.approval = summary; job.status = 'awaiting_approval'; save();
           append('approval', `${summary.toolName} · ${summary.reason || '等待 Codex 审批'}`);
@@ -155,7 +155,7 @@ async function runWorker(root, jobId) {
       if (stopping) return;
       try {
         const thread = store.thread(job.threadId);
-        if (store.cancelled(job.id) || !thread.enabled || !thread.agents.includes(job.agent)) { stopping = true; requestStop('cancelled').catch(() => {}); }
+        if (store.cancelled(job.id) || !thread.enabled || !thread.agents.includes(job.agent) || job.source==='forge-room'&&(thread.authorizationEventId!==job.authorizationEventId||thread.cwd!==job.cwd)) { stopping = true; requestStop('cancelled').catch(() => {}); }
         else if (Date.now() - lastSave > 250) save();
       } catch (error) { job.error = clean(error.message); stopping = true; requestStop('interrupted').catch(() => {}); }
     }, 120);

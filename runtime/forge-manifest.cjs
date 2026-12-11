@@ -1,11 +1,13 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path');
-const { parts, ranges, compatibility } = require('./forge-versions.cjs');
+const { parts, ranges, compatibility, API_VERSIONS } = require('./forge-versions.cjs');
 const { CAPABILITIES, normalize: normalizeCapabilities } = require('./forge-capabilities.cjs');
 const { SLOTS } = require('./forge-slots.cjs');
 const { ForgeError } = require('./forge-errors.cjs');
 const api5 = require('./forge-api5-contract.cjs');
-const permissions = new Set([...require('./forge-api7-contract.cjs').permissions, 'remote.control', ...api5.permissions, 'panels', 'sidebar', 'toolbar', 'composer', 'ui', 'devtools', 'conversation.read', 'conversation.title', 'conversation.predict', 'output', 'browser', 'storage', 'settings', 'network', 'events', 'dsh', 'dsh.manage', 'nexus.read', 'nexus.write', 'nexus.script']);
+const api8 = require('./forge-api8-contract.cjs');
+const { schemaDefinition, jsonValue } = require('./forge-backend-values.cjs');
+const permissions = new Set([...api8.permissions, ...require('./forge-api7-contract.cjs').permissions, 'remote.control', ...api5.permissions, 'panels', 'sidebar', 'toolbar', 'composer', 'ui', 'devtools', 'conversation.read', 'conversation.title', 'conversation.predict', 'output', 'browser', 'storage', 'settings', 'network', 'events', 'dsh', 'dsh.manage', 'nexus.read', 'nexus.write', 'nexus.script']);
 const surfaces = ['sidebar', 'toolbar', 'composer'];
 const idPattern = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 const localId = /^[a-zA-Z][\w-]{0,79}$/;
@@ -25,7 +27,7 @@ function safeFile(root, relative) {
 function validate(input, root, { builtin = false } = {}) {
   check(input && typeof input === 'object' && !Array.isArray(input), '插件清单必须为对象');
   const m = JSON.parse(JSON.stringify(input));
-  check(m.schemaVersion === 1 && [1, 2, 3, 4, 5, 6, 7].includes(m.apiVersion), '不支持的清单或 API 版本');
+  check(m.schemaVersion === 1 && API_VERSIONS.includes(m.apiVersion), '不支持的清单或 API 版本');
   check(idPattern.test(m.id) && m.id.length <= 100, '插件 ID 使用 publisher.name 格式');
   check(builtin || !m.id.startsWith('forge.'), 'forge.* 是内置插件保留命名空间');
   check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, '插件名称无效');
@@ -33,6 +35,10 @@ function validate(input, root, { builtin = false } = {}) {
   if (Object.hasOwn(m.compatibility, 'codex')) ranges(m.compatibility.codex);
   check(Array.isArray(m.permissions) && m.permissions.every(p => permissions.has(p)) && new Set(m.permissions).size === m.permissions.length, '插件声明了未知或重复权限');
   check(m.apiVersion>=5 || !m.permissions.some(p=>api5.permissions.includes(p)), '新增宿主权限需要 API 5');
+  check(m.apiVersion>=8 || !m.permissions.some(p=>api8.permissions.includes(p)), '新增宿主权限需要 API 8');
+  for (const permission of ['agent-sessions.manage','collaboration.room','backend.data']) if (m.permissions.includes(permission))
+    check(m.backend && m.permissions.includes('backend.node'), permission + ' 需要声明 backend 和 backend.node');
+  check(!m.permissions.includes('collaboration.room') || m.permissions.includes('collaboration.read'), 'collaboration.room 同时需要 collaboration.read');
   for(const [write,read] of [['canvas.write','canvas.read'],['todos.write','todos.read'],['skills.manage','skills.read'],['memory.write','memory.read'],['statistics.detect','statistics.read'],['collaboration.run','collaboration.read'],['files.write','files.read'],['plugins.manage','plugins.read'],['network.request','network'],['settings.write','settings'],['theme.write','theme.read'],['theme.register','theme.read']]) check(!m.permissions.includes(write)||m.permissions.includes(read),`${write} 同时需要 ${read}`);
   check(!m.permissions.includes('nexus.write') || m.permissions.includes('nexus.read'), 'nexus.write 同时需要 nexus.read 权限');
   check(!m.permissions.includes('nexus.script') || m.permissions.includes('nexus.read') && !m.permissions.includes('network'), 'nexus.script 需要 nexus.read，且不能同时使用 network 权限');
@@ -56,7 +62,7 @@ function validate(input, root, { builtin = false } = {}) {
       const unknown = Object.keys(item).find(key => !['name', 'version', 'optional'].includes(key));
       check(!unknown, '未知能力字段：' + unknown);
       check(typeof item.name === 'string' && /^[a-z][a-z0-9.-]{0,79}$/.test(item.name), '能力名称无效');
-      const spec = Object.hasOwn(CAPABILITIES, item.name) ? CAPABILITIES[item.name] : null;
+      const spec = Object.hasOwn(CAPABILITIES, item.name) && (m.apiVersion >= 8 || !Object.hasOwn(api8.capabilities,item.name)) ? CAPABILITIES[item.name] : null;
       const optional = m.apiVersion >= 3 && item.optional === true;
       check(spec || optional, '未知能力：' + item.name);
       check(!declared.has(item.name), '能力重复：' + item.name);
@@ -81,6 +87,17 @@ function validate(input, root, { builtin = false } = {}) {
   if (m.entry) { check(m.entry.endsWith('.js'), '入口必须为浏览器 JavaScript'); safeFile(root, m.entry); }
   for (const [id, version] of Object.entries(m.dependencies || {})) { check(idPattern.test(id) && id !== m.id, '依赖 ID 无效'); ranges([version]); }
   const c = m.contributes ||= {}, commands = new Set(), views = new Set(), events = new Set();
+  if (c.scopedTools !== undefined) {
+    check(m.apiVersion >= 8 && m.permissions.includes('agent-sessions.manage') && m.capabilities.some(item=>item.name==='agent-sessions'&&item.version===1), '线程工具需要 API 8、agent-sessions 能力和 agent-sessions.manage 权限');
+    check(Array.isArray(c.scopedTools) && c.scopedTools.length <= 32, '线程工具最多 32 个');
+    jsonValue(c.scopedTools, 128 * 1024);
+    const names = new Set();
+    for (const tool of c.scopedTools) {
+      check(tool && Object.keys(tool).every(key=>['name','method','description','inputSchema'].includes(key)) && typeof tool.name==='string' && /^[a-z][a-z0-9_]{0,63}$/.test(tool.name) && !names.has(tool.name), '线程工具名称无效或重复');
+      check(typeof tool.method==='string' && m.backend.methods.includes(tool.method) && typeof tool.description==='string' && tool.description.trim() && tool.description.length<=2000 && tool.inputSchema?.type==='object', '线程工具需要已声明的后端方法、简介和对象 schema');
+      schemaDefinition(tool.inputSchema); names.add(tool.name);
+    }
+  }
   for(const [kind,permission]of Object.entries({tools:'tools.register',providers:'llm.providers',services:'services.provide',hooks:'hooks.register',jobs:'jobs.manage'}))if(c[kind]!==undefined){
     check(m.apiVersion>=5&&m.backend&&m.permissions.includes(permission),'后端贡献需要 API 5、backend 和 '+permission);
     check(Array.isArray(c[kind])&&c[kind].length<=64,'后端贡献列表无效');const names=new Set();

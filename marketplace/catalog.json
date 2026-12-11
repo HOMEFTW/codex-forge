@@ -14,18 +14,18 @@
         "provider": "github",
         "repository": "HOMEFTW/codex-forge-nexus"
       },
-      "version": "0.4.0",
+      "version": "0.4.1",
       "apiVersion": 7,
       "compatibility": {
         "forge": [
-          ">=0.9.0 <0.10.0"
+          ">=0.9.0 <0.11.0"
         ]
       },
       "dependencies": {},
       "offlinePackage": {
-        "file": "packages/Nexus-0.4.0.zip",
-        "bytes": 2883781,
-        "sha256": "6f8552ed781bb6756fd90a89f91f425d431ecec99184b8fda8338d8f2ddc9b05"
+        "file": "packages/Nexus-0.4.1.zip",
+        "bytes": 2883734,
+        "sha256": "658350fb3e0f18b26348192ba86d256b9125c991c30588b47aab679c590043ac"
       }
     },
     {
@@ -37,18 +37,18 @@
         "Codeg",
         "协作"
       ],
-      "version": "0.2.0",
+      "version": "0.2.1",
       "apiVersion": 7,
       "compatibility": {
         "forge": [
-          ">=0.9.0 <0.10.0"
+          ">=0.9.0 <0.11.0"
         ]
       },
       "dependencies": {},
       "offlinePackage": {
-        "file": "packages/Codeg-Skills-0.2.0.zip",
-        "bytes": 1589136,
-        "sha256": "aa28afa3a1a247ad3b3de08b42a9fc9498197ebdb21275ff7f86da2b7c9413a6"
+        "file": "packages/Codeg-Skills-0.2.1.zip",
+        "bytes": 1589144,
+        "sha256": "d8e6df2efbb9dc9d3192a1444a83c4b60557793db41f3da1b85f294948a1cf63"
       }
     }
   ]

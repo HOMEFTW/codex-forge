@@ -103,6 +103,23 @@ function install() {
   const contextRequests = new Map();
   const report = error => console.error('[FAST extension]', error.message || error);
   const approvalQueue = new ApprovalQueue(collaboration.store), humanApprovals = new NativeApprovals({ states }), promptAuthorizationRequests = new Map();
+  let confirmation=Promise.resolve();
+  function confirmApi8(request,signal){
+    const result=confirmation.then(async()=>{
+      signal?.throwIfAborted();
+      const windows=[...states.values()].map(state=>state.win).filter(win=>!win.isDestroyed());
+      const active=BrowserWindow.getFocusedWindow?.(),win=windows.includes(active)?active:windows[0];
+      if(!win)throw new (require('./forge-errors.cjs').ForgeError)('CAPABILITY_UNAVAILABLE','请打开 Forge 桌面窗口处理审批');
+      const authorization=request.kind==='room-authorization',revoke=authorization&&!request.agents.length;
+      const detail=authorization?(revoke?'撤销本房间的外部智能体授权，并停止未完成任务。':'外部智能体可产生费用，也可按其权限执行命令及修改文件。\n智能体：'+request.agents.join('、')):request.method+'\n'+request.detail;
+      const answer=await dialog.showMessageBox(win,{type:'warning',title:'Codex Forge',
+        message:authorization?(revoke?'撤销此房间的协作授权？':'授权此房间使用外部智能体？'):'允许这一次操作？',
+        detail:`插件：${request.pluginId}\n房间：${request.roomId}\n目录：${request.cwd}\n\n${detail}`,
+        buttons:['拒绝',revoke?'撤销授权':authorization?'授权此房间':'仅允许此次'],defaultId:0,cancelId:0,noLink:true});
+      signal?.throwIfAborted();return answer.response===1&&!win.isDestroyed();
+    });
+    confirmation=result.catch(()=>{});return result;
+  }
   function requestPromptAuthorization(state, captured) {
     const pending = captured?.authorizationPending, key = pending ? pending.eventId + ':' + captured.id : '';
     if (!pending || promptAuthorizationRequests.has(key)) return;
@@ -120,7 +137,15 @@ function install() {
       const { thread } = await nativeCall(state, 'thread/read', { threadId: request.threadId, includeTurns: false });
       if (!thread?.model || !thread.modelProvider) throw Error('无法确认当前对话的 Codex 模型');
       return runCodexReview({ executable: path.join(process.resourcesPath, 'codex.exe'), request, job, model: thread.model, modelProvider: thread.modelProvider, reasoningEffort: thread.reasoningEffort, signal });
-    }, human: args => humanApprovals.request(args), onChange: () => { for (const state of states.values()) notify(state, { type: 'refresh' }); },
+    }, human: async args => {
+      const {job,request,signal}=args;
+      if(job.source!=='forge-room')return humanApprovals.request(args);
+      const rooms=forge?.api5.rooms;if(!rooms)return {approved:false};
+      rooms.guardApproval(job);
+      const detail=JSON.stringify(request.action.input,null,2);if(detail.length>12000)return {approved:false};
+      const approved=await confirmApi8({kind:'room-approval',pluginId:job.room.pluginId,roomId:job.room.roomId,cwd:job.cwd,method:request.action.toolName,detail},signal);
+      rooms.guardApproval(job);return {approved};
+    }, onChange: () => { for (const state of states.values()) notify(state, { type: 'refresh' }); },
   });
   const approvalTimer = setInterval(() => {
     if (![...states.values()].some(s => s.bridge && !s.win.isDestroyed())) return;
@@ -238,6 +263,9 @@ function install() {
       if (localRequest) {
         const state = host(event), method = message.request?.method, params = message.request?.params || {};
         state.bridge = { handler, event };
+        if(['threadId','parentThreadId','ancestorThreadId','attachedToThreadId'].some(key=>forge?.api5.agentSessions?.hidden(params[key]))){
+          event.sender.send('codex_desktop:message-for-view',{type:'mcp-response',hostId:'local',message:{id:message.request.id,error:{code:-32000,message:'此会话由插件工作区管理'}}});return;
+        }
         if(forge&&['turn/start','turn/steer','turn/addUserMessage'].includes(method)){
           try{await forge.api5.prepareNativeSend(state,message.request,{...threadContext(event,state),cwd:params.cwd||contexts.binding(params.threadId).cwd});}
           catch(error){event.sender.send('codex_desktop:message-for-view',{type:'mcp-response',hostId:'local',message:{id:message.request.id,error:{code:-32000,message:error.message}}});return;}
@@ -330,10 +358,11 @@ function install() {
           nativeRequests.delete(response.message.id);
           if (response.message.result) {
             const call = (method, params) => nativeCall(native.state, method, params);
-            directHistory.response(native.method, native.args, response.message.result, call, contents.id).then(async result => {
+            const visible=native.method==='thread/list'?forge?.api5.agentSessions?.filterList(response.message.result)??response.message.result:response.message.result;
+            directHistory.response(native.method, native.args, visible, call, contents.id).then(async result => {
               if (native.method === 'thread/resume') await directHistory.sync(result.thread.id, call).catch(report);
               original(channel, { ...response, message: { ...response.message, result } }, ...args.slice(1));
-            }).catch(error => { report(error); original(channel, ...args); });
+            }).catch(error => { report(error); original(channel,{...response,message:{...response.message,result:visible}},...args.slice(1)); });
             return;
           }
         }
@@ -490,12 +519,13 @@ function install() {
   }, 10000);
   forge = require('./forge-host.cjs').installForge({ipcMain,dialog,host,threadContext,nativeCall,nativeMessage:(state,message)=>{if(!state.bridge) throw Error('原生连接尚未就绪'); return state.bridge.handler(state.bridge.event,message);},open,notify,states,collaboration,nexus,predictions,
     nodePath:path.join(process.resourcesPath||__dirname,'cua_node/bin/node.exe'),executable:path.join(process.resourcesPath||__dirname,'codex.exe'),safeStorage:require('./forge-secrets.cjs').systemCredentials(()=>require('electron').safeStorage),
-    services:{canvas:store,todos,skills,memory:codexMemory,statistics,collaboration,remoteChat,
+    services:{canvas:store,todos,skills,memory:codexMemory,statistics,collaboration,remoteChat,confirmApi8,modelCatalog:(params,options)=>remoteChat.call('model/list',params,options),
       agentCall:require('./collaboration-bridge.cjs').createConversationCall({states,contexts,directHistory,nativeCall:(state,method,params,options)=>nativeCall(state,method,params,{...options,hostConnection:true}),available:state=>!!state.bridge||typeof nativePredictionPolicy.connection?.sendAppServerRequest==='function'}),
       toolContext:value=>{if(!value.threadId)throw Error('插件工具缺少原生对话绑定');const binding=contexts.binding(value.threadId);if(!binding.cwd)throw Error('插件工具对话未绑定工作目录');const state=[...states.values()].find(item=>item.threadId===value.threadId);return {threadId:value.threadId,cwd:binding.cwd,...(state?{windowId:state.win.webContents.id,generation:state.api5Generation||0}:{})};},
       statisticsContext:async context=>{if(context.state)return informationContext({sender:context.state.win.webContents},context.state);if(context.source==='web'){const value=context.threadId?await remoteChat.request({method:'thread/read',params:{threadId:context.threadId,includeTurns:false}}):{};return {...context,model:value.model||value.thread?.model,provider:value.modelProvider||value.thread?.modelProvider,effort:value.reasoningEffort||value.thread?.reasoningEffort};}return context;},
       modelContext:async context=>{const value=await informationContext({sender:context.state.win.webContents},context.state);return {...context,model:value.model,provider:value.provider,effort:value.effort};}},
     onRegistryChange:() => { refreshPredictionSettings(); statistics.settingsChanged(); }});
+  remoteChat.agentSessions=forge.api5.agentSessions;
   let forgeQuitReady=false,forgeQuitting=false;
   app.on('before-quit',event=>{if(forgeQuitReady)return;event.preventDefault();if(forgeQuitting)return;forgeQuitting=true;forge.dispose().catch(report).finally(()=>{forgeQuitReady=true;app.quit();});});
   app.on('will-quit',()=>{forge.dispose().catch(report);});

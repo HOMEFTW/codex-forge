@@ -40,8 +40,8 @@ test('packaged 26.1201 builder preserves feature and title patches in their shar
   assert(patched.includes('["mcp_servers."+e+".enabled",!1]'));
 });
 
-test('0.9.6 release metadata, API 7 SDK, adapters, bundle and builtins agree', t => {
-  assert.equal(config.version, '0.9.6'); assert.equal(config.apiVersion, 7);
+test('API 8 host metadata and SDK agree while the API 7 builtins remain compatible', t => {
+  assert.equal(config.version, '0.10.0'); assert.equal(config.apiVersion, 8);
   assert.equal(config.codexVersion, '26.1201.5006.0');
   const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
   assert.equal(read('package.json').version, npmVersion);
@@ -49,24 +49,26 @@ test('0.9.6 release metadata, API 7 SDK, adapters, bundle and builtins agree', t
   assert.equal(lock.version, npmVersion); assert.equal(lock.packages[''].version, npmVersion);
   for (const name of fs.readdirSync(path.join(root, 'adapters'))) {
     const adapter = read('adapters/' + name);
-    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, config.apiVersion);
+    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, adapter.codexVersion===config.codexVersion?8:7);
   }
-  assert.deepEqual(read('sdk/plugin.schema.json').properties.apiVersion.enum, [1,2,3,4,5,6,7]);
+  assert.deepEqual(read('sdk/plugin.schema.json').properties.apiVersion.enum, [1,2,3,4,5,6,7,8]);
   const window = { parent: { postMessage() {} }, addEventListener() {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'runtime/forge-sdk.js'), 'utf8'), { window, parent: window.parent, setTimeout() {}, clearTimeout() {} });
   assert.equal(window.CodexForge.apiVersion, config.apiVersion);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-api4-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const registry = new ForgeRegistry({ root: home, bundledRoot: path.join(root, 'plugins'), versions });
-  const state = registry.list(); assert.deepEqual(state.errors, []); assert.equal(state.plugins.length, 10);
+  const state = registry.list(); assert.deepEqual(state.errors, []); assert.equal(state.plugins.length, 11);
   assert(!state.plugins.some(plugin => ['forge.nexus','homeftw.nexus','forge.skills','homeftw.codeg-skills'].includes(plugin.id)));
   for (const plugin of state.plugins) {
-    assert.equal(plugin.apiVersion, config.apiVersion); assert.equal(plugin.version, config.version);
-    assert.equal(plugin.enabled, !plugin.permissions.includes('remote.control'), plugin.id + ': ' + plugin.reasons.join(';'));
+    assert.equal(plugin.apiVersion, plugin.id === 'forge.agent-room' ? 8 : 7); assert.equal(plugin.version, config.version);
+    assert.equal(plugin.enabled, !['forge.web-chat', 'forge.agent-room'].includes(plugin.id), plugin.id + ': ' + plugin.reasons.join(';'));
   }
   assert.equal(require('../runtime/forge-bundles.cjs').loadBundle(path.join(root, 'bundles/forge.builtin'), {builtin:true}).version, config.version);
   assert(new RegExp(read('sdk/plugin.schema.json').properties.version.pattern).test(config.version));
-  assert.deepEqual(read('bundles/forge.builtin/bundle.patch.json').entries.map(item => item.id).sort(), state.plugins.map(item => item.id).sort());
+  const { entries } = read('bundles/forge.builtin/bundle.patch.json');
+  assert.deepEqual(entries.map(item => item.id).sort(), state.plugins.map(item => item.id).sort());
+  assert.equal(entries.find(item => item.id === 'forge.agent-room').enabled, false);
   assert.equal(read('examples/hello-forge/plugin.json').apiVersion, 5);
 });
 
@@ -77,7 +79,7 @@ for (const apiVersion of [1, 2, 3]) test(`API ${apiVersion} manifests preserve d
   const manifest = { schemaVersion: 1, apiVersion, id: 'test.legacy', name: 'Legacy', version: '1.0.0', compatibility: { codex: [config.codexVersion], forge: ['>=0.1.0 <0.5.0'] }, permissions: ['storage'] };
   fs.writeFileSync(path.join(pluginRoot, 'plugin.json'), JSON.stringify(manifest));
   assert.equal(validate(manifest, pluginRoot).apiVersion, apiVersion);
-  assert.throws(() => validate({ ...manifest, apiVersion: 8 }, pluginRoot), /API/);
+  assert.throws(() => validate({ ...manifest, apiVersion: 9 }, pluginRoot), /API/);
   const registry = new ForgeRegistry({ root: home, bundledRoot: path.join(home, 'empty'), versions });
   const data = path.join(home, 'storage/test.legacy.json'); fs.writeFileSync(data, '{"user":"keep"}');
   assert.deepEqual(registry.list().errors, []);
@@ -93,7 +95,7 @@ test('API 4 runtime updater reads mixed API 1/2/3 history and checks target plug
   const release = { schemaVersion: 3, platform: 'win32-x64', apiVersion: 3, forgeVersion: '0.4.0', codexVersion: config.codexVersion, codexBuildVersion: config.codexBuildVersion, repository, distribution: 'msi-portable', containsOfficialClient: false, url: 'https://github.com/test/forge/releases/download/v0.4.0/Forge.msi', sha256: 'a'.repeat(64), bytes: 100, portableUrl: 'https://github.com/test/forge/releases/download/v0.4.0/Forge.zip', portableSha256: 'b'.repeat(64), portableBytes: 200 };
   const history = [release, { ...release, apiVersion: 2, forgeVersion: '0.3.4' }, { ...release, apiVersion: 1, forgeVersion: '0.2.0' }];
   for (const item of history) assert.equal(validateRelease(item, repository).apiVersion, item.apiVersion);
-  assert.throws(() => validateRelease({ ...release, apiVersion: 8 }, repository), /格式不兼容/);
+  assert.throws(() => validateRelease({ ...release, apiVersion: 9 }, repository), /格式不兼容/);
   const feed = history.map(item => ({ assets: [{ name: 'codex-forge-release.json', browser_download_url: 'https://github.com/test/forge/releases/download/v' + item.forgeVersion + '/codex-forge-release.json' }] }));
   const oldConfig = { ...config, version: '0.3.4', apiVersion: 2, githubRepository: repository };
   const result = await checkUpdates({ config: oldConfig, plugins: [], readJSON: async url => url.includes('windows-store-update') ? { schemaVersion: 1, packageIdentity: 'OpenAI.Codex', storeProductId: '9PLM9XGG6VKS', buildVersion: config.codexBuildVersion } : url.includes('api.github.com') ? feed : history.find(item => url.includes('/v' + item.forgeVersion + '/')) });
@@ -108,7 +110,7 @@ test('current update matcher accepts older installations with migrated independe
   const release = { schemaVersion: 3, platform: 'win32-x64', apiVersion: config.apiVersion, forgeVersion: config.version, codexVersion: config.codexVersion, codexBuildVersion: config.codexBuildVersion, repository: config.githubRepository, distribution: 'msi-portable', containsOfficialClient: false, url: `https://github.com/${config.githubRepository}/releases/download/v${config.version}/Forge.msi`, sha256: 'a'.repeat(64), bytes: 100, portableUrl: `https://github.com/${config.githubRepository}/releases/download/v${config.version}/Forge.zip`, portableSha256: 'b'.repeat(64), portableBytes: 200 };
   validateRelease(release, config.githubRepository);
   const previous = { ...config, version: '0.4.0' };
-  const plugin = { id: 'example.notes', name: 'Notes', apiVersion: 4, compatibility: { codex: [config.codexVersion], forge: ['>=0.6.0 <0.10.0'] } };
+  const plugin = { id: 'example.notes', name: 'Notes', apiVersion: 4, compatibility: { codex: [config.codexVersion], forge: ['>=0.6.0 <0.11.0'] } };
   assert.equal(matchUpdate({ config: previous, plugins: [plugin], releases: [release] }).plan.forgeVersion, config.version);
   const pinned = { ...plugin, compatibility: { ...plugin.compatibility, forge: ['0.4.0'] } };
   assert.equal(matchUpdate({ config: previous, plugins: [pinned], releases: [release] }).plan, null);

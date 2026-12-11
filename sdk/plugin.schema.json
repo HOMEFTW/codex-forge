@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Codex Forge Plugin (API 1-7)",
+  "title": "Codex Forge Plugin (API 1-8)",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -24,9 +24,10 @@
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
-      "default": 7
+      "default": 8
     },
     "id": {
       "type": "string",
@@ -127,7 +128,11 @@
           "settings.write",
           "remote.control",
           "web.register",
-          "desktop.capture"
+          "desktop.capture",
+          "llm.models",
+          "agent-sessions.manage",
+          "collaboration.room",
+          "backend.data"
         ]
       }
     },
@@ -199,7 +204,12 @@
                       "ui",
                       "remote-chat",
                       "web-plugins",
-                      "desktop-screenshot"
+                      "desktop-screenshot",
+                      "model-catalog",
+                      "agent-catalog",
+                      "agent-sessions",
+                      "room-collaboration",
+                      "backend-data"
                     ]
                   }
                 }
@@ -414,6 +424,21 @@
                   "session"
                 ]
               }
+            }
+          }
+        },
+        "scopedTools": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "method", "description", "inputSchema"],
+            "properties": {
+              "name": {"type":"string", "pattern":"^[a-z][a-z0-9_]{0,63}$"},
+              "method": {"type":"string", "pattern":"^[A-Za-z][A-Za-z0-9_-]{0,79}$"},
+              "description": {"type":"string", "minLength":1, "maxLength":2000},
+              "inputSchema": {"type":"object", "required":["type"], "properties":{"type":{"const":"object"}}}
             }
           }
         },
@@ -861,12 +886,28 @@
   },
   "allOf": [
     {
+      "if":{"properties":{"permissions":{"contains":{"enum":["llm.models","agent-sessions.manage","collaboration.room","backend.data"]}}}},
+      "then":{"properties":{"apiVersion":{"const":8}}}
+    },
+    {
+      "if":{"properties":{"permissions":{"contains":{"enum":["agent-sessions.manage","collaboration.room","backend.data"]}}}},
+      "then":{"required":["backend"],"properties":{"permissions":{"contains":{"const":"backend.node"}}}}
+    },
+    {
+      "if":{"properties":{"permissions":{"contains":{"const":"collaboration.room"}}}},
+      "then":{"properties":{"permissions":{"contains":{"const":"collaboration.read"}}}}
+    },
+    {
+      "if":{"required":["contributes"],"properties":{"contributes":{"required":["scopedTools"]}}},
+      "then":{"required":["backend","capabilities"],"properties":{"apiVersion":{"const":8},"permissions":{"contains":{"const":"agent-sessions.manage"}},"capabilities":{"contains":{"properties":{"name":{"const":"agent-sessions"},"version":{"const":1}}}}}}
+    },
+    {
       "if":{"properties":{"permissions":{"contains":{"const":"desktop.capture"}}}},
-      "then":{"required":["backend"],"properties":{"id":{"const":"forge.web-chat"},"apiVersion":{"const":7},"permissions":{"allOf":[{"contains":{"const":"remote.control"}},{"contains":{"const":"backend.node"}}]},"backend":{"required":["scope"],"properties":{"scope":{"const":"global"}}}}}
+      "then":{"required":["backend"],"properties":{"id":{"const":"forge.web-chat"},"apiVersion":{"minimum":7},"permissions":{"allOf":[{"contains":{"const":"remote.control"}},{"contains":{"const":"backend.node"}}]},"backend":{"required":["scope"],"properties":{"scope":{"const":"global"}}}}}
     },
     {
       "if": {"required":["contributes"],"properties":{"contributes":{"required":["web"]}}},
-      "then": {"properties":{"apiVersion":{"const":7},"permissions":{"contains":{"const":"web.register"}}}}
+      "then": {"properties":{"apiVersion":{"minimum":7},"permissions":{"contains":{"const":"web.register"}}}}
     },
     {
       "if": {

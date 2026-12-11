@@ -1,0 +1,1396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多智能体聊天室</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--forge-background, light-dark(#fff, #1d1d1e));
+  --fg: var(--forge-foreground, light-dark(#202124, #efeff0));
+  --surface: var(--forge-surface, light-dark(#f6f6f7, #242425));
+  --border: var(--forge-border, light-dark(#e0e0e3, #434345));
+  --muted: var(--forge-muted, light-dark(#64666d, #a8a8ad));
+  --rail: color-mix(in srgb, var(--surface) 78%, var(--bg));
+  --soft: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --selected: color-mix(in srgb, var(--fg) 8%, var(--rail));
+  --line: color-mix(in srgb, var(--border) 72%, var(--bg));
+  --strong-line: color-mix(in srgb, var(--fg) 22%, var(--bg));
+  --shadow: light-dark(0 6px 26px #1616190b, 0 6px 26px #0004);
+  --action: light-dark(#242428, #f0f0f1);
+  --action-text: light-dark(#fff, #222226);
+  --focus: var(--forge-accent, light-dark(#526eaa, #9ab2e7));
+  --blue: light-dark(#3265a0, #9bbdee);
+  --amber: light-dark(#82571c, #e9be7e);
+  --coral: light-dark(#a73e47, #f1a0a1);
+  --indigo: light-dark(#57568e, #bcbae9);
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3, h4 { line-height: 1.3; }
+button, input, select, textarea { font: inherit; color: inherit; min-width: 0; max-width: 100%; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; cursor: pointer; }
+button:disabled { opacity: .48; cursor: default; }
+button:hover:not(:disabled) { background: var(--hover); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+svg { display: block; width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+[data-icon] { display: inline-flex; flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.muted { color: var(--muted); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-button { width: 32px; height: 32px; padding: 0; flex: 0 0 auto; color: var(--muted); }
+.icon-button:hover:not(:disabled), .icon-button[aria-expanded="false"] { color: var(--fg); }
+.subtle-button { background: var(--bg); border-color: var(--line); font-weight: 590; }
+.primary { background: var(--action); color: var(--action-text); padding-inline: 13px; font-weight: 650; }
+.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action) 89%, var(--action-text)); }
+.danger-button:hover:not(:disabled) { color: var(--coral); background: color-mix(in srgb, var(--coral) 9%, transparent); }
+.dot { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--tone, var(--muted)); }
+[data-status="running"], [data-status="queued"] { --tone: var(--blue); }
+[data-status="awaiting_approval"], [data-status="paused"] { --tone: var(--amber); }
+[data-status="failed"], [data-status="stopping"], [data-status="cancelled"], [data-status="stopped"] { --tone: var(--coral); }
+[data-status="running"] > .dot, .live-label > .dot { animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .48; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+.app { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100dvh; }
+.mobile-bar, #room-scrim { display: none; }
+.room-rail { display: flex; flex-direction: column; min-height: 0; padding: 19px 14px 12px; background: var(--rail); }
+.rail-header { display: grid; gap: 19px; flex: none; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; padding-inline: 3px; }
+.brand h1 { font-size: 14px; font-weight: 660; flex: 1; }
+.brand-mark, .empty-mark { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); box-shadow: 0 1px 3px #0000000b; }
+.brand-mark svg { width: 17px; height: 17px; }
+#connection { margin-inline: 3px; }
+.new-room { width: 100%; height: 36px; justify-content: flex-start; padding-inline: 10px; }
+.new-room svg, .section-toggle svg { width: 15px; height: 15px; }
+.room-nav { min-height: 0; overflow: auto; margin: 16px -5px 0; padding: 3px 5px; scrollbar-width: thin; }
+.rail-section { display: flex; justify-content: space-between; align-items: center; margin: 0 7px 7px; }
+.rail-section h2, .rail-section span, .section-toggle, .rail-empty { font-size: 12px; color: var(--muted); }
+.rail-section h2 { font-weight: 620; }
+.rail-empty { padding: 6px 7px; }
+.room-list { display: grid; gap: 3px; }
+.room-item { position: relative; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; justify-content: stretch; gap: 8px; text-align: start; width: 100%; min-height: 40px; padding: 6px 8px; border-radius: 8px; }
+.room-item[aria-current="true"] { background: var(--selected); }
+.room-item[aria-current="true"]::before { content: ''; position: absolute; inset: 11px auto 11px -1px; width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 75%, var(--surface)); }
+.room-title { font-size: 13px; font-weight: 590; }
+.room-item .dot { width: 6px; height: 6px; }
+.room-item[data-status="idle"] .dot, .room-item[data-status="completed"] .dot, .room-item[data-status="archived"] .dot { --tone: color-mix(in srgb, var(--muted) 58%, var(--surface)); }
+.mode-chip { display: inline-flex; align-items: center; flex: none; border-radius: 999px; color: var(--muted); background: var(--hover); padding: 2px 7px; font-size: 11px; font-weight: 550; white-space: nowrap; }
+.room-item .mode-chip { padding: 1px 5px; font-size: 10px; }
+.archived-section { margin-top: 18px; }
+.archived-section .room-title { color: var(--muted); }
+.section-toggle { justify-content: flex-start; width: 100%; padding-inline: 7px; }
+.section-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.section-toggle #archive-count { margin-inline-start: auto; }
+.stage, .workspace, .conversation, .overview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.stage { overflow: hidden; }
+.workspace { flex: 1; }
+.stage-loading { padding: 32px; color: var(--muted); }
+.error-banner { padding: 8px 18px; color: var(--coral); background: color-mix(in srgb, var(--coral) 9%, var(--bg)); max-height: 100px; overflow: auto; }
+.room-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 76px; padding: 13px 23px 12px 26px; background: var(--bg); }
+.room-heading { flex: 1; min-width: 0; }
+.room-heading-line { display: flex; align-items: center; gap: 9px; }
+.room-heading h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; font-weight: 680; }
+.room-meta { margin-top: 5px; display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.room-meta svg { width: 14px; height: 14px; }
+.room-meta .path { overflow: hidden; text-overflow: ellipsis; }
+.meta-separator { width: 3px; height: 3px; flex: 0 0 3px; border-radius: 50%; background: var(--muted); }
+.toolbar, .toolbar-buttons { display: flex; align-items: center; gap: 5px; }
+.toolbar { flex: none; gap: 10px; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 620; color: var(--tone, var(--muted)); background: color-mix(in srgb, var(--tone, var(--muted)) 10%, var(--bg)); white-space: nowrap; }
+.toolbar .icon-button { width: 30px; height: 30px; min-height: 30px; }
+.insight-toggle[aria-expanded="false"] { background: var(--soft); }
+.room-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 296px; }
+.workspace[data-insights="closed"] .room-body { grid-template-columns: minmax(0, 1fr); }
+.workspace[data-insights="closed"] .overview { display: none; }
+.inset { padding-inline: 26px; }
+.lane { width: 100%; max-width: 820px; margin-inline: auto; }
+.alerts { flex: 0 1 auto; max-height: min(230px, 35dvh); overflow: auto; padding-block: 3px 8px; scrollbar-width: thin; }
+.alert-stack { display: grid; gap: 7px; }
+.authorization, .approval-card { border: 1px solid color-mix(in srgb, var(--amber) 19%, var(--bg)); border-radius: 8px; background: color-mix(in srgb, var(--amber) 6%, var(--bg)); }
+.authorization, .approval-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.authorization[data-authorized="true"] { border-color: var(--line); background: var(--soft); }
+.authorization[data-authorized="true"] .alert-symbol, .authorization[data-authorized="true"] .warning-button { color: var(--muted); }
+.alert-symbol { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 7px; color: var(--amber); background: color-mix(in srgb, currentColor 9%, transparent); }
+.alert-text { flex: 1; min-width: 0; }
+.alert-text h3, .alert-text strong { font-size: 12px; font-weight: 650; }
+.alert-text p { color: var(--muted); font-size: 11px; margin-top: 1px; }
+.warning-button { flex: none; font-size: 12px; min-height: 28px; color: var(--amber); border-color: color-mix(in srgb, currentColor 22%, transparent); background: var(--bg); }
+.approval-card .icon-button { width: 26px; height: 26px; min-height: 26px; }
+.approval-action-note { color: var(--muted); font-size: 11px; }
+.approval-detail { margin: 0 10px 9px; padding: 8px 10px; max-height: 100px; overflow: auto; border-radius: 6px; color: var(--fg); background: var(--bg); }
+.room-notice { border-radius: 7px; padding: 6px 10px; color: var(--muted); background: var(--soft); font-size: 12px; }
+.timeline { flex: 1; min-height: 0; overflow: auto; padding-block: 6px 20px; scrollbar-width: thin; overflow-anchor: none; }
+.timeline:focus-visible { outline-offset: -2px; }
+.timeline-top { display: flex; justify-content: center; }
+.older-button { margin: 4px 0 15px; border-radius: 999px; min-height: 26px; padding: 3px 9px; background: var(--soft); color: var(--muted); font-size: 11px; }
+.older-button svg { width: 13px; height: 13px; }
+.empty-history { text-align: center; padding-block: 55px; font-size: 13px; }
+.message-list { display: grid; gap: 20px; }
+#messages:not(:empty) + #live:not(:empty) { margin-top: 20px; }
+.message { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; align-items: start; min-width: 0; }
+.avatar { position: relative; display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; background: color-mix(in srgb, var(--avatar-tone) 14%, var(--bg)); color: var(--avatar-tone); font-size: 14px; font-weight: 660; --avatar-tone: light-dark(#3f648e, #a9c6ed); }
+.avatar[data-tone="1"] { --avatar-tone: light-dark(#775477, #d3b2d5); }
+.avatar[data-tone="2"] { --avatar-tone: light-dark(#336e6b, #9bccbf); }
+.avatar[data-tone="3"] { --avatar-tone: light-dark(#82622d, #ddc18a); }
+.avatar[data-tone="4"] { --avatar-tone: light-dark(#5a5798, #c1b9f2); }
+.avatar[data-tone="5"] { --avatar-tone: light-dark(#92535a, #e4aeb2); }
+.avatar-mark { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 15px; height: 15px; border: 2px solid var(--bg); border-radius: 5px; background: var(--indigo); color: var(--bg); }
+.avatar-mark svg { width: 9px; height: 9px; stroke-width: 2; }
+.leader-badge { display: inline-flex; align-items: center; background: color-mix(in srgb, var(--indigo) 11%, var(--bg)); color: var(--indigo); border-radius: 5px; padding: 0 5px; font-size: 10px; font-weight: 650; white-space: nowrap; }
+.message-main { min-width: 0; }
+.message-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; min-width: 0; color: var(--muted); font-size: 11px; }
+.message-head strong { color: var(--fg); font-weight: 650; font-size: 13px; }
+.message-head time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.message-head .identity { min-width: 0; }
+.message-body { margin-top: 5px; }
+.message[data-kind="user"] { display: flex; justify-content: flex-end; }
+.message[data-kind="user"] .message-main { max-width: 85%; }
+.message[data-kind="user"] .message-head { justify-content: flex-end; margin-inline: 3px; }
+.message[data-kind="user"] .message-body { padding: 9px 13px; border-radius: 13px 13px 4px 13px; background: color-mix(in srgb, var(--fg) 6%, var(--bg)); }
+.message[data-kind="notice"] { display: flex; justify-content: center; text-align: center; }
+.notice-chip { border-radius: 9px; padding: 4px 10px; font-size: 11px; background: var(--soft); color: var(--muted); white-space: pre-wrap; }
+.message-card { border-radius: 8px; padding: 9px 12px; background: color-mix(in srgb, var(--indigo) 6%, var(--bg)); border-inline-start: 2px solid color-mix(in srgb, var(--indigo) 56%, var(--bg)); }
+.message-card[data-variant="progress"] { padding-block: 7px; background: var(--soft); border-inline-start-color: color-mix(in srgb, var(--blue) 48%, var(--bg)); }
+.message-card-label, .live-label { display: flex; align-items: center; gap: 6px; color: var(--indigo); font-size: 11px; font-weight: 650; }
+.message-card-label svg { width: 14px; height: 14px; }
+.message-card[data-variant="progress"] .message-card-label, .live-label { color: var(--blue); }
+.message-card-label + .md, .live-label + .md { margin-top: 4px; }
+.live-label .dot { width: 6px; height: 6px; flex-basis: 6px; background: currentColor; }
+.live-label[data-status="awaiting_approval"] { color: var(--amber); }
+.md { min-width: 0; font-size: 13px; line-height: 1.62; }
+.md > * + * { margin-top: 7px; }
+.md p { white-space: pre-wrap; }
+.md h3, .md h4, .md h5, .md h6 { margin-bottom: 0; font-weight: 650; }
+.md h3 { font-size: 16px; }
+.md h4, .md h5, .md h6 { font-size: 13px; }
+.md ul, .md ol { padding-inline-start: 21px; margin-bottom: 0; }
+.md blockquote { margin-inline: 0; margin-bottom: 0; border-inline-start: 2px solid var(--strong-line); padding-inline-start: 10px; color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin-bottom: 0; }
+.md :not(pre) > code { background: var(--soft); border-radius: 4px; padding: 1px 4px; font: .94em var(--mono); }
+.md-code { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.md-code-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px 3px 10px; color: var(--muted); background: color-mix(in srgb, var(--fg) 2%, var(--soft)); }
+.md-code-header > span { font: 11px var(--mono); }
+.copy-button { min-width: 69px; min-height: 24px; padding: 2px 5px; gap: 4px; color: var(--muted); font-size: 11px; }
+.copy-button svg { width: 13px; height: 13px; }
+pre { font: 11.5px/1.55 var(--mono); }
+.md-code pre { padding: 8px 10px 10px; margin: 0; overflow: auto; scrollbar-width: thin; }
+.md-code code { font: inherit; }
+.copy-proxy { position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
+.composer-wrap { padding-block: 3px 17px; }
+.composer { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); }
+.composer:focus-within { border-color: color-mix(in srgb, var(--focus) 42%, var(--line)); box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--focus) 9%, transparent); }
+#draft { display: block; width: 100%; field-sizing: content; min-height: 57px; max-height: min(154px, 25dvh); padding: 11px 12px 4px; outline: none; border: 0; border-radius: 14px; background: transparent; resize: none; }
+#draft::placeholder { color: var(--muted); }
+.composer-bar, .composer-pickers, .composer-submit { display: flex; align-items: center; min-width: 0; gap: 6px; }
+.composer-bar { justify-content: space-between; padding: 4px 7px 7px; gap: 10px; flex-wrap: wrap; }
+.composer-submit { margin-inline-start: auto; flex: none; gap: 9px; }
+.picker { display: grid; grid-template-columns: 14px minmax(0, 1fr) 12px; align-items: center; gap: 4px; width: fit-content; max-width: min(175px, 100%); min-width: 0; padding-inline: 7px; border-radius: 999px; color: var(--muted); background: var(--soft); }
+.picker:hover { background: var(--hover); }
+.picker:has(select:disabled) { opacity: .55; }
+.picker:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.picker svg { width: 13px; height: 13px; pointer-events: none; }
+.picker select { height: 27px; margin: 0 -23px 0 -11px; padding: 0 20px 0 14px; grid-column: 2; grid-row: 1; border: 0; background: transparent; appearance: none; outline: none; font-size: 11px; text-overflow: ellipsis; cursor: pointer; z-index: 1; }
+.picker select:disabled { cursor: default; }
+.picker [data-icon="chevron-down"] { grid-column: 3; grid-row: 1; }
+.shortcut { color: var(--muted); font-size: 10px; white-space: nowrap; }
+#send { border-radius: 8px; min-height: 32px; padding-inline: 9px; font-size: 12px; white-space: nowrap; }
+#send svg { width: 14px; height: 14px; }
+.segments { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 2px; padding: 3px; border-radius: 8px; background: var(--soft); }
+.segments button { min-height: 28px; border-radius: 6px; padding: 3px 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.segments button[aria-pressed="true"] { color: var(--fg); background: var(--bg); border-color: color-mix(in srgb, var(--border) 43%, transparent); box-shadow: 0 1px 2px #0000000b; font-weight: 620; }
+.segments svg { width: 14px; height: 14px; }
+.top-segments { display: none; }
+.overview { background: color-mix(in srgb, var(--rail) 54%, var(--bg)); border-radius: 12px 0 0 0; }
+.overview-header { display: grid; gap: 11px; flex: none; padding: 13px 16px 8px; }
+.overview-header h3, .overview-title h3 { font-size: 13px; font-weight: 640; }
+.overview-header h3 { padding-inline: 3px; }
+.overview-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 13px 16px; scrollbar-width: thin; }
+.overview-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 35px; padding-inline: 6px; }
+.overview-title > span { font-size: 11px; }
+.member-list, .board { display: grid; gap: 4px; }
+.member-card { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; justify-content: stretch; text-align: start; padding: 8px 6px; gap: 8px; border-radius: 8px; }
+.member-card:disabled { opacity: 1; }
+.member-card .avatar { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
+.member-copy { min-width: 0; }
+.member-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.member-name strong { font-size: 13px; font-weight: 650; }
+.member-title { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
+.model-tag { display: block; width: fit-content; max-width: 100%; margin-top: 5px; padding: 1px 5px; border-radius: 4px; background: var(--hover); color: var(--muted); font-size: 10px; }
+.member-status { display: flex; align-items: center; gap: 4px; min-height: 18px; color: var(--tone, var(--muted)); font-size: 10px; white-space: nowrap; }
+.member-status .dot { width: 5px; height: 5px; flex-basis: 5px; }
+.board { gap: 16px; padding: 3px 5px; }
+.board-empty { font-size: 12px; padding-block: 4px; }
+.goal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 7px; }
+.goal-head strong { font-size: 13px; font-weight: 650; }
+.goal-percent { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.goal-track { height: 5px; margin: 7px 0; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
+.goal-fill { display: block; height: 100%; width: 0; background: var(--tone, var(--blue)); border-radius: inherit; transition: width .26s ease; }
+.goal-track[data-status="completed"] { --tone: var(--indigo); }
+.goal-summary { margin-block: 5px 7px; color: var(--muted); font-size: 11px; white-space: pre-wrap; }
+.goal-tasks { display: grid; gap: 5px; }
+.task-card { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.task-card::before { position: absolute; content: ''; inset-block: 7px; inset-inline-start: 0; width: 2px; border-radius: 2px; background: var(--tone, var(--strong-line)); }
+.task-trigger { display: grid; grid-template-columns: minmax(0, 1fr) auto 12px; align-items: center; width: 100%; gap: 5px; padding: 6px 7px 6px 10px; text-align: start; }
+.task-trigger > strong { font-size: 12px; font-weight: 580; }
+.task-trigger svg { width: 12px; height: 12px; color: var(--muted); transition: transform .18s; }
+.task-trigger[aria-expanded="true"] svg, .approval-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.task-status { color: var(--tone, var(--muted)); font-size: 10px; white-space: nowrap; }
+.task-card[data-status="completed"] { --tone: var(--indigo); }
+.task-disclosure { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .19s ease; }
+.task-trigger[aria-expanded="true"] + .task-disclosure { grid-template-rows: 1fr; }
+.task-clip { overflow: hidden; }
+.task-detail { display: grid; gap: 8px; padding: 1px 9px 9px 10px; font-size: 12px; }
+.task-detail h4 { color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+.task-detail .md { font-size: 12px; }
+.task-error { color: var(--coral); }
+.empty { display: flex; flex: 1; min-height: 0; overflow: auto; padding: 28px; }
+.empty-content { width: min(100%, 710px); margin: auto; text-align: center; padding-block: 7px 28px; }
+.empty-mark { width: 47px; height: 47px; margin-bottom: 14px; background: var(--soft); box-shadow: var(--shadow); }
+.empty-mark svg { width: 23px; height: 23px; }
+.empty h2 { font-size: 24px; font-weight: 670; }
+.empty h2 + p { margin-top: 6px; font-size: 13px; }
+.presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 22px 0 14px; }
+.presets:empty { margin-top: 0; }
+.preset-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: start; gap: 10px; padding: 12px; min-height: 99px; border-color: var(--line); border-radius: 8px; background: var(--bg); }
+.preset-heading { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.preset-heading strong { font-size: 13px; font-weight: 650; }
+.preset-heading svg { width: 14px; height: 14px; color: var(--muted); }
+.preset-roles { display: flex; flex-wrap: wrap; gap: 4px; }
+.preset-roles small { padding: 1px 5px; border-radius: 4px; color: var(--muted); background: var(--soft); font-size: 10px; }
+.modal { width: min(740px, calc(100% - 32px)); max-height: min(760px, calc(100dvh - 40px)); padding: 0; overflow: hidden; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 80px light-dark(#10101629, #0008); }
+.modal::backdrop { background: light-dark(#1a1a243d, #11111682); backdrop-filter: blur(4px); }
+.modal-layout { display: flex; flex-direction: column; max-height: inherit; }
+.modal-form { display: flex; flex-direction: column; min-height: 0; }
+.modal-header, .modal-footer { flex: none; padding: 11px 19px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg); }
+.modal-header { box-shadow: 0 1px var(--line); z-index: 1; }
+.modal-header h2 { font-size: 17px; font-weight: 670; }
+.modal-footer { box-shadow: 0 -1px var(--line); }
+.modal-footer > div { display: flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: none; }
+.modal-body { display: grid; align-content: start; gap: 13px; min-height: 0; overflow: auto; padding: 16px 19px; scrollbar-width: thin; }
+.goal-modal { width: min(460px, calc(100% - 32px)); }
+.modal label:not(.mode-option, .switch) { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+.modal input:not([type="radio"]), .modal select, .modal textarea { width: 100%; min-height: 32px; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); background: var(--bg); font-size: 13px; }
+.modal select { text-overflow: ellipsis; }
+.modal select:disabled { color: var(--muted); }
+.modal textarea { resize: vertical; }
+.room-fields, .limit-fields, .member-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 11px; }
+.room-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.limit-fields { max-width: 340px; }
+.mode-field { min-width: 0; border: 0; padding: 0; margin: 0; }
+.mode-field legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+.mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mode-option { display: grid; grid-template-columns: auto minmax(0, 1fr) 14px; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; cursor: pointer; }
+.mode-option:hover { background: var(--soft); }
+.mode-option:has(:checked) { background: var(--soft); border-color: var(--strong-line); }
+.mode-option:has(:focus-visible), .switch:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mode-option strong { display: block; font-size: 12px; font-weight: 650; }
+.mode-option small { display: block; color: var(--muted); font-size: 11px; }
+.mode-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.mode-check { visibility: hidden; }
+.mode-check svg { width: 14px; height: 14px; }
+.mode-option:has(:checked) .mode-check { visibility: visible; }
+.editor-toolbar, .editor-actions, .crew-actions { display: flex; align-items: center; gap: 7px; }
+.editor-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.editor-toolbar h3 { font-size: 14px; font-weight: 660; }
+.editor-actions select { width: auto; }
+.editor-actions button, #add-member { font-size: 12px; }
+.catalog-status { margin-top: -4px; font-size: 11px; }
+.member-editor { display: grid; gap: 8px; }
+.crew { display: grid; gap: 8px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); }
+.crew-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.crew-head .avatar { width: 30px; height: 30px; font-size: 12px; }
+.crew-profile strong, .crew-profile small { display: block; }
+.crew-profile strong { font-size: 13px; font-weight: 650; }
+.crew-profile small { font-size: 11px; }
+.crew-actions { gap: 2px; }
+.crew-actions button { min-height: 28px; width: 28px; height: 28px; }
+.crew-actions button svg { width: 14px; height: 14px; }
+.switch { display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 5px; border-radius: 4px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.switch:has(:disabled) { opacity: .55; cursor: default; }
+.switch-track { display: flex; align-items: center; width: 24px; height: 14px; padding: 2px; border-radius: 999px; background: var(--strong-line); }
+.switch-track::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
+.switch:has(:checked) .switch-track { background: var(--indigo); }
+.switch:has(:checked) .switch-track::before { transform: translateX(10px); }
+.member-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#add-member { justify-self: start; }
+.dialog-error { color: var(--coral); font-size: 12px; max-height: 56px; overflow: auto; }
+.conversation { container-type: inline-size; }
+@container (max-width: 550px) {
+  .shortcut { display: none; }
+}
+@media (max-width: 1020px) {
+  .app { grid-template-columns: 220px minmax(0, 1fr); }
+  .room-head { min-height: 68px; padding-inline: 19px; }
+  .inset { padding-inline: 19px; }
+  .top-segments { display: grid; flex: none; margin: 0 19px 9px; }
+  .overview-header, .insight-toggle { display: none; }
+  .room-body, .workspace[data-insights="closed"] .room-body { grid-template-columns: minmax(0, 1fr); }
+  .workspace[data-view="chat"] .overview { display: none; }
+  .workspace:not([data-view="chat"]) .conversation { display: none; }
+  .workspace:not([data-view="chat"]) .overview { display: flex; background: var(--bg); }
+  .overview-scroll { padding-inline: 19px; }
+  .overview-scroll > section { max-width: 620px; margin-inline: auto; }
+  .presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 49px minmax(0, 1fr); }
+  .mobile-bar { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--rail); }
+  .mobile-bar strong { font-size: 13px; }
+  .mobile-bar button { margin-inline-start: auto; }
+  .room-rail { display: none; position: absolute; z-index: 3; inset: 49px auto 0 0; width: 220px; box-shadow: var(--shadow); }
+  .app[data-room-menu="open"] .room-rail { display: flex; }
+  .app[data-room-menu="open"] #room-scrim { display: block; position: absolute; z-index: 2; inset: 49px 0 0; width: 100%; border: 0; border-radius: 0; background: #0003; }
+  .room-head { padding: 8px 12px; min-height: 62px; gap: 6px; }
+  .room-heading-line { gap: 5px; }
+  .room-heading h2 { font-size: 16px; }
+  .toolbar, .toolbar-buttons { gap: 2px; }
+  .toolbar .icon-button { width: 28px; }
+  .status-pill { padding-inline: 6px; }
+  .inset, .overview-scroll { padding-inline: 12px; }
+  .top-segments { margin-inline: 12px; }
+  .empty { padding: 16px; }
+}
+@media (max-width: 980px) {
+  :root[data-environment="web"] .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 49px minmax(0, 1fr); }
+  :root[data-environment="web"] .mobile-bar { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--rail); }
+  :root[data-environment="web"] .mobile-bar strong { font-size: 13px; }
+  :root[data-environment="web"] #room-menu { margin-inline-start: auto; }
+  :root[data-environment="web"] .room-rail { display: none; position: absolute; z-index: 3; inset: 49px auto 0 0; width: min(272px, 88%); box-shadow: var(--shadow); }
+  :root[data-environment="web"] .app[data-room-menu="open"] .room-rail { display: flex; }
+  :root[data-environment="web"] .app[data-room-menu="open"] #room-scrim { display: block; position: absolute; z-index: 2; inset: 49px 0 0; width: 100%; border: 0; border-radius: 0; background: #0003; }
+}
+@media (max-width: 759px) {
+  :root[data-environment="web"] .room-head { flex-wrap: wrap; gap: 5px; }
+  :root[data-environment="web"] .room-heading { flex-basis: 100%; }
+  :root[data-environment="web"] .toolbar { margin-inline-start: auto; }
+  :root[data-environment="web"] .toolbar .icon-button,
+  :root[data-environment="web"] #room-menu { width: 44px; height: 44px; min-height: 44px; }
+  :root[data-environment="web"] .segments button,
+  :root[data-environment="web"] .room-item,
+  :root[data-environment="web"] .new-room,
+  :root[data-environment="web"] #send { min-height: 44px; }
+  :root[data-environment="web"] .picker select { height: 44px; font-size: 16px; }
+  :root[data-environment="web"] .modal input:not([type="radio"]),
+  :root[data-environment="web"] .modal select,
+  :root[data-environment="web"] .modal textarea { min-height: 40px; font-size: 16px; }
+  :root[data-environment="web"] .approval-card .approval-disclosure { width: 38px; height: 38px; }
+  :root[data-environment="web"] #draft { font-size: 16px; }
+}
+@media (max-width: 405px) {
+  .room-head { flex-wrap: wrap; }
+  .room-heading { flex-basis: 100%; }
+  .toolbar { margin-inline-start: auto; }
+  .composer-pickers { flex: 1; }
+  .message { grid-template-columns: 28px minmax(0, 1fr); gap: 7px; }
+  .message .avatar { width: 28px; height: 28px; }
+  .message[data-kind="user"] .message-main { max-width: 93%; }
+  .authorization, .approval-head { flex-wrap: wrap; }
+  .warning-button, .approval-action-note { margin-inline-start: auto; }
+  .modal-body, .modal-header, .modal-footer { padding-inline: 12px; }
+  .room-fields, .presets { grid-template-columns: minmax(0, 1fr); }
+  .mode-option { grid-template-columns: minmax(0, 1fr) auto; }
+  .mode-icon { display: none; }
+  .member-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="mobile-bar">
+    <span class="brand-mark" data-icon="brand"></span><strong>多智能体聊天室</strong>
+    <button type="button" id="room-menu" class="icon-button" data-icon="rooms" title="房间列表" aria-label="房间列表" aria-controls="room-rail" aria-expanded="false"></button>
+  </header>
+  <button type="button" id="room-scrim" tabindex="-1" aria-label="关闭房间列表"></button>
+  <aside class="room-rail" id="room-rail" aria-label="房间栏" tabindex="-1">
+    <header class="rail-header">
+      <div class="brand"><span class="brand-mark" data-icon="brand"></span><h1>多智能体聊天室</h1><span id="connection" class="dot" data-status="paused" role="status" title="正在连接"><span class="sr-only">正在连接</span></span></div>
+      <button type="button" class="new-room subtle-button" id="new-room" disabled><span data-icon="plus"></span>新建房间</button>
+    </header>
+    <nav class="room-nav" aria-label="房间">
+      <div class="rail-section"><h2>房间</h2><span id="room-count" class="muted"></span></div>
+      <div class="room-list" id="rooms"></div>
+      <p class="rail-empty muted" id="no-rooms" hidden>暂无房间</p>
+      <section class="archived-section" id="archived-section" hidden>
+        <button type="button" class="section-toggle" id="archive-toggle" aria-expanded="false" aria-controls="archived-rooms"><span data-icon="chevron-right"></span>已归档 <span id="archive-count" class="muted"></span></button>
+        <div id="archived-rooms" class="room-list" hidden></div>
+      </section>
+    </nav>
+  </aside>
+  <main class="stage">
+    <p id="error" class="error-banner" role="alert" hidden></p>
+    <div id="room-loading" class="stage-loading" role="status" hidden>正在打开房间…</div>
+    <section class="empty" id="empty" aria-labelledby="empty-title">
+      <div class="empty-content">
+        <span class="empty-mark" data-icon="brand"></span>
+        <h2 id="empty-title">创建你的第一个房间</h2>
+        <p class="muted">选一个团队模板，或从空白房间开始。</p>
+        <div class="presets" id="presets"></div>
+        <button class="subtle-button" type="button" id="blank-room" disabled><span data-icon="plus"></span>自定义空白房间</button>
+      </div>
+    </section>
+    <section class="workspace" id="workspace" aria-labelledby="room-name" data-view="chat" hidden>
+      <header class="room-head">
+        <div class="room-heading">
+          <div class="room-heading-line"><h2 id="room-name"></h2><span id="room-mode" class="mode-chip"></span></div>
+          <div class="room-meta"><span data-icon="folder"></span><span class="path" id="room-path" dir="auto"></span><span class="meta-separator" aria-hidden="true"></span><span id="round"></span></div>
+        </div>
+        <div class="toolbar" role="group" aria-label="房间操作">
+          <span class="status-pill" id="room-state" role="status"><span class="dot" aria-hidden="true"></span><span id="room-status-text"></span></span>
+          <div class="toolbar-buttons">
+            <button class="icon-button" type="button" id="settings" title="房间设置" aria-label="房间设置" data-icon="settings"></button>
+            <button class="icon-button" type="button" id="pause" title="暂停" aria-label="暂停" data-icon="pause"></button>
+            <button class="icon-button" type="button" id="resume" title="继续" aria-label="继续" data-icon="play" hidden></button>
+            <button class="icon-button danger-button" type="button" id="stop" title="停止" aria-label="停止" data-icon="stop"></button>
+            <button class="icon-button" type="button" id="archive" title="归档房间" aria-label="归档房间" data-icon="archive"></button>
+            <button class="icon-button insight-toggle" type="button" id="insight-toggle" title="折叠洞察栏" aria-label="折叠洞察栏" aria-controls="overview-pane" aria-expanded="true" data-icon="panel"></button>
+          </div>
+        </div>
+      </header>
+      <nav class="segments top-segments" aria-label="房间视图">
+        <button type="button" data-view="chat" aria-controls="chat-pane" aria-pressed="true"><span data-icon="chat"></span>消息</button>
+        <button type="button" data-view="members" aria-controls="members-pane" aria-pressed="false"><span data-icon="users"></span>成员</button>
+        <button type="button" data-view="goals" aria-controls="goals-pane" aria-pressed="false"><span data-icon="target"></span>目标</button>
+      </nav>
+      <div class="room-body">
+        <section class="conversation" id="chat-pane" aria-label="群聊记录">
+          <div class="alerts inset" id="alerts" hidden>
+            <div class="lane alert-stack">
+              <section class="authorization" id="external" hidden>
+                <span class="alert-symbol" data-icon="shield"></span>
+                <div class="alert-text"><h3 id="external-title">外部智能体待授权</h3><p id="external-state"></p></div>
+                <button type="button" class="warning-button" id="authorize">桌面授权</button>
+                <span class="approval-action-note" id="external-web-note" hidden></span>
+              </section>
+              <section id="approvals" aria-label="待审批" hidden><div id="approval-items" class="alert-stack"></div></section>
+              <p class="room-notice" id="room-notice" role="status" hidden></p>
+            </div>
+          </div>
+          <div class="timeline inset" id="timeline" tabindex="0" aria-label="消息时间线">
+            <div class="lane">
+              <div class="timeline-top"><button type="button" class="older-button" id="older" hidden><span data-icon="chevron-up"></span>加载较早消息</button></div>
+              <p class="empty-history muted" id="empty-history" hidden>还没有消息</p>
+              <div id="messages" class="message-list" role="log" aria-live="off" aria-label="历史消息"></div>
+              <div id="live" class="message-list" aria-label="正在回复"></div>
+            </div>
+          </div>
+          <div class="composer-wrap inset" id="composer-wrap">
+            <form class="composer lane" id="composer">
+              <textarea id="draft" rows="2" maxlength="12000" aria-label="消息" placeholder="发消息给房间…"></textarea>
+              <div class="composer-bar">
+                <div class="composer-pickers">
+                  <div class="picker"><span data-icon="at"></span><select id="mention" aria-label="提及成员"></select><span data-icon="chevron-down"></span></div>
+                  <div class="picker" id="goal-picker" hidden><span data-icon="target"></span><select id="active-goal" aria-label="关联目标"></select><span data-icon="chevron-down"></span></div>
+                </div>
+                <div class="composer-submit"><span class="shortcut" aria-hidden="true">Enter 发送 · Shift+Enter 换行</span><button type="button" class="primary" id="send"><span data-icon="arrow-up"></span>发送</button></div>
+              </div>
+            </form>
+          </div>
+        </section>
+        <aside class="overview" id="overview-pane" aria-label="房间详情">
+          <header class="overview-header">
+            <h3>房间详情</h3>
+            <nav class="segments insight-segments" aria-label="洞察栏视图">
+              <button type="button" data-view="members" aria-controls="members-pane" aria-pressed="true"><span data-icon="users"></span>成员</button>
+              <button type="button" data-view="goals" aria-controls="goals-pane" aria-pressed="false"><span data-icon="target"></span>目标</button>
+            </nav>
+          </header>
+          <div class="overview-scroll" id="overview-scroll">
+            <section id="members-pane" aria-labelledby="members-title">
+              <div class="overview-title"><h3 id="members-title">职位花名册</h3><span class="muted" id="member-count"></span></div>
+              <div class="member-list" id="members"></div>
+            </section>
+            <section id="goals-pane" aria-labelledby="goals-title" hidden>
+              <div class="overview-title"><h3 id="goals-title">目标与任务</h3><button class="icon-button" type="button" id="add-goal" data-icon="plus" title="新增目标" aria-label="新增目标"></button></div>
+              <div class="board" id="board"></div>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog class="modal" id="setup" aria-labelledby="setup-title">
+  <div class="modal-layout">
+    <header class="modal-header"><h2 id="setup-title">新建房间</h2><button class="icon-button" type="button" data-close="setup" data-icon="x" aria-label="关闭" title="关闭"></button></header>
+    <form class="modal-form" id="settings-form">
+      <div class="modal-body">
+        <div class="room-fields"><label>房间名称<input id="name" maxlength="100" required></label><label>工作目录<input id="cwd" spellcheck="false" maxlength="4096" required></label></div>
+        <fieldset class="mode-field"><legend>协作模式</legend><div class="mode-options">
+          <label class="mode-option"><input class="sr-only" type="radio" name="mode" value="discussion"><span class="mode-icon" data-icon="chat"></span><span><strong>讨论分析</strong><small>多角色交换观点，整理结论。</small></span><span class="mode-check" data-icon="check"></span></label>
+          <label class="mode-option"><input class="sr-only" type="radio" name="mode" value="execution"><span class="mode-icon" data-icon="target"></span><span><strong>任务协作</strong><small>围绕项目目标分派、执行和验收。</small></span><span class="mode-check" data-icon="check"></span></label>
+        </div></fieldset>
+        <div class="limit-fields"><label>最多自动轮次<input id="max-rounds" type="number" min="1" max="30" required></label><label>同时执行上限<input id="concurrency" type="number" min="1" max="4" required></label></div>
+        <div class="editor-toolbar"><h3>职位花名册</h3><div class="editor-actions"><select id="preset" aria-label="成员预设"></select><button class="subtle-button" id="refresh-catalog" type="button" title="刷新模型目录" aria-label="刷新模型目录"><span data-icon="refresh"></span><span>刷新目录</span></button></div></div>
+        <p class="catalog-status muted" id="catalog-status" role="status" hidden></p>
+        <div id="roster" class="member-editor"></div>
+        <button class="subtle-button" type="button" id="add-member"><span data-icon="plus"></span>新增成员</button>
+      </div>
+      <footer class="modal-footer"><p class="dialog-error" id="setup-error" role="alert" hidden></p><div><button class="ghost-button" type="button" data-close="setup">取消</button><button type="button" class="primary" id="save-settings">保存房间</button></div></footer>
+    </form>
+  </div>
+</dialog>
+<dialog class="modal goal-modal" id="goal-dialog" aria-labelledby="goal-dialog-title">
+  <div class="modal-layout">
+    <header class="modal-header"><h2 id="goal-dialog-title">新增目标</h2><button class="icon-button" type="button" data-close="goal-dialog" data-icon="x" aria-label="关闭" title="关闭"></button></header>
+    <form class="modal-form" id="goal-form">
+      <div class="modal-body"><label>目标标题<input id="goal-title" maxlength="120" required></label><label>目标说明<textarea id="goal-description" maxlength="12000" rows="4"></textarea></label></div>
+      <footer class="modal-footer"><p id="goal-error" class="dialog-error" role="alert" hidden></p><div><button class="ghost-button" type="button" data-close="goal-dialog">取消</button><button type="button" class="primary" id="save-goal">保存目标</button></div></footer>
+    </form>
+  </div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const api = window.CodexForge;
+const roomChangedEvent = 'plugin.forge.agent-room.changed';
+const lifetime = new AbortController();
+const engineLabels = { codex: 'Codex', claude: 'Claude Code', grok: 'Grok', dsh: 'DSH' };
+const modeLabels = { discussion: '讨论分析', execution: '任务协作' };
+const approvalLabels = { 'item/commandExecution/requestApproval': '执行命令', 'item/fileChange/requestApproval': '修改文件', 'item/permissions/requestApproval': '权限申请' };
+const statuses = { idle: '空闲', running: '运行中', queued: '排队中', awaiting_approval: '待审批', paused: '已暂停', completed: '已结束', failed: '失败', cancelled: '已取消', stopping: '停止中', stopped: '已停止', archived: '已归档' };
+const icons = {
+  brand: ['M14 9a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9l3-3h6a2 2 0 0 0 2-2z', 'M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v11l-3-3h-2'],
+  plus: ['M12 5v14M5 12h14'], x: ['m18 6-12 12M6 6l12 12'],
+  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  settings: ['M21 4H14m-4 0H3m18 8h-9m-4 0H3m18 8h-5m-4 0H3M14 2v4M8 10v4m8 4v4'],
+  pause: ['M9 5H6v14h3zM18 5h-3v14h3z'], play: ['m8 5 12 7-12 7V5Z'], stop: ['M6 6h12v12H6z'],
+  archive: ['M4 9v11h16V9M3 4h18v5H3zM10 13h4'],
+  rooms: ['M4 6h16M4 12h16M4 18h16'], panel: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16'],
+  folder: ['M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2z'],
+  chat: ['M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z'],
+  target: ['M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0', 'M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0', 'M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0'],
+  shield: ['M12 22s7-3.5 7-10V5l-7-3-7 3v7c0 6.5 7 10 7 10z', 'M12 8v4m0 4h.01'],
+  'chevron-right': ['m9 18 6-6-6-6'], 'chevron-up': ['m6 15 6-6 6 6'], 'chevron-down': ['m6 9 6 6 6-6'],
+  'arrow-up': ['M12 19V5m-6 6 6-6 6 6'], 'arrow-right': ['M5 12h14m-7-7 7 7-7 7'],
+  at: ['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-2.64 6.36'],
+  check: ['m5 12 4 4L19 6'], star: ['m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z'],
+  copy: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2'],
+  refresh: ['M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5m-4 9a9 9 0 0 0 15 1l2-2m0 5v-5h-5'],
+  summary: ['M8 6h8m-8 4h8m-8 4h5M5 3h14v18H5z'], progress: ['M3 12h4l3-6 4 12 3-6h4'],
+};
+const stateBusy = status => ['running', 'paused', 'stopping'].includes(status);
+const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+let rooms = [], presets = [], defaultCwd = '', selected = '', room = null, channelAbort;
+let before = 0, cursor = 0, revision = -1, editor = null, catalogRequest, overviewView = 'members';
+let webMode = false, webApprovals = false, listRefresh;
+let catalog = { models: new Map(), agents: [] };
+const sections = new Map(), pendingButtons = new WeakSet(), goalViews = new Map(), taskViews = new Map();
+const call = (method, args = {}, options) => api.backend.call(method, args, options);
+const roomCall = (method, args = {}, options) => call(method, { ...args, roomId: selected }, options);
+const memberOf = id => room.members.find(member => member.memberId === id);
+
+function node(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of icons[name]) {
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', d); svg.append(path);
+  }
+  return svg;
+}
+function button(text, cls, iconName, iconOnly = false) {
+  const el = node('button', cls); el.type = 'button';
+  if (iconName) el.append(icon(iconName));
+  if (iconOnly) { el.title = text; el.setAttribute('aria-label', text); }
+  else el.append(node('span', '', text));
+  return el;
+}
+function label(text, field, cls) {
+  const el = node('label', cls, text); el.append(field); return el;
+}
+function titled(tag, cls, text) {
+  const el = node(tag, cls, text); el.title = text; return el;
+}
+function alertAt(id, message = '') {
+  const el = $(id); el.hidden = !message;
+  if (el.textContent !== message) el.textContent = message;
+}
+function connection(message, status) {
+  const el = $('connection'); el.dataset.status = status; el.title = message;
+  if (el.firstElementChild.textContent !== message) el.firstElementChild.textContent = message;
+}
+function setDisabled(el, disabled) { el.disabled = disabled || pendingButtons.has(el); }
+function action(fn, el, errorId = 'error') {
+  return async () => {
+    if (el?.disabled) return;
+    alertAt(errorId);
+    if (el) { pendingButtons.add(el); el.disabled = true; }
+    try { await fn(); }
+    catch (error) { alertAt(errorId, error.message || String(error)); }
+    finally {
+      if (el) { pendingButtons.delete(el); el.disabled = false; }
+      if (room) controls();
+    }
+  };
+}
+function bindSave(form, submit, save) {
+  // Forge panels allow scripts but not native form submission.
+  form.onsubmit = event => event.preventDefault();
+  submit.onclick = () => { if (form.reportValidity()) void save(); };
+  form.onkeydown = event => {
+    if (event.key === 'Enter' && !event.isComposing && event.target.matches('input:not([type="radio"])')) {
+      event.preventDefault(); submit.click();
+    }
+  };
+}
+function options(select, values, preferred = select.value) {
+  select.replaceChildren(...values.map(([id, text]) => new Option(text, id)));
+  if (values.some(([id]) => id === preferred)) select.value = preferred;
+}
+function changed(key, value) {
+  const json = JSON.stringify(value);
+  if (sections.get(key) === json) return false;
+  sections.set(key, json);
+  return true;
+}
+function place(parent, children) {
+  const keep = new Set(children);
+  for (const el of [...parent.children]) if (!keep.has(el)) el.remove();
+  let next = parent.firstElementChild;
+  for (const el of children) {
+    if (el !== next) parent.insertBefore(el, next);
+    next = el.nextElementSibling;
+  }
+}
+function avatar(name, id, leader = false) {
+  const el = node('span', 'avatar', Array.from(name.trim())[0] || '·');
+  let hash = 0;
+  for (const char of id) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
+  el.dataset.tone = hash % 6; el.setAttribute('aria-hidden', 'true');
+  if (leader) { const mark = node('span', 'avatar-mark'); mark.append(icon('star')); el.append(mark); }
+  return el;
+}
+function modelLabel(member) {
+  const { engine, model } = member, engineName = engineLabels[engine] || engine;
+  if (!model) return `${engineName} · 默认模型`;
+  if (engine !== 'codex') {
+    const agent = catalog.agents.find(item => item.id === engine);
+    return `${engineName} · ${agent?.models?.find(item => item.id === model)?.name || model}`;
+  }
+  const descriptor = catalog.models.get(model);
+  const alias = /^forge-source\/[a-f0-9]{24}\/([A-Za-z0-9_-]+)$/.exec(model);
+  if (!alias) return `${engineName} · ${descriptor?.displayName || model}`;
+  let name = descriptor?.displayName;
+  if (!name) {
+    try { name = new TextDecoder().decode(Uint8Array.from(atob(alias[1].replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0))); }
+    catch { name = model; }
+  }
+  return `${descriptor?.source?.name || 'API Key'} · ${name}`;
+}
+function matchForgeTheme() {
+  const root = document.documentElement;
+  if (!getComputedStyle(root).getPropertyValue('--forge-background').trim()) { root.style.colorScheme = ''; return; }
+  // The bridge injects colors independently of the OS color-scheme preference.
+  const ctx = node('canvas').getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = getComputedStyle(document.body).backgroundColor; ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+  root.style.colorScheme = a >= 128 ? (.2126 * r + .7152 * g + .0722 * b < 127 ? 'dark' : 'light') : '';
+}
+function inline(parent, text, depth = 0) {
+  if (depth === 6) { parent.append(text); return; }
+  const tokens = /(?<!`)(`+)([^`\n]+)\1(?!`)|(?<!\*)(\*{1,3})(?=[^*\s])([^*\n]+?)(?<=\S)\3(?!\*)|(?<![\w_])(_{1,3})(?=[^_\s])([^_\n]+?)(?<=\S)\5(?![\w_])/g;
+  let end = 0;
+  for (const match of text.matchAll(tokens)) {
+    parent.append(text.slice(end, match.index));
+    if (match[1]) parent.append(node('code', '', match[2]));
+    else {
+      const marks = match[3] || match[5], content = match[4] || match[6];
+      const el = node(marks.length === 1 ? 'em' : 'strong');
+      const inside = marks.length === 3 ? el.appendChild(node('em')) : el;
+      inline(inside, content, depth + 1); parent.append(el);
+    }
+    end = match.index + match[0].length;
+  }
+  parent.append(text.slice(end));
+}
+async function copyCode(trigger, code) {
+  let copied = false;
+  try {
+    if (navigator.clipboard && document.featurePolicy?.allowsFeature('clipboard-write')) {
+      await navigator.clipboard.writeText(code.textContent); copied = true;
+    }
+  } catch { /* Opaque-origin panels may fall back to the selection-based copy command. */ }
+  if (!copied) {
+    const proxy = node('textarea', 'copy-proxy'); proxy.value = code.textContent;
+    proxy.readOnly = true; proxy.tabIndex = -1;
+    (trigger.closest('dialog') || document.body).append(proxy); proxy.select();
+    try { copied = document.execCommand('copy'); } catch { /* Leave the code selected for manual copy. */ }
+    proxy.remove(); trigger.focus({ preventScroll: true });
+  }
+  if (!copied) {
+    const range = document.createRange(); range.selectNodeContents(code);
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+  }
+  const feedback = trigger.lastElementChild;
+  feedback.textContent = copied ? '已复制' : '已选中';
+  trigger.title = copied ? '已复制代码' : '按 Ctrl+C 或 ⌘C 复制';
+  setTimeout(() => { feedback.textContent = '复制'; trigger.title = '复制代码'; }, 1700);
+}
+function codeBlock(text, language) {
+  const wrap = node('div', 'md-code'), bar = node('div', 'md-code-header');
+  const pre = node('pre'), code = node('code', '', text);
+  const copy = button('复制', 'copy-button', 'copy'); copy.title = '复制代码';
+  copy.onclick = () => void copyCode(copy, code);
+  bar.append(node('span', '', language || '文本'), copy); pre.append(code); wrap.append(bar, pre);
+  return wrap;
+}
+const fenceLine = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`~]*)/;
+const headingLine = /^ {0,3}(#{1,6})[ \t]+(.+)$/;
+const listLine = /^ {0,3}(?:(\d{1,9})[.)]|[-+*])[ \t]+(.*)$/;
+const quoteLine = /^ {0,3}>[ \t]?/;
+const ruleLine = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+function markdown(text, depth = 0) {
+  const wrap = node('div', 'md');
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    const fence = line.match(fenceLine), heading = line.match(headingLine), item = line.match(listLine);
+    if (fence) {
+      const closeFence = new RegExp(`^ {0,3}${fence[1][0]}{${fence[1].length},}[ \\t]*$`);
+      const start = ++i;
+      while (i < lines.length && !closeFence.test(lines[i])) i++;
+      wrap.append(codeBlock(lines.slice(start, i).join('\n'), fence[2])); i++;
+    } else if (heading) {
+      // Message headings sit below the room title in the document outline.
+      const el = node(`h${Math.min(heading[1].length + 2, 6)}`);
+      inline(el, heading[2].replace(/\s+#+\s*$/, '')); wrap.append(el); i++;
+    } else if (ruleLine.test(line)) { wrap.append(node('hr')); i++; }
+    else if (quoteLine.test(line) && depth < 8) {
+      const quote = node('blockquote'), group = [];
+      while (i < lines.length && quoteLine.test(lines[i])) group.push(lines[i++].replace(quoteLine, ''));
+      quote.append(markdown(group.join('\n'), depth + 1)); wrap.append(quote);
+    } else if (item) {
+      const ordered = item[1] !== undefined, list = node(ordered ? 'ol' : 'ul');
+      if (ordered) list.start = Number(item[1]);
+      while (i < lines.length && !ruleLine.test(lines[i])) {
+        const entry = lines[i].match(listLine);
+        if (!entry || (entry[1] !== undefined) !== ordered) break;
+        const li = node('li'); inline(li, entry[2]); list.append(li); i++;
+      }
+      wrap.append(list);
+    } else {
+      const start = i++;
+      while (i < lines.length && lines[i].trim() && ![fenceLine, headingLine, listLine, quoteLine, ruleLine].some(re => re.test(lines[i]))) i++;
+      const p = node('p'); inline(p, lines.slice(start, i).join('\n')); wrap.append(p);
+    }
+  }
+  return wrap;
+}
+function leaderBadge() { return node('span', 'leader-badge', '领导'); }
+function messageEntry(message, live) {
+  const article = node('article', 'message'); article.dataset.kind = message.kind;
+  if (message.seq) article.dataset.seq = message.seq;
+  if (message.kind === 'notice') { article.append(node('span', 'notice-chip', message.text)); return article; }
+  const user = message.kind === 'user', member = user ? null : memberOf(message.memberId);
+  const name = message.name || member?.name || '成员';
+  if (!user) article.append(avatar(name, message.memberId || name, member?.leader));
+  const main = node('div', 'message-main'), head = node('div', 'message-head'), body = node('div', 'message-body');
+  head.append(node('strong', '', name));
+  if (member?.leader) head.append(leaderBadge());
+  if (member) head.append(node('span', 'identity', `${member.title} · ${modelLabel(member)}`));
+  const target = message.target === 'all' ? '全体' : memberOf(message.target)?.name;
+  if (target) head.append(node('span', '', `@${target}`));
+  if (message.at) {
+    const date = new Date(message.at), time = titled('time', '', timeFormat.format(date));
+    time.dateTime = date.toISOString(); time.title = date.toLocaleString('zh-CN'); head.append(time);
+  }
+  if (live) {
+    const progress = node('div', 'live-label'); progress.dataset.status = live.status;
+    const text = live.status === 'awaiting_approval'
+      ? webApprovals && member?.engine === 'codex' ? '等待审批…' : '等待桌面审批…'
+      : message.text ? '正在回复…' : '正在思考…';
+    progress.append(node('span', 'dot'), node('span', '', text)); body.append(progress);
+  } else if (['progress', 'summary'].includes(message.kind)) {
+    const progress = message.kind === 'progress';
+    body.classList.add('message-card'); body.dataset.variant = message.kind;
+    const header = node('div', 'message-card-label');
+    header.append(icon(message.kind), node('span', '', progress ? '进度更新' : room.mode === 'discussion' ? '最终结论' : '阶段总结'));
+    body.append(header);
+  }
+  if (message.text) body.append(markdown(message.text));
+  main.append(head, body); article.append(main);
+  return article;
+}
+const roomButtons = new Map();
+let followTimeline = true;
+function roomMenu(open) {
+  $('app').dataset.roomMenu = open ? 'open' : 'closed';
+  $('room-menu').setAttribute('aria-expanded', String(open));
+}
+function archiveGroup(open) {
+  $('archive-toggle').setAttribute('aria-expanded', String(open));
+  $('archived-rooms').hidden = !open;
+}
+function paintRooms() {
+  if (!changed('rooms', [selected, rooms.map(({ id, name, mode, status }) => [id, name, mode, status])])) return;
+  const active = [], archived = [], ids = new Set(rooms.map(item => item.id));
+  for (const id of roomButtons.keys()) if (!ids.has(id)) roomButtons.delete(id);
+  for (const item of rooms) {
+    let el = roomButtons.get(item.id);
+    if (!el) {
+      el = node('button', 'room-item'); el.type = 'button';
+      el.append(node('span', 'dot'), node('span', 'room-title ellipsis'), node('span', 'mode-chip'));
+      el.onclick = action(async () => { roomMenu(false); await selectRoom(item.id); });
+      roomButtons.set(item.id, el);
+    }
+    if (item.status === 'archived' && item.id === selected && (el.dataset.status !== 'archived' || !el.hasAttribute('aria-current'))) archiveGroup(true);
+    el.dataset.status = item.status;
+    if (item.id === selected) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+    el.children[1].textContent = item.name;
+    el.children[2].textContent = item.mode === 'execution' ? '任务' : '讨论';
+    el.title = `${item.name} · ${modeLabels[item.mode]} · ${statuses[item.status] || item.status}`;
+    (item.status === 'archived' ? archived : active).push(el);
+  }
+  place($('rooms'), active); place($('archived-rooms'), archived);
+  $('room-count').textContent = active.length; $('archive-count').textContent = archived.length;
+  $('no-rooms').hidden = active.length > 0; $('archived-section').hidden = !archived.length;
+}
+function setView(view) {
+  const previous = overviewView;
+  if (view !== 'chat') overviewView = view;
+  $('workspace').dataset.view = view;
+  $('members-pane').hidden = overviewView !== 'members'; $('goals-pane').hidden = overviewView !== 'goals';
+  for (const el of document.querySelectorAll('.segments [data-view]')) {
+    const active = el.closest('.top-segments') ? view : overviewView;
+    el.setAttribute('aria-pressed', String(active === el.dataset.view));
+  }
+  if (previous !== overviewView) $('overview-scroll').scrollTop = 0;
+  if (view === 'chat' && followTimeline) $('timeline').scrollTop = $('timeline').scrollHeight;
+}
+function paintMembers() {
+  if (!changed('members', room.members)) return;
+  $('member-count').textContent = `${room.members.length} 人`;
+  $('members').replaceChildren(...room.members.map(member => {
+    const card = node('button', 'member-card'); card.type = 'button'; card.value = member.memberId;
+    card.title = `提及 ${member.name} · ${member.title}`;
+    const body = node('span', 'member-copy'), name = node('span', 'member-name');
+    name.append(titled('strong', 'ellipsis', member.name));
+    if (member.leader) name.append(leaderBadge());
+    body.append(name, titled('span', 'member-title ellipsis', member.title), titled('span', 'model-tag ellipsis', modelLabel(member)));
+    const status = node('span', 'member-status'); status.dataset.status = member.status;
+    status.append(node('span', 'dot'), node('span', '', statuses[member.status] || member.status));
+    card.append(avatar(member.name, member.memberId), body, status);
+    card.onclick = () => { $('mention').value = member.memberId; setView('chat'); $('draft').focus({ preventScroll: true }); };
+    return card;
+  }));
+}
+function controls() {
+  const { status, mode } = room, archived = status === 'archived', stopping = status === 'stopping';
+  const settingsLocked = archived || stateBusy(status);
+  setDisabled($('settings'), settingsLocked);
+  if ($('setup').open && editor?.roomId === room.id) setDisabled($('save-settings'), settingsLocked);
+  $('pause').hidden = status === 'paused'; setDisabled($('pause'), status !== 'running');
+  $('resume').hidden = status !== 'paused'; setDisabled($('resume'), status !== 'paused');
+  setDisabled($('stop'), !['running', 'paused'].includes(status));
+  setDisabled($('archive'), archived || stopping);
+  $('composer-wrap').hidden = archived;
+  $('draft').disabled = stopping; $('mention').disabled = stopping;
+  $('active-goal').disabled = stateBusy(status);
+  setDisabled($('send'), archived || stopping || !($('draft').value.trim()) || (mode === 'execution' && !$('active-goal').value));
+  setDisabled($('add-goal'), archived || stopping);
+  setDisabled($('save-goal'), archived || stopping);
+  setDisabled($('authorize'), webMode || archived || stopping || !!room.live.length);
+  $('authorize').title = room.live.length && !stopping ? '活跃成员结束后可调整授权' : '';
+  for (const el of $('approval-items').querySelectorAll('.approval-review')) setDisabled(el, archived || stopping);
+  for (const el of $('members').children) el.disabled = archived || stopping;
+  $('older').hidden = !before;
+}
+function paintAlerts() {
+  const { approvals, external, notice, status } = room;
+  const showExternal = !!external && status !== 'archived';
+  $('external').hidden = !showExternal; $('approvals').hidden = !approvals.length;
+  $('alerts').hidden = !showExternal && !approvals.length && !notice;
+  alertAt('room-notice', notice || '');
+  if (showExternal && changed('external', [webMode, external])) {
+    $('external').dataset.authorized = external.authorized;
+    $('external-title').textContent = external.authorized ? '外部智能体已授权' : '外部智能体待授权';
+    $('external-state').textContent = external.engines.map(id => engineLabels[id] || id).join(' · ');
+    $('authorize').textContent = external.authorized ? '检查授权' : '桌面授权';
+    $('authorize').hidden = webMode;
+    $('external-web-note').hidden = !webMode;
+    $('external-web-note').textContent = external.authorized ? '授权由桌面端管理' : '请在桌面端授权';
+  }
+  if (!changed('approvals', [webMode, webApprovals, approvals])) return;
+  const opened = new Set([...$('approval-items').children].filter(el => !el.lastElementChild.hidden).map(el => el.dataset.key));
+  $('approval-items').replaceChildren(...approvals.map((item, index) => {
+    const card = node('article', 'approval-card'), head = node('div', 'approval-head'), info = node('div', 'alert-text');
+    card.dataset.key = `${item.workId}:${item.id}`;
+    const symbol = node('span', 'alert-symbol'); symbol.append(icon('shield'));
+    const title = item.engine === 'native' ? approvalLabels[item.title] || item.title : item.title;
+    info.append(node('strong', '', `${memberOf(item.memberId)?.name || '成员'} · ${title}`), node('p', '', '待审批'));
+    const detail = node('pre', 'approval-detail', item.detail);
+    detail.id = `approval-detail-${index}`; detail.hidden = !opened.has(card.dataset.key);
+    const disclosure = button('审批详情', 'icon-button approval-disclosure', 'chevron-right', true);
+    disclosure.hidden = !item.detail;
+    disclosure.setAttribute('aria-controls', detail.id); disclosure.setAttribute('aria-expanded', String(!detail.hidden));
+    disclosure.onclick = () => { detail.hidden = !detail.hidden; disclosure.setAttribute('aria-expanded', String(!detail.hidden)); };
+    head.append(symbol, info, disclosure);
+    if (item.engine === 'native' && (!webMode || webApprovals)) {
+      const review = button(webMode ? '审阅审批' : '在桌面审阅', 'warning-button approval-review');
+      review.onclick = webMode
+        ? () => window.parent.postMessage({ forgeAgentRoomReview: { roomId: selected, approvalId: item.id } }, '*')
+        : action(() => roomCall('reviewApproval', { workId: item.workId, approvalId: item.id }, { timeoutMs: 600000 }), review);
+      head.append(review);
+    } else head.append(node('span', 'approval-action-note', item.engine === 'native' ? '请在桌面端审批' : '桌面审批队列待处理'));
+    card.append(head, detail); return card;
+  }));
+}
+function makeGoal() {
+  const root = node('section', 'goal'), head = node('div', 'goal-head');
+  const title = node('strong'), percent = node('span', 'goal-percent'), summary = node('p', 'goal-summary');
+  const track = node('div', 'goal-track'), fill = node('span', 'goal-fill'), list = node('div', 'goal-tasks');
+  head.append(title, percent); track.append(fill);
+  track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100');
+  root.append(head, track, summary, list);
+  return { root, title, percent, track, fill, summary, list };
+}
+function makeTask(id) {
+  const root = node('article', 'task-card'), trigger = node('button', 'task-trigger'); trigger.type = 'button';
+  const title = node('strong'), status = node('span', 'task-status'), panel = node('div', 'task-disclosure');
+  const clip = node('div', 'task-clip'), detail = node('div', 'task-detail');
+  panel.id = `task-detail-${id}`; panel.inert = true;
+  trigger.setAttribute('aria-controls', panel.id); trigger.setAttribute('aria-expanded', 'false');
+  trigger.append(title, status, icon('chevron-right')); clip.append(detail); panel.append(clip); root.append(trigger, panel);
+  const view = { root, title, status, detail, open: false, request: 0 };
+  trigger.onclick = () => {
+    view.open = !view.open; panel.inert = !view.open; trigger.setAttribute('aria-expanded', String(view.open));
+    if (view.open) void loadTask(id, view);
+  };
+  return view;
+}
+async function loadTask(id, view) {
+  const signal = channelAbort.signal, request = ++view.request;
+  if (!view.detail.childNodes.length) view.detail.append(node('p', 'muted', '正在加载…'));
+  try {
+    const info = await roomCall('read', { view: 'task', taskId: id }, { signal });
+    if (signal.aborted || request !== view.request) return;
+    const pieces = [];
+    for (const [name, text] of [['负责人', info.memberName], ['任务要求', info.text], ['验收标准', info.acceptance], ['错误', info.error], ['产出', info.output]]) {
+      if (!text) continue;
+      const section = node('section', name === '错误' ? 'task-error' : '');
+      section.append(node('h4', '', name), markdown(text)); pieces.push(section);
+    }
+    view.detail.replaceChildren(...pieces);
+  } catch (error) {
+    if (!signal.aborted && request === view.request) view.detail.replaceChildren(node('p', 'task-error', error.message));
+  }
+}
+function paintBoard() {
+  if (!changed('board', [room.goals, room.tasks])) return;
+  const board = $('board'), goals = new Set(room.goals.map(goal => goal.id)), tasks = new Set(room.tasks.map(task => task.id));
+  for (const id of goalViews.keys()) if (!goals.has(id)) goalViews.delete(id);
+  for (const id of taskViews.keys()) if (!tasks.has(id)) taskViews.delete(id);
+  if (!room.goals.length) { board.replaceChildren(node('p', 'muted board-empty', '暂无目标')); return; }
+  const byGoal = new Map();
+  for (const task of room.tasks) {
+    if (!byGoal.has(task.goalId)) byGoal.set(task.goalId, []);
+    byGoal.get(task.goalId).push(task);
+  }
+  const views = room.goals.map(goal => {
+    if (!goalViews.has(goal.id)) goalViews.set(goal.id, makeGoal());
+    const view = goalViews.get(goal.id), percent = Math.min(100, Math.max(0, goal.progress));
+    view.title.textContent = goal.title; view.percent.textContent = `${percent}%`;
+    view.track.dataset.status = goal.status;
+    view.track.setAttribute('aria-label', goal.title); view.track.setAttribute('aria-valuenow', percent);
+    view.fill.style.width = `${percent}%`; view.summary.textContent = goal.summary || ''; view.summary.hidden = !goal.summary;
+    place(view.list, (byGoal.get(goal.id) || []).toReversed().map(item => {
+      if (!taskViews.has(item.id)) taskViews.set(item.id, makeTask(item.id));
+      const task = taskViews.get(item.id);
+      task.title.textContent = item.title; task.status.textContent = item.status === 'completed' ? '已完成' : statuses[item.status] || item.status;
+      if (task.open && task.root.dataset.status !== item.status) void loadTask(item.id, task);
+      task.root.dataset.status = item.status;
+      return task.root;
+    }));
+    return view.root;
+  });
+  place(board, views);
+}
+const nearBottom = el => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+function paint(snapshot, messages) {
+  const timeline = $('timeline');
+  const scroll = timeline.clientHeight ? nearBottom(timeline) : followTimeline;
+  room = snapshot;
+  $('room-loading').hidden = true; $('empty').hidden = true; $('workspace').hidden = false;
+  $('room-name').textContent = room.name; $('room-name').title = room.name;
+  $('room-mode').textContent = modeLabels[room.mode];
+  $('room-path').textContent = room.cwd; $('room-path').title = room.cwd;
+  const stateLabel = statuses[room.status] || room.status;
+  $('room-state').dataset.status = room.status;
+  if ($('room-status-text').textContent !== stateLabel) $('room-status-text').textContent = stateLabel;
+  $('round').textContent = `第 ${room.round}/${room.maxRounds} 轮`;
+  paintAlerts(); paintMembers(); paintBoard();
+  if (changed('mention', room.members.map(member => [member.memberId, member.name, member.title]))) {
+    options($('mention'), [['', '提及成员'], ['all', '@全体'], ...room.members.map(member => [member.memberId, `@${member.name} · ${member.title}`])]);
+  }
+  const busy = stateBusy(room.status);
+  $('goal-picker').hidden = room.mode !== 'execution';
+  if (changed('select-goal', [busy, room.goalId, room.goals.map(({ id, title, status }) => [id, title, status])])) {
+    const goals = room.goals.filter(goal => busy ? goal.id === room.goalId : goal.status === 'open');
+    const picker = $('active-goal');
+    options(picker, [['', '关联目标'], ...goals.map(goal => [goal.id, goal.title])], busy ? room.goalId : picker.value);
+  }
+  $('messages').append(...messages.map(message => messageEntry(message)));
+  if (changed('live', room.live)) $('live').replaceChildren(...room.live.map(item => messageEntry({ kind: 'agent', memberId: item.memberId, text: item.text }, item)));
+  $('empty-history').hidden = !!($('messages').childElementCount || room.live.length);
+  const item = rooms.find(item => item.id === room.id);
+  if (item) Object.assign(item, { name: room.name, mode: room.mode, status: room.status, updatedAt: room.updatedAt });
+  paintRooms(); controls();
+  if (scroll) timeline.scrollTop = timeline.scrollHeight;
+}
+function useWebMode() {
+  webMode = true;
+  document.documentElement.dataset.environment = 'web';
+  if (room) { paintAlerts(); controls(); }
+}
+function acceptRoomEvent(value) {
+  if (revision !== value.room.revision || value.messages.length || room.notice !== value.room.notice || room.status !== value.room.status) {
+    paint(value.room, value.messages);
+  }
+  revision = value.room.revision; cursor = value.messageCursor;
+  connection('已连接', 'running');
+}
+function reconnectDelay(signal) {
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, 850);
+    signal.addEventListener('abort', done, { once: true });
+    if (signal.aborted) done();
+  });
+}
+async function watchWeb(id, signal) {
+  let poll;
+  const abort = () => poll?.abort();
+  const unsubscribe = api.events.on(roomChangedEvent, change => {
+    if (change?.roomId === id && Number.isSafeInteger(change.revision) && change.revision > revision) abort();
+  });
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    while (!signal.aborted) {
+      poll = new AbortController();
+      try {
+        const value = await call('events', { roomId: id, after: revision, since: cursor }, { signal: poll.signal, timeoutMs: 15000 });
+        if (!signal.aborted && !poll.signal.aborted) acceptRoomEvent(value);
+      } catch (error) {
+        if (!signal.aborted && !poll.signal.aborted) {
+          connection(error.code === 'PLUGIN_DISABLED' ? '插件已停用' : '正在重连', 'paused');
+          await reconnectDelay(signal);
+        }
+      }
+    }
+  } finally { unsubscribe?.(); signal.removeEventListener('abort', abort); }
+}
+async function watchDesktop(id, signal) {
+  while (!signal.aborted) {
+    let stream;
+    try {
+      stream = api.backend.channel('events', { roomId: id, after: -1, since: cursor }, { signal, timeoutMs: 15000 });
+      while (!signal.aborted) {
+        const { value, done } = await stream.next();
+        if (done || signal.aborted) break;
+        acceptRoomEvent(value);
+        await stream.send({ roomId: id, after: revision, since: cursor });
+      }
+      if (!signal.aborted) connection('正在重连', 'paused');
+    } catch (error) {
+      if (!signal.aborted && error.code === 'DESKTOP_ONLY') { useWebMode(); break; }
+      if (!signal.aborted) connection(error.code === 'PLUGIN_DISABLED' ? '插件已停用' : '正在重连', 'paused');
+    } finally { await stream?.dispose().catch(() => {}); }
+    await reconnectDelay(signal);
+  }
+  if (webMode && !signal.aborted) await watchWeb(id, signal);
+}
+async function selectRoom(id, force = false) {
+  if (!force && selected === id && room) return;
+  channelAbort?.abort();
+  const signal = (channelAbort = new AbortController()).signal;
+  selected = id; room = null; sections.clear(); goalViews.clear(); taskViews.clear();
+  paintRooms();
+  $('workspace').hidden = true; $('empty').hidden = true; $('room-loading').hidden = false;
+  try {
+    const packet = await call('read', { roomId: id }, { signal });
+    if (signal.aborted) return;
+    before = packet.before; cursor = packet.messageCursor; revision = packet.room.revision;
+    for (const list of ['messages', 'live', 'approval-items', 'mention', 'active-goal']) $(list).replaceChildren();
+    $('draft').value = ''; followTimeline = true; overviewView = 'members'; setView('chat');
+    paint(packet.room, packet.messages); $('timeline').scrollTop = $('timeline').scrollHeight;
+    void (webMode ? watchWeb(id, signal) : watchDesktop(id, signal));
+  } catch (error) {
+    if (!signal.aborted) { $('room-loading').hidden = true; $('empty').hidden = false; throw error; }
+  }
+}
+async function refreshRooms() {
+  const result = await call('rooms', {}, { signal: lifetime.signal });
+  if (lifetime.signal.aborted) return;
+  ({ rooms, presets, defaultCwd } = result);
+  $('empty-title').textContent = rooms.length ? '选择或创建房间' : '创建你的第一个房间';
+  paintRooms();
+  $('presets').replaceChildren(...presets.map(preset => {
+    const card = node('button', 'preset-card'); card.type = 'button';
+    const head = node('span', 'preset-heading'), roles = node('span', 'preset-roles');
+    head.append(node('strong', '', preset.name), icon('arrow-right'));
+    for (const [title] of preset.roles) roles.append(node('small', '', title));
+    card.append(head, roles); card.onclick = action(() => openEditor('', preset), card);
+    return card;
+  }));
+  setDisabled($('new-room'), false); setDisabled($('blank-room'), false);
+  connection('已连接', 'running');
+}
+function draftMember(fields = {}) {
+  return { name: '', title: '', engine: 'codex', leader: false, model: '', effort: '', serviceTier: '', roleInstructions: '', ...fields };
+}
+function applyPreset(preset) {
+  editor.members = preset.roles.map(([title, roleInstructions], i) => draftMember({ name: title, title, roleInstructions, leader: i === 0 }));
+  renderEditor();
+}
+async function openEditor(roomId, preset) {
+  if (!api || $('setup').open) return;
+  const current = roomId ? await call('read', { roomId, view: 'settings' }) : { name: '', cwd: defaultCwd, mode: 'discussion', maxRounds: 12, concurrency: 2, members: [draftMember({ leader: true })] };
+  if (roomId && (room?.id !== roomId || stateBusy(room.status) || room.status === 'archived')) return;
+  editor = { ...current, roomId, rows: [] };
+  $('setup-title').textContent = roomId ? '房间设置' : '新建房间';
+  $('name').value = preset?.name || current.name; $('cwd').value = current.cwd;
+  $('max-rounds').value = current.maxRounds; $('concurrency').value = current.concurrency;
+  document.querySelector(`input[name="mode"][value="${current.mode}"]`).checked = true;
+  options($('preset'), [['', '套用成员预设'], ...presets.map(item => [item.id, item.name])], '');
+  if (preset) applyPreset(preset); else renderEditor();
+  setDisabled($('save-settings'), false);
+  alertAt('setup-error'); $('setup').showModal(); $('name').focus({ preventScroll: true });
+  void loadCatalog();
+}
+async function loadCatalog() {
+  catalogRequest?.abort();
+  const { signal } = (catalogRequest = new AbortController());
+  alertAt('catalog-status', '正在读取模型目录…');
+  try {
+    const cwd = $('cwd').value.trim() || undefined, requestOptions = { signal, timeoutMs: 90000 };
+    let page = await call('catalog', { cwd }, requestOptions);
+    const agents = page.agents, models = new Map(), errors = new Set(), cursors = new Set();
+    for (;;) {
+      if (signal.aborted) return;
+      for (const model of page.models) models.set(model.model, model);
+      for (const error of page.errors || []) errors.add(error);
+      catalog = { agents, models };
+      for (const row of editor.rows) paintMemberChoices(row);
+      if (!page.cursor || cursors.has(page.cursor)) break;
+      cursors.add(page.cursor);
+      page = await call('catalog', { cwd, cursor: page.cursor }, requestOptions);
+    }
+    alertAt('catalog-status', [...errors].join('；'));
+  } catch (error) { if (!signal.aborted) alertAt('catalog-status', error.message); }
+}
+function leaderControls() {
+  for (const { member, leader } of editor.rows) {
+    leader.checked = member.leader; leader.disabled = member.engine !== 'codex';
+  }
+}
+function promoteAvailable() {
+  if (editor.members.some(member => member.leader)) return;
+  const next = editor.members.find(member => member.engine === 'codex');
+  if (next) next.leader = true;
+}
+function paintMemberChoices({ member, fields }) {
+  const native = member.engine === 'codex', agent = catalog.agents.find(item => item.id === member.engine);
+  const descriptors = native ? [...catalog.models.values()] : agent?.models || [];
+  const chosen = descriptors.find(item => (native ? item.model : item.id) === (member.model || agent?.defaultModel));
+  const models = descriptors.map(item => native ? [item.model, `${item.displayName} · ${item.source.kind === 'native' ? '原生' : item.source.name}`] : [item.id, item.name]);
+  const engines = Object.entries(engineLabels).map(([id, name]) => [id, catalog.agents.find(agent => agent.id === id)?.available === false ? `${name} · 未检测到` : name]);
+  const pairs = items => (items || []).map(value => [value, value]);
+  function update(key, choices, emptyLabel) {
+    const select = fields[key], active = member[key] || '';
+    const available = emptyLabel ? [['', emptyLabel], ...choices] : [...choices];
+    if (active && !available.some(([id]) => id === active)) available.push([active, `${key === 'model' ? modelLabel(member) : active} · 已保存`]);
+    if (available.length !== select.options.length || available.some(([id, text], i) => id !== select.options[i].value || text !== select.options[i].text)) {
+      options(select, available, active);
+    } else if (select.value !== active) select.value = active;
+  }
+  update('engine', engines);
+  update('model', models, agent?.defaultModel || '宿主默认');
+  update('effort', pairs(chosen?.reasoningEfforts || agent?.reasoningEfforts), agent?.defaultReasoningEffort || '默认');
+  update('serviceTier', pairs(chosen?.serviceTiers), native ? '默认' : '不适用');
+  fields.serviceTier.disabled = !native;
+}
+function renderEditor(focusIndex) {
+  const textFields = [['name', '显示名', 60], ['title', '职位头衔', 80], ['roleInstructions', '职位说明书', 16000]];
+  const selectFields = [['engine', '引擎'], ['model', '模型'], ['effort', '思考档位'], ['serviceTier', '速度档位']];
+  editor.rows = editor.members.map((member, index) => {
+    const card = node('section', 'crew'), head = node('div', 'crew-head'), grid = node('div', 'member-fields');
+    const profile = node('div', 'crew-profile'), name = node('strong', 'ellipsis'), title = node('small', 'muted ellipsis');
+    profile.append(name, title);
+    let preview = avatar(member.name, member.memberId || `draft-${index}`);
+    const paintIdentity = () => {
+      name.textContent = member.name.trim() || `职位 ${index + 1}`; name.title = name.textContent;
+      title.textContent = member.title.trim() || '未填写头衔'; title.title = title.textContent;
+      const next = avatar(member.name, member.memberId || `draft-${index}`);
+      preview.replaceWith(next); preview = next;
+    };
+    const leader = node('input', 'sr-only'); leader.type = 'radio'; leader.name = 'leader';
+    leader.onchange = () => { for (const item of editor.members) item.leader = item === member; leaderControls(); };
+    const leaderSwitch = node('label', 'switch');
+    leaderSwitch.append(leader, node('span', 'switch-track'), node('span', '', '设为领导'));
+    const duplicate = button('复制此成员', 'icon-button', 'copy', true);
+    duplicate.disabled = editor.members.length >= 12;
+    duplicate.onclick = () => {
+      const { memberId, ...fields } = member;
+      const suffix = '（副本）', name = fields.name ? fields.name.slice(0, 60 - suffix.length) + suffix : '';
+      editor.members.splice(index + 1, 0, { ...fields, name, leader: false }); renderEditor(index + 1);
+    };
+    const remove = button('删除成员', 'icon-button danger-button', 'x', true);
+    remove.disabled = editor.members.length === 1;
+    remove.onclick = () => { editor.members.splice(index, 1); promoteAvailable(); renderEditor(Math.min(index, editor.members.length - 1)); };
+    const actions = node('div', 'crew-actions'); actions.append(leaderSwitch, duplicate, remove);
+    head.append(preview, profile, actions);
+    const fields = {};
+    for (const [key, text, max] of textFields) {
+      const multiline = key === 'roleInstructions', field = node(multiline ? 'textarea' : 'input');
+      field.maxLength = max; field.value = member[key] || ''; field.required = !multiline;
+      if (multiline) field.rows = 2;
+      field.oninput = () => { member[key] = field.value; if (!multiline) paintIdentity(); };
+      fields[key] = field;
+      if (!multiline) grid.append(label(text, field));
+    }
+    const row = { member, leader, fields, card };
+    for (const [key, text] of selectFields) {
+      const field = node('select'); fields[key] = field;
+      field.onchange = () => {
+        member[key] = field.value;
+        if (key === 'engine' || key === 'model') {
+          if (key === 'engine') member.model = '';
+          member.effort = ''; member.serviceTier = '';
+          if (member.engine !== 'codex') member.leader = false;
+          promoteAvailable(); leaderControls(); paintMemberChoices(row);
+        }
+      };
+      grid.append(label(text, field));
+    }
+    card.append(head, grid, label('职位说明书', fields.roleInstructions));
+    paintIdentity(); paintMemberChoices(row);
+    return row;
+  });
+  $('roster').replaceChildren(...editor.rows.map(row => row.card));
+  leaderControls(); $('add-member').disabled = editor.rows.length >= 12;
+  editor.rows[focusIndex]?.fields.name.focus();
+}
+
+for (const el of document.querySelectorAll('[data-icon]')) el.append(icon(el.dataset.icon));
+for (const el of document.querySelectorAll('[data-close]')) el.onclick = () => $(el.dataset.close).close();
+for (const el of document.querySelectorAll('.segments [data-view]')) el.onclick = () => setView(el.dataset.view);
+$('archive-toggle').onclick = () => archiveGroup($('archived-rooms').hidden);
+$('room-menu').onclick = () => {
+  const open = $('app').dataset.roomMenu !== 'open';
+  roomMenu(open);
+  if (open) $('room-rail').focus();
+};
+function closeRoomMenu() { roomMenu(false); $('room-menu').focus(); }
+$('room-scrim').onclick = closeRoomMenu;
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('app').dataset.roomMenu === 'open' && !document.querySelector('dialog[open]')) closeRoomMenu();
+});
+$('insight-toggle').onclick = () => {
+  const collapsed = $('workspace').dataset.insights !== 'closed';
+  $('workspace').dataset.insights = collapsed ? 'closed' : 'open';
+  const el = $('insight-toggle'), label = collapsed ? '展开洞察栏' : '折叠洞察栏';
+  el.setAttribute('aria-expanded', String(!collapsed)); el.setAttribute('aria-label', label); el.title = label;
+  if (followTimeline) $('timeline').scrollTop = $('timeline').scrollHeight;
+};
+for (const id of ['new-room', 'blank-room']) $(id).onclick = action(() => openEditor(''), $(id));
+$('settings').onclick = action(() => openEditor(selected), $('settings'));
+$('preset').onchange = () => {
+  const preset = presets.find(item => item.id === $('preset').value);
+  if (preset) applyPreset(preset);
+  $('preset').value = '';
+};
+$('add-member').onclick = () => {
+  editor.members.push(draftMember()); promoteAvailable(); renderEditor(editor.members.length - 1);
+};
+$('refresh-catalog').onclick = loadCatalog; $('cwd').onchange = loadCatalog;
+$('setup').onclose = () => catalogRequest?.abort();
+const saveSettings = action(async () => {
+  const current = editor;
+  if (!current.members.some(member => member.leader && member.engine === 'codex')) throw new Error('请选择一名 Codex 成员担任领导');
+  const updated = await call('configure', {
+    roomId: current.roomId || undefined, name: $('name').value, cwd: $('cwd').value,
+    mode: document.querySelector('input[name="mode"]:checked').value,
+    maxRounds: $('max-rounds').valueAsNumber, concurrency: $('concurrency').valueAsNumber, members: current.members,
+  });
+  if (editor === current) $('setup').close();
+  roomMenu(false); await refreshRooms(); await selectRoom(updated.id, true);
+}, $('save-settings'), 'setup-error');
+bindSave($('settings-form'), $('save-settings'), saveSettings);
+$('add-goal').onclick = () => {
+  $('goal-form').reset(); alertAt('goal-error'); $('goal-dialog').showModal(); $('goal-title').focus({ preventScroll: true });
+};
+const saveGoal = action(async () => {
+  await roomCall('addGoal', { title: $('goal-title').value, description: $('goal-description').value });
+  $('goal-dialog').close();
+}, $('save-goal'), 'goal-error');
+bindSave($('goal-form'), $('save-goal'), saveGoal);
+$('authorize').onclick = action(() => roomCall('authorize', {}, { timeoutMs: 600000 }), $('authorize'));
+for (const command of ['pause', 'resume', 'stop', 'archive']) $(command).onclick = action(() => roomCall('control', { action: command }), $(command));
+const sendDraft = action(async () => {
+  const draft = $('draft'), text = draft.value.trim(), id = selected;
+  await roomCall('post', { text, target: $('mention').value, goalId: $('active-goal').value });
+  if (id === selected && draft.value.trim() === text) draft.value = '';
+}, $('send'));
+$('send').onclick = sendDraft;
+$('composer').onsubmit = event => event.preventDefault();
+$('draft').oninput = controls; $('active-goal').onchange = controls;
+$('draft').onkeydown = event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendDraft(); }
+};
+$('timeline').onscroll = () => { if ($('timeline').clientHeight) followTimeline = nearBottom($('timeline')); };
+$('older').onclick = action(async () => {
+  const { signal } = channelAbort;
+  try {
+    const result = await roomCall('read', { before }, { signal });
+    if (signal.aborted) return;
+    const timeline = $('timeline'), entries = $('messages'), anchor = entries.firstElementChild;
+    const top = anchor?.getBoundingClientRect().top;
+    before = result.before; $('older').hidden = !before;
+    entries.prepend(...result.messages.map(message => messageEntry(message)));
+    if (anchor) timeline.scrollTop += anchor.getBoundingClientRect().top - top;
+  } catch (error) { if (!signal.aborted) throw error; }
+}, $('older'));
+async function boot() {
+  matchForgeTheme();
+  if (!api) { connection('等待 Forge 宿主', 'paused'); return; }
+  api.events.on('theme.changed', matchForgeTheme);
+  const dispose = () => { lifetime.abort(); channelAbort?.abort(); catalogRequest?.abort(); clearTimeout(listRefresh); };
+  api.events.on('dispose', dispose); window.addEventListener('pagehide', dispose, { once: true });
+  const capabilities = await api.capabilities?.get().catch(() => null);
+  webApprovals = capabilities?.web?.roomApprovals === 1;
+  if (capabilities?.web || typeof api.backend.channel !== 'function') useWebMode();
+  api.events.on(roomChangedEvent, change => {
+    if (!webMode || !change?.roomId || change.roomId === selected || listRefresh || lifetime.signal.aborted) return;
+    listRefresh = setTimeout(async () => {
+      try { await refreshRooms(); } catch { /* The next room update can refresh the list. */ }
+      finally { listRefresh = undefined; }
+    }, 800);
+  });
+  if (lifetime.signal.aborted) return;
+  await refreshRooms();
+  if (lifetime.signal.aborted) return;
+  const first = rooms.find(item => item.status !== 'archived') || rooms[0];
+  if (first) await selectRoom(first.id);
+}
+void boot().catch(error => { if (!lifetime.signal.aborted) { connection('未连接', 'failed'); alertAt('error', error.message); } });
+</script>
+</body>
+</html>
