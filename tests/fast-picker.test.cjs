@@ -28,11 +28,15 @@ test('Fast owns picker visibility and repairs none-only reasoning without changi
  assert.equal(get(encodeModel(one.id,astra)).supports_reasoning_effort_updates,false);
  assert.deepEqual(get(encodeModel(two.id,sol)).supported_reasoning_levels.map(x=>x.effort),['max']);
  assert.deepEqual(get(encodeModel(two.id,astra)).supported_reasoning_levels.map(x=>x.effort),efforts);
- for(const id of ['vendor-only','gpt-daybreak-red-latest','gpt-6-astra'])for(const m of [get(id),get(encodeModel(one.id,id)),get(encodeModel(two.id,id))])assert.equal(m.visibility,'hide');
+ for(const id of ['vendor-only','gpt-daybreak-red-latest','gpt-6-astra']){
+  assert.equal(get(id).visibility,'hide');
+  for(const source of [one,two])assert.equal(get(encodeModel(source.id,id)).visibility,'list');
+ }
  assert.deepEqual(store.list()[0].models,base.models);
  assert.deepEqual(modelOptions({codexHome:root,settings:{enableTerra:false}}).map(x=>x.id),[sol,astra]);
  assert.throws(()=>validateModelSelection({hiddenModels:[sol,astra],enableTerra:false},{codexHome:root}),/至少保留/);
- hiddenModels=[sol];for(const id of [sol,encodeModel(one.id,sol),encodeModel(two.id,sol)])assert.equal(get(id,overlay()).visibility,'hide');
+ hiddenModels=[sol];const filtered=overlay();assert.equal(get(sol,filtered).visibility,'hide');
+ for(const source of [one,two])assert.equal(get(encodeModel(source.id,sol),filtered).visibility,'list');
  enabled=false;const disabled=overlay();assert.deepEqual(get(astra,disabled),catalog.models[1]);assert.equal(get('vendor-only',disabled).visibility,'list');assert(!disabled.some(m=>m.slug.startsWith('forge-source/')));
  enabled=true;ultrafastModels=[astra];assert.deepEqual(get(encodeModel(one.id,astra),overlay()).service_tiers.map(x=>x.id),['ultrafast']);
  store.save({...base,id:one.id,name:'One',apiKey:'new-fixture'});assert.deepEqual(store.list()[0].detectedReasoningLevels,{});assert.deepEqual(store.list()[0].detectedServiceTiers,{});
@@ -59,6 +63,26 @@ test('Fast refreshes stale default windows without overriding explicit catalogs 
  fs.copyFileSync(cache,path.join(root,'explicit.json'));
  fs.writeFileSync(path.join(root,'config.toml'),'model_catalog_json = "explicit.json"\n');
  assert.equal(overlay()[0].context_window,legacy.context_window);
+});
+
+test('Fast exposes saved models for an enabled extra key even when they are absent from the official picker',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-extra-picker-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const custom='vendor-model', unsaved='vendor-unsaved';
+ const models=[sol,custom].map(slug=>({slug,visibility:'list',context_window:272000,supported_reasoning_levels:[{effort:'low'}]}));
+ fs.writeFileSync(path.join(root,'models_cache.json'),JSON.stringify({models}));
+ const sources=new ModelSources({root,credentials:{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:s=>s.toString()},
+   fetchImpl:async()=>Response.json({data:[{id:custom},{id:unsaved}]})});
+ const config={name:'Extra key',apiKey:'fixture',baseUrl:'https://example.test/v1',models:[custom]};
+ const [source]=sources.save(config);
+ assert.deepEqual(await sources.discover(source.id),[custom,unsaved]);
+ const registry={root,status:()=>({enabled:true}),settings:()=>({})};
+ const list=()=>JSON.parse(fs.readFileSync(applyFastModelSettings({registry,codexHome:root,env:{},sources:sources.list()}).path)).models;
+ const alias=encodeModel(source.id,custom), first=list();
+ assert.equal(first.find(model=>model.slug===custom).visibility,'hide');
+ assert.equal(first.find(model=>model.slug===alias).visibility,'list');
+ assert(!first.some(model=>model.slug===encodeModel(source.id,unsaved)));
+ sources.save({...config,id:source.id,apiKey:'',enabled:false});
+ assert(!list().some(model=>model.slug===alias));
 });
 
 test('official Codex catalog detects Ultra for Sol and Astra',{skip:!process.env.FORGE_NATIVE_CODEX},()=>{

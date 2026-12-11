@@ -52,7 +52,7 @@ function discovered(payload,models){
 }
 function configure(model,id,{source,original}={}){
   const ref=reference(id);
-  if(!ref)model.visibility='hide';
+  if(!source&&!ref)model.visibility='hide';
   const tierInfo={priority:{id:'priority',name:'Fast'},ultrafast:{id:'ultrafast',name:'Ultrafast'}};
   const tiers=Array.isArray(model.service_tiers)?model.service_tiers:[];
   if(source&&Object.hasOwn(source.detectedServiceTiers||{},id)){

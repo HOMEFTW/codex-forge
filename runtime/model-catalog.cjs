@@ -147,7 +147,7 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
       const original=models.find(m=>m.slug===id),known=original||template;
       const levels=source.reasoningLevels?.[id];
       const contextWindow=source.contextWindows?.[id];
-      const alias={...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:picker&&(original?.visibility==='hide'||(!visibilityFallback&&hidden.has(id)))?'hide':'list',supported_in_api:true,upgrade:null,availability_nux:null,
+      const alias={...known,slug:encodeModel(source.id,id),display_name:source.name+' · '+id,description:'API 来源：'+source.name+'（Responses）',visibility:'list',supported_in_api:true,upgrade:null,availability_nux:null,
         ...(!original?{context_window:128000,max_context_window:128000,service_tiers:[],supported_reasoning_levels:[{effort:'low',description:'low'}],default_reasoning_level:'low'}:{}),
         ...(Number.isSafeInteger(contextWindow)&&contextWindow>0?{context_window:contextWindow,max_context_window:contextWindow}:{}),
         ...(levels?.length?{supported_reasoning_levels:levels.map(effort=>({effort,description:effort})),default_reasoning_level:levels.includes('medium')?'medium':levels[0]}:{})};

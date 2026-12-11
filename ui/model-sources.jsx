@@ -28,8 +28,7 @@ export default function ModelSources({call}){
     <details><summary>自定义模型列表地址</summary><label>模型列表 URL（可选，同域名）<input value={form.modelsUrl} placeholder="默认根据 API 地址获取" disabled={busy} onChange={e=>change({modelsUrl:e.target.value})}/></label></details>
     <div className="forge-actions"><button type="button" disabled={busy||!form.id||!!form.apiKey||form.baseUrl!==sources?.find(x=>x.id===form.id)?.baseUrl||form.modelsUrl!==sources?.find(x=>x.id===form.id)?.modelsUrl} onClick={discover}>获取模型列表</button><span className="forge-muted">新增或修改 Key、地址后先保存，再获取列表。</span></div>
     {!!available.length&&<div className="forge-model-list">{available.map(id=><label className="forge-model-item" key={id}><input type="checkbox" checked={selected.includes(id)} disabled={busy} onChange={e=>setText((e.target.checked?[...selected,id]:selected.filter(x=>x!==id)).join('\n'))}/><code>{id}</code></label>)}</div>}
-    <label>此来源保存的模型 ID（每行一个）<textarea value={text} disabled={busy} rows={5} onChange={e=>setText(e.target.value)} /></label>
-    <p className="forge-muted">这里可以查看和保存服务提供的模型。对话框只显示官方客户端可选且未被插件隐藏的模型。</p>
+    <label>此来源在对话中显示的模型 ID（每行一个）<textarea value={text} disabled={busy} rows={5} onChange={e=>setText(e.target.value)} /></label>
     {!!selected.length&&<fieldset className="forge-source-reasoning"><legend>逐模型设置</legend>
       <label>配置模型<select aria-label="配置模型" value={activeModel} disabled={busy} onChange={e=>setReasoningModel(e.target.value)}>{selected.map(id=><option key={id} value={id}>{id}</option>)}</select></label>
       <label>上下文大小（tokens）<input aria-label="上下文大小（tokens）" type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" placeholder="留空使用默认值，例如 500000" value={form.contextWindows?.[activeModel]??''} disabled={busy} onChange={e=>change({contextWindows:{...form.contextWindows,[activeModel]:e.target.value}})}/></label>

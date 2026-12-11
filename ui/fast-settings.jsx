@@ -30,8 +30,7 @@ export default function FastModelSettings({plugin,call}) {
       <p className="forge-muted">GPT-6.2-Sol 默认使用 500K 上下文，无需开启；若服务商声明更低的最大窗口，则遵循该上限。</p>
       <label>额外启用 Ultrafast 的模型（每行一个模型 ID）<textarea value={ultrafastText} disabled={saving} onChange={e=>{setUltrafastText(e.target.value);setNotice('');setError('');}}/></label>
       <p className="forge-muted">模型目录自带的 Ultrafast 会自动显示。若自定义服务支持该档位，可在此补充模型 ID；发送独立的 ultrafast 参数，服务不支持时可能拒绝请求。</p>
-      <div className="forge-model-heading"><h3>对话中可选择的模型</h3><span>{models?`${visible} / ${models.length} 个显示`:''}</span></div>
-      <p className="forge-muted">对话框只显示官方客户端可选的模型。取消勾选后，默认来源和额外 API 的同名模型都会隐藏；已有对话保留原模型。完整 API 模型列表可在下方按来源查看。</p>
+      <div className="forge-model-heading"><h3>默认来源在对话中显示的模型</h3><span>{models?`${visible} / ${models.length} 个显示`:''}</span></div>
       <div className="forge-actions"><button type="button" disabled={saving||!hidden.length} onClick={()=>change({hiddenModels:[]})}>恢复默认显示</button><button type="button" disabled={saving} onClick={()=>setRevision(revision+1)}>重新读取模型</button></div>
       {listError&&<p className="forge-error" role="alert">{listError}</p>}
       {!models&&!listError&&<p role="status">正在读取模型…</p>}

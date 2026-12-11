@@ -7,7 +7,7 @@ const {applyFastModelSettings}=require('../runtime/model-catalog.cjs');
 const {wrap}=require('../runtime/native-model-sources.cjs');
 const {discovered}=require('../plugins/forge.fast/picker.cjs');
 
-test('official CLI keeps existing custom sessions and sends both Fast picker ultra selections to their source', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
+test('official CLI lists saved extra-source models and sends their selections to the correct key', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-reasoning-native-')),requests=[],notifications=[],pending=new Map();
  let child,router,serial=0,stderr='';
  const server=http.createServer(async(req,res)=>{
@@ -38,7 +38,7 @@ test('official CLI keeps existing custom sessions and sends both Fast picker ult
  sources.save({...limited,id:limitedId,apiKey:'',...discovered({data:[{id:pair[0],supportedReasoningEfforts:[]}]},limited.models)});
  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/model-source-template.json')));
  fs.writeFileSync(path.join(root,'models_cache.json'),JSON.stringify({models:[template,...pair.map(slug=>({...template,slug,default_reasoning_level:'none',supported_reasoning_levels:[{effort:'none',description:'none'}],supports_reasoning_effort_updates:false,multi_agent_version:null,multi_agent_reasoning_effort:null}))]}));
- const catalog=applyFastModelSettings({codexHome:root,registry:{root,status:()=>({enabled:true}),settings:()=>({})},env:{},sources:sources.list()}),model=encodeModel(source.id,'vendor-model');
+ const catalog=applyFastModelSettings({codexHome:root,registry:{root,status:()=>({enabled:true}),settings:()=>({hiddenModels:[pair[0]]})},env:{},sources:sources.list()}),model=encodeModel(source.id,'vendor-model');
  fs.writeFileSync(path.join(root,'config.toml'),`model=${JSON.stringify(model)}\nmodel_provider="fixture"\nmodel_catalog_json=${JSON.stringify(catalog.path)}\nweb_search="disabled"\n[features]\napps=false\nplugins=false\n[model_providers.fixture]\nname="Local fixture"\nbase_url="${base}/default"\nwire_api="responses"\nrequires_openai_auth=false\nexperimental_bearer_token="fixture-default-key"\n`);
  const env={...process.env,CODEX_HOME:root,OTEL_SDK_DISABLED:'true'};
  for(const key of Object.keys(env))if(/API_KEY|AUTH_TOKEN|BASE_URL|_PROXY$/i.test(key))delete env[key];
@@ -61,12 +61,13 @@ test('official CLI keeps existing custom sessions and sends both Fast picker ult
  const prepare=wrap(connection,async m=>m,{sources,router,enabled:()=>true});
  const call=async(method,params)=>{const message=await prepare({method,params});return raw(message.method,message.params);};
  await raw('initialize',{clientInfo:{name:'forge_reasoning_test',version:'0.9.1'},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
- const models=await raw('model/list',{limit:100});assert(!models.data.some(m=>m.model===model));
+ const models=await raw('model/list',{limit:100,includeHidden:false});
+ assert(!models.data.some(m=>m.model===pair[0]),'the default source keeps its hidden model preference');
+ const entry=models.data.find(m=>m.model===model);
+ assert(entry&&!entry.hidden,'the saved non-official model is available in the extra-source menu');
  const limitedEntry=models.data.find(m=>m.model===encodeModel(limitedId,pair[0]));
  assert.deepEqual(limitedEntry?.supportedReasoningEfforts.map(level=>level.reasoningEffort),['none']);
  assert.equal(limitedEntry.defaultReasoningEffort,'none');
- const all=await raw('model/list',{limit:100,includeHidden:true}),entry=all.data.find(entry=>entry.model===model);
- assert(entry?.hidden,'existing custom model keeps its descriptor outside the picker');
  assert.deepEqual(entry.supportedReasoningEfforts.map(level=>level.reasoningEffort),['low','medium','high']);
  assert.equal(entry.defaultReasoningEffort,'medium');
  const started=await call('thread/start',{model,cwd:root,sandbox:'read-only',approvalPolicy:'never'});
