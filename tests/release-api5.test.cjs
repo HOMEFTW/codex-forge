@@ -41,7 +41,7 @@ test('packaged 26.1201 builder preserves feature and title patches in their shar
 });
 
 test('API 8 host metadata and SDK agree while the API 7 builtins remain compatible', t => {
-  assert.equal(config.version, '0.10.0'); assert.equal(config.apiVersion, 8);
+  assert.equal(config.version, '0.10.1'); assert.equal(config.apiVersion, 8);
   assert.equal(config.codexVersion, '26.1201.5006.0');
   const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
   assert.equal(read('package.json').version, npmVersion);

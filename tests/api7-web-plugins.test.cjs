@@ -101,3 +101,19 @@ test('API7 example serves the same SDK in desktop and web and stores only its ow
   assert.equal((await f.call(v.handle,'storage.get',{key:'text'})),'example');
   await assert.rejects(f.call(v.handle,'memory.request',{method:'catalog',args:{}}),{code:'CAPABILITY_UNAVAILABLE'});
 });
+test('the built-in web statistics panel can start a bank update without a chat',async t=>{
+  const f=await require('./fixtures/web-plugins-host.cjs').fixture(t),list=await f.request('list');
+  const {id,panels}=list.plugins.find(item=>item.id==='forge.information-stats');
+  const {handle}=await f.open(id,panels[0].id);
+  const stats=f.api.services.statistics,requests=[];
+  stats.detectors.fetch=async url=>{requests.push(url);return new Response('',{status:503});};
+  const before=await f.call(handle,'statistics',{method:'snapshot'});
+  await f.call(handle,'statistics',{method:'updateBank',args:{url:'https://not-used.example'}});
+  await stats.detectors.work;
+  const after=await f.call(handle,'statistics',{method:'snapshot'});
+  assert.equal(after.threadId,null);
+  assert.equal(after.bank.builtAt,before.bank.builtAt);
+  assert.equal(after.bank.update.status,'failed');
+  assert.deepEqual(requests,['https://lm.ikale.io/data/bundle.json']);
+  await assert.rejects(f.api.business(id,'statistics','updateBank',{},{}),{code:'METHOD_NOT_FOUND'});
+});

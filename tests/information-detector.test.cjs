@@ -27,9 +27,10 @@ function harness(t, runner = async () => outputs) {
     async finish(threadId = context.threadId) { await service.jobs.get(threadId)?.work; } };
 }
 
-test('the pinned 72-class offline ranker scores complete reference fixtures', () => {
-  assert.equal(bank.models.length, 72);
-  assert.equal(bank.models.reduce((sum, model) => sum + model.response_count, 0), 2668);
+test('the pinned 83-class offline ranker scores complete reference fixtures', () => {
+  assert.equal(bank.models.length, 83);
+  assert.equal(new Set(bank.models.map(model => model.family)).size, 17);
+  assert.equal(bank.models.reduce((sum, model) => sum + model.response_count, 0), 3565);
   for (const item of fixtures) {
     const result = analyze(item.outputs);
     assert.equal(result.prediction, item.model);
@@ -39,6 +40,16 @@ test('the pinned 72-class offline ranker scores complete reference fixtures', ()
     assert(result.probability > 0.9);
     assert(Math.abs(result.results.reduce((sum, row) => sum + row.probability, 0) - 1) < 1e-9);
   }
+});
+
+test('Gemini 4 Neon is enrolled at low, while xhigh remains ranking-only', () => {
+  const { encodeModel } = require('../runtime/model-sources.cjs');
+  const model = encodeModel('f'.repeat(24), 'gemini-4-neon');
+  assert.equal(modelClass(model).response_count, 144);
+  const result = samplingContext(analyze(outputs), model, 'xhigh', true);
+  assert.deepEqual(result.sampling.referenceEfforts, ['low']);
+  assert.equal(result.probability, null);
+  assert.deepEqual(assess(model, result), { verdict: 'REFERENCE_ONLY', warning: false });
 });
 
 test('Sol and Astra share a class, while old Claude spellings resolve without merging other GPTs', () => {

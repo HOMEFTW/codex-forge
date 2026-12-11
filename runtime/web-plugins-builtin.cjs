@@ -45,6 +45,10 @@ async function builtinCall(host,view,method,args,context,options){
     const value=await api.business(id,'todos',method==='todo_read'?'read':'apply',args,context,options);if(method==='todo_apply')host.changed();return value;
   }
   if(id==='forge.codex-memory'||id==='forge.information-stats'){
+    if(id==='forge.information-stats'&&args.method==='updateBank'){
+      api.permission(id,'statistics.read','statistics.detect');options?.signal?.throwIfAborted();
+      api.available('statistics').startBankUpdate();return call('statistics','snapshot',{});
+    }
     const service=id==='forge.codex-memory'?'memory':'statistics',value=await call(service,args.method,args.args||{});
     if(!['catalog','list','read','snapshot'].includes(args.method))host.changed();return value;
   }

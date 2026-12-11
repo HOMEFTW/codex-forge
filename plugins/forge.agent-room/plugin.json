@@ -3,9 +3,9 @@
   "apiVersion": 8,
   "id": "forge.agent-room",
   "name": "多智能体聊天室",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "用独立职位组成项目小组，在房间内讨论、派单和审阅执行。",
-  "compatibility": { "forge": ["0.10.0"] },
+  "compatibility": { "forge": ["0.10.1"] },
   "permissions": [
     "backend.node", "backend.data", "llm.models", "llm.call", "collaboration.read",
     "collaboration.room", "agent-sessions.manage", "panels", "sidebar", "web.register", "events"

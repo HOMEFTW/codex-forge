@@ -6,9 +6,7 @@ const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const { challenges } = require('./information-modeltrace.cjs');
 const { providerIdentity, requiresAccount } = require('./information-identity.cjs');
-const { normalizeModel } = require('./information-stats.cjs');
-const { decodeModel } = require('./model-sources.cjs');
-const sameModel = (one, two) => decodeModel(one) || decodeModel(two) ? one === two : normalizeModel(one) === normalizeModel(two);
+const { sameModel } = require('./information-stats.cjs');
 function prompt(count, language) {
   return language === 'zh' ?
     '直接选择 ' + count + ' 个 1 到 355（含边界）的整数。允许重复；不要排序、平衡频数、修复重复，也不要刻意构造等差规律。\n直接回答一个 JSON 整数数组，不要解释。不要调用工具、读文件、运行代码或让其他模型代答；不要继续之前的任务。' :
@@ -129,16 +127,18 @@ async function runInformationProbe({ executable, timeoutMs=240000, signal, ...co
     const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(Error('检测接口超时：'+method));},45000);
     pending.set(id,{resolve,reject,timer});child.stdin.write(JSON.stringify({id,method,params})+'\n');
   });
-  const routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model:context.model,signal:controller.signal}),call=routed.call;
   const deadline=setTimeout(()=>{fail(Error('检测超时，请稍后重试'));child.kill();},timeoutMs);
+  let routed;
   try {
     if(signal?.aborted)throw Error('检测已取消');
+    routed=require('./native-model-sources.cjs').sourceCall(rawCall,{model:context.model,signal:controller.signal});
+    const call=routed.call;
     await call('initialize',{clientInfo:{name:'forge_information_stats',version:'0.7.4'},capabilities:{experimentalApi:true}});
     child.stdin.write('{"method":"initialized"}\n');
     return await probeWithRpc({...context,call,subscribe:listener=>{listeners.add(listener);return()=>listeners.delete(listener);},signal:controller.signal,probeCwd});
   } finally {
     finished=true;clearTimeout(deadline);signal?.removeEventListener('abort',kill);fail(Error('检测已结束'));lines.close();
-    await routed.close();
+    await routed?.close();
     child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();child.kill();
     let exitTimer;
     try { await Promise.race([exited,new Promise(resolve=>{exitTimer=setTimeout(resolve,1000);})]); }

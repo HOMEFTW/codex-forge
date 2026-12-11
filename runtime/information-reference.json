@@ -14,7 +14,8 @@
   "claude-sonnet-5": {
     "efforts": [],
     "sources": [
-      "oaipro"
+      "oaipro",
+      "openrouter/anthropic"
     ]
   },
   "claude-opus-4.6": {
@@ -40,8 +41,9 @@
       "none"
     ],
     "sources": [
+      "oaipro",
       "mono",
-      "oaipro"
+      "openrouter/anthropic"
     ]
   },
   "claude-fable-5.1": {
@@ -317,8 +319,8 @@
       "low"
     ],
     "sources": [
-      "openai/direct",
-      "openrouter/openai"
+      "openrouter/openai",
+      "openai/direct"
     ]
   },
   "gpt-5.4": {
@@ -484,7 +486,9 @@
       "low"
     ],
     "sources": [
-      "openrouter/google-vertex/us"
+      "openrouter/google-vertex/us",
+      "openrouter/google-ai-studio",
+      "openrouter/google-vertex/global"
     ]
   },
   "gemini-4-argon": {
@@ -492,7 +496,9 @@
       "low"
     ],
     "sources": [
-      "openrouter/google-vertex/us"
+      "openrouter/google-vertex/us",
+      "openrouter/google-ai-studio",
+      "openrouter/google-vertex/global"
     ]
   },
   "gemini-4-hydrogen": {
@@ -500,7 +506,9 @@
       "low"
     ],
     "sources": [
-      "openrouter/google-vertex/global"
+      "openrouter/google-vertex/global",
+      "openrouter/google-ai-studio",
+      "openrouter/google-vertex/us"
     ]
   },
   "gpt-6.2-sol": {
@@ -517,6 +525,90 @@
     ],
     "sources": [
       "openrouter/openai"
+    ]
+  },
+  "gemini-4-neon": {
+    "efforts": [
+      "low"
+    ],
+    "sources": [
+      "openrouter/google-vertex/global",
+      "openrouter/google-ai-studio",
+      "openrouter/google-vertex/us"
+    ]
+  },
+  "hy4": {
+    "efforts": [
+      "none"
+    ],
+    "sources": [
+      "openrouter/tencent/fp4"
+    ]
+  },
+  "hy4-flash": {
+    "efforts": [
+      "none"
+    ],
+    "sources": [
+      "openrouter/tencent/fp8"
+    ]
+  },
+  "glm-5.4": {
+    "efforts": [],
+    "sources": [
+      "z-ai-coding-plan-subscription"
+    ]
+  },
+  "swe-2.1": {
+    "efforts": [],
+    "sources": [
+      "devin-cli-subscription"
+    ]
+  },
+  "qwen4-max": {
+    "efforts": [
+      "minimal"
+    ],
+    "sources": [
+      "openrouter/alibaba"
+    ]
+  },
+  "step-5": {
+    "efforts": [
+      "low"
+    ],
+    "sources": [
+      "openrouter/stepfun/fp8"
+    ]
+  },
+  "ergo-1.0": {
+    "efforts": [],
+    "sources": [
+      "openrouter/amazon-bedrock/global"
+    ]
+  },
+  "minimax-m4": {
+    "efforts": [
+      "low"
+    ],
+    "sources": [
+      "openrouter/minimax"
+    ]
+  },
+  "qwen4-35b-a3b": {
+    "efforts": [
+      "minimal"
+    ],
+    "sources": [
+      "openrouter/alibaba"
+    ]
+  },
+  "muse-ember-1.1": {
+    "efforts": [
+      "low"
+    ],
+    "sources": [
+      "openrouter/meta"
     ]
   }
 }

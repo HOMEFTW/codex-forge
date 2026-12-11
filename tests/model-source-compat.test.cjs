@@ -47,6 +47,48 @@ test('sampling source wrapper uses selected auth, preserves permissions and clos
   assert.strictEqual(sourceCall(raw,{model:'ordinary'}).call,raw);
 });
 
+test('information snapshots isolate an identical model on the default key and two additional sources',async t=>{
+  const {root,sources}=fixture(t),id='gemini-4-neon',base={baseUrl:'https://example.test/v1',models:[id]};
+  const first=sources.save({...base,name:'First source',apiKey:'fixture-first'})[0];
+  const second=sources.save({...base,name:'Second source',apiKey:'fixture-second'}).at(-1);
+  const {InformationStats,CodexMetrics}=require('../runtime/information-stats.cjs');
+  const {outputs}=require('./fixtures/information-lm-detector.json')[0];
+  const calls=[];
+  const service=new InformationStats({root,codexHome:root,modelSources:()=>sources.list(),probeRunner:async args=>{calls.push(args.model);return outputs;}});
+  t.after(()=>service.stop());
+  const env={CODEX_FORGE_HOME:root},config={model_providers:{fixture:{base_url:'https://default.test/v1'}}};
+  const options={threadId:'thread',provider:'fixture',effort:'xhigh'};
+  const current=model=>({...options,model,providerKey:providerIdentity(config,options.provider,null,env,model)});
+  const [plain,one,two]=[id,encodeModel(first.id,id),encodeModel(second.id,id)].map(current);
+  const metrics=new CodexMetrics();
+  for(const [index,context] of [plain,one,two].entries()){
+    metrics.addResponse({id:String(index),model:context.model,tps:10,input:index+1,cachedInput:0,output:1,reasoning:0,durationMs:100});
+  }
+  metrics.observation.events.push({kind:'model_change',detail:`${one.model} → ${two.model}`});
+  service.readMetrics=async ({model})=>metrics.snapshot(model);
+  for(const [index,context] of [plain,one,two].entries()){
+    const empty=await service.snapshot(context);
+    assert.equal(empty.fingerprint.prediction,null);
+    assert.equal(empty.speed.responses,1);
+    assert.equal(empty.speed.inputTokens,index+1);
+    assert.equal(empty.modelName,id);
+    assert.equal(empty.providerName,['fixture','First source','Second source'][index]);
+    await service.dispatch('probe',{},context);
+    await service.jobs.get(context.threadId).work;
+    const result=await service.snapshot(context);
+    assert.equal(result.fingerprint.expectedClass,id);
+    assert.equal(result.fingerprint.verdict,'REFERENCE_ONLY');
+    assert.equal(result.history[0].modelName,id);
+    assert.equal(result.speed.observation.events[0].detail,`${id} · First source → ${id} · Second source`);
+    assert.doesNotMatch(JSON.stringify(result),/fixture-first|fixture-second|providerKey/);
+  }
+  assert.deepEqual(calls,[plain.model,one.model,two.model]);
+  assert.equal((await service.snapshot({...one,threadId:'another'})).fingerprint.reused,true);
+  sources.save({...base,id:first.id,name:first.name,apiKey:'fixture-rotated'});
+  assert.equal((await service.snapshot(current(one.model))).fingerprint.prediction,null);
+  assert.equal((await service.snapshot(two)).fingerprint.verdict,'REFERENCE_ONLY');
+});
+
 test('desktop network fetch selects Chromium proxy path and omits session cookies',async()=>{
   const calls=[],scope={module:{exports:{}},require:id=>{assert.equal(id,'electron');return {net:{fetch:async(...args)=>{calls.push(args);return 'ok';}}};}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../runtime/model-source-fetch.cjs'),'utf8'),scope);

@@ -1,5 +1,5 @@
 'use strict';
-// Ikaleio/lm-detector (MIT). Original sources and hashes: vendor/lm-detector.
+// Ikaleio/dubias (MIT). Original sources and hashes: vendor/lm-detector.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -17,42 +17,47 @@ if (hash(bankBytes) !== provenance.bankSHA256 || hash(detectorBytes) !== provena
 }
 const bank = JSON.parse(bankBytes);
 const detector = decodeDetector(detectorBytes);
-if (!supportsSharedDetector(bank, detector) || detector.source_reference_sha256 !== bank.reference_sha256) {
-  throw new Error('指纹库与离线评分器不匹配');
-}
-const ENGINE_VERSION = 'lm-detector:' + provenance.commit + ':' + provenance.detectorSHA256 + ':' + provenance.challengeSHA256 + ':' + provenance.referenceProfileSHA256;
 const normalize = value => String(value || '').trim().toLowerCase().replace(/^.*\//, '').replace(/[_ ]/g, '-').replace(/^gpt(\d)/, 'gpt-$1');
 function aliases(model) {
   if (model.id === 'gpt-6-astra') return ['gpt-6-astra', 'gpt-6.1-sol'];
   if (model.id === 'claude-haiku-4.5') return [model.id, 'claude-haiku-4-5', 'claude-haiku-4-5-20251001'];
   return [...new Set([model.id, ...(model.id.startsWith('claude-') ? [model.id.replaceAll('.', '-')] : [])])];
 }
-function modelClass(name) {
-  try { name = require('./model-sources.cjs').decodeModel(name)?.model || name; } catch {}
-  return bank.models.find(model => aliases(model).some(alias => normalize(alias) === normalize(name)));
-}
+function createModeltrace(bank, detector, detectorSHA256, builtIn = false) {
+  if (!supportsSharedDetector(bank, detector) || detector.source_reference_sha256 !== bank.reference_sha256) {
+    throw new Error('指纹库与离线评分器不匹配');
+  }
+  const profiles = bank.reference_sha256 === provenance.referenceSHA256 ? references : {};
+  const models = new Map(bank.models.map(model => [model.id, model]));
+  const ENGINE_VERSION = ['lm-detector', ...(builtIn ? [provenance.commit] : []), detectorSHA256,
+    provenance.challengeSHA256, provenance.referenceProfileSHA256].join(':');
+  function modelClass(name) {
+    try { name = require('./model-sources.cjs').decodeModel(name)?.model || name; } catch {}
+    return bank.models.find(model => aliases(model).some(alias => normalize(alias) === normalize(name)));
+  }
 
-function analyzeGlobalOutputs(outputs, selectedBank = bank) {
-  const analysis = analyzeSharedOutputs(outputs, selectedBank, detector, { allowPartial: true });
-  if (!analysis.used_outputs) throw new Error('没有可用回答：请粘贴完整数字序列；拒答或严重截断的回答不会计入。');
-  const results = analysis.results.map(result => ({ ...result,
-    aliases: aliases(bank.models.find(model => model.id === result.model)),
-  }));
-  return { ...analysis, results, engineVersion: ENGINE_VERSION };
-}
+  function analyzeGlobalOutputs(outputs) {
+    const analysis = analyzeSharedOutputs(outputs, bank, detector, { allowPartial: true });
+    if (!analysis.used_outputs) throw new Error('没有可用回答：请粘贴完整数字序列；拒答或严重截断的回答不会计入。');
+    const results = analysis.results.map(result => ({ ...result, aliases: aliases(models.get(result.model)) }));
+    return { ...analysis, results, engineVersion: ENGINE_VERSION };
+  }
 
-function samplingContext(analysis, model, effort, standardChallenge) {
-  const declared = modelClass(model);
-  const efforts = references[declared?.id]?.efforts || [];
-  const compatible = Boolean(effort && efforts.includes(effort) && standardChallenge);
-  const reason = !standardChallenge ? '外部样本的挑战条件未确认，仅显示候选排名。'
-    : !effort || !efforts.includes(effort) ? '当前思考强度 ' + (effort || '未知') + '；参考数据为 ' + (efforts.join(' / ') || '未记录') + '，仅显示候选排名。'
-      : '沿用当前思考强度；概率仅在参考库内比较，不能认证真实模型身份。';
-  return { ...analysis, sampling: { effort: effort || '', referenceEfforts: efforts, compatible, standardChallenge, reason },
-    probability: compatible ? analysis.probability : null,
-    calibration: compatible ? analysis.calibration : null,
-    probability_status: compatible ? analysis.probability_status : 'sampling_conditions_differ',
-    results: analysis.results.map(item => ({ ...item, probability: compatible ? item.probability : null })),
-  };
+  function samplingContext(analysis, model, effort, standardChallenge) {
+    const declared = modelClass(model);
+    const efforts = profiles[declared?.id]?.efforts || [];
+    const compatible = Boolean(effort && efforts.includes(effort) && standardChallenge);
+    const reason = !standardChallenge ? '外部样本的挑战条件未确认，仅显示候选排名。'
+      : !effort || !efforts.includes(effort) ? '当前思考强度 ' + (effort || '未知') + '；参考数据为 ' + (efforts.join(' / ') || '未记录') + '，仅显示候选排名。'
+        : '沿用当前思考强度；概率仅在参考库内比较，不能认证真实模型身份。';
+    return { ...analysis, sampling: { effort: effort || '', referenceEfforts: efforts, compatible, standardChallenge, reason },
+      probability: compatible ? analysis.probability : null,
+      calibration: compatible ? analysis.calibration : null,
+      probability_status: compatible ? analysis.probability_status : 'sampling_conditions_differ',
+      results: analysis.results.map(item => ({ ...item, probability: compatible ? item.probability : null })),
+    };
+  }
+  return { analyzeGlobalOutputs, modelClass, samplingContext, ENGINE_VERSION, bank, detectorSHA256 };
 }
-module.exports = { analyzeGlobalOutputs, parseNumbers, modelClass, aliases, samplingContext, ENGINE_VERSION, challenges, bank, provenance };
+const bundled = createModeltrace(bank, detector, provenance.detectorSHA256, true);
+module.exports = { ...bundled, createModeltrace, parseNumbers, aliases, challenges, bundled, provenance };

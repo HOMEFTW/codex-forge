@@ -6,4 +6,4 @@ const { commit } = JSON.parse(readFileSync(path.join(root, 'vendor/lm-detector/S
 await build({ entryPoints: [path.join(root, 'vendor/lm-detector/index.ts')], bundle: true,
   outfile: path.join(root, 'runtime/information-detector.cjs'), platform: 'node', format: 'cjs',
   target: ['node22'], legalComments: 'inline',
-  banner: { js: `// Generated from Ikaleio/lm-detector ${commit} (MIT). See vendor/lm-detector/SOURCES.json.` } });
+  banner: { js: `// Generated from Ikaleio/dubias ${commit} (MIT). See vendor/lm-detector/SOURCES.json.` } });

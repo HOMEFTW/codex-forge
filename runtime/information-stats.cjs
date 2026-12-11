@@ -8,7 +8,8 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
-const { analyzeGlobalOutputs, modelClass, samplingContext, ENGINE_VERSION, bank, provenance } = require('./information-modeltrace.cjs');
+const { bundled, provenance } = require('./information-modeltrace.cjs');
+const { InformationBank } = require('./information-bank-update.cjs');
 const { SessionObservation } = require('./information-observation.cjs');
 const { decodeModel } = require('./model-sources.cjs');
 
@@ -36,6 +37,25 @@ function normalizeModel(value) {
     .replace(/^.*\//, '')
     .replace(/[_ ]/g, '-')
     .replace(/^gpt(\d)/, 'gpt-$1');
+}
+
+const isRoutedModel = model => typeof model === 'string' && model.startsWith('forge-source/');
+const modelKey = model => isRoutedModel(model) ? model : normalizeModel(model);
+const sameModel = (left, right) => modelKey(left) === modelKey(right);
+
+function modelDisplay(model, sourceNames) {
+  if (!isRoutedModel(model)) return { modelName: model || '', sourceName: '' };
+  try {
+    const source = decodeModel(model);
+    return { modelName: source.model, sourceName: sourceNames.get(source.id) || '额外 API Key' };
+  } catch { return { modelName: '额外来源模型', sourceName: '额外 API Key' }; }
+}
+
+function displayDetail(detail, sourceNames) {
+  return detail.replace(/forge-source\/[A-Za-z0-9/_-]+/g, model => {
+    const { modelName, sourceName } = modelDisplay(model, sourceNames);
+    return `${modelName} · ${sourceName}`;
+  });
 }
 
 function timestamp(value) {
@@ -224,7 +244,7 @@ class CodexMetrics {
     // Keep usage identities for merging overlapping files; reader eviction
     // releases these together, while snapshots expose only the last 30 samples.
     this.records.push(response);
-    const model = normalizeModel(response.model);
+    const model = modelKey(response.model);
     const total = this.totals.get(model) || {
       input: 0, cachedInput: 0, output: 0, reasoning: 0, responses: 0, measuredOutput: 0, measuredMs: 0,
     };
@@ -242,14 +262,14 @@ class CodexMetrics {
 
   snapshot(modelName) {
     const model = modelName || this.model;
-    const normalized = normalizeModel(model);
-    const matching = this.records.filter(record => normalizeModel(record.model) === normalized);
+    const normalized = modelKey(model);
+    const matching = this.records.filter(record => sameModel(record.model, model));
     const measured = matching.filter(record => record.tps !== null);
     const total = this.totals.get(normalized);
     const average = total?.measuredMs ? total.measuredOutput * 1_000 / total.measuredMs : null;
     return {
       model,
-      phase: normalized === normalizeModel(this.model) ? this.phase : 'idle',
+      phase: sameModel(model, this.model) ? this.phase : 'idle',
       latest: measured.at(-1) || null,
       average,
       inputTokens: total?.input || 0,
@@ -288,11 +308,11 @@ function mergeMetrics(candidates, model) {
     reading:candidates.some(({reader,stat})=>reader.offset<stat.size),found:true};
 }
 
-function assess(expected, analysis) {
+function assess(expected, analysis, scorer = bundled) {
   const results = Array.isArray(analysis?.results) ? analysis.results : [];
-  const declaredClass = modelClass(expected);
+  const declaredClass = scorer.modelClass(expected);
   const best = results[0];
-  if (analysis && analysis.engineVersion !== ENGINE_VERSION) return { verdict: 'LEGACY', warning: false };
+  if (analysis && analysis.engineVersion !== scorer.ENGINE_VERSION) return { verdict: 'LEGACY', warning: false };
   if (analysis?.decision === 'not_model') return { verdict: 'INVALID_SAMPLE', warning: false };
   if (!best) return { verdict: !expected || declaredClass ? 'NO_SAMPLE' : 'UNLISTED', warning: false };
   if (!declaredClass) return { verdict: expected ? 'UNLISTED' : 'UNKNOWN', warning: false };
@@ -307,7 +327,7 @@ function assess(expected, analysis) {
     pExpected: declared.probability, margin: best.score - declared.score };
 }
 
-function analyze(outputs) {
+function analyze(outputs, scorer = bundled) {
   if (!Array.isArray(outputs) || outputs.length < 1 || outputs.length > 3) {
     throw new Error('请提供 1 至 3 组数字回答');
   }
@@ -317,7 +337,7 @@ function analyze(outputs) {
       throw new Error('数字样本格式无效');
     }
   }
-  return analyzeGlobalOutputs(outputs, bank);
+  return scorer.analyzeGlobalOutputs(outputs);
 }
 
 async function safePath(root, file) {
@@ -421,7 +441,8 @@ function isStoredRecord(record, threadId) {
 }
 
 class InformationStats {
-  constructor({ root, codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), nerfedHome, now = Date.now, probeRunner, settings = () => ({ autoDetect: false }) } = {}) {
+  constructor({ root, codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), nerfedHome, now = Date.now,
+    probeRunner, bankFetch, modelSources = () => [], settings = () => ({ autoDetect: false }) } = {}) {
     const home = path.resolve(codexHome);
     this.root = path.resolve(root || path.join(home, 'forge', 'information-stats'));
     this.sessions = path.join(home, 'sessions');
@@ -429,6 +450,8 @@ class InformationStats {
     this.now = now;
     this.probeRunner = probeRunner;
     this.settings = settings;
+    this.modelSources = modelSources;
+    this.detectors = new InformationBank(this.root, bankFetch);
     this.autoStates = new Map();
     this.runningThreads = new Map();
     this.completedTurns = new Set();
@@ -581,14 +604,14 @@ class InformationStats {
         await fsp.rm(temporary, { force: true }).catch(() => {});
       }
     });
-    if (source === 'probe' || source === 'auto') await this.updateCache(context, { result: record, status: 'completed', error: '' });
+    if (source === 'probe' || source === 'auto') await this.updateCache(context, { result: record, status: 'completed', error: '' }, analysis.engineVersion);
     return record;
   }
 
-  cacheKey(context) {
+  cacheKey(context, engineVersion = this.detectors.current.ENGINE_VERSION) {
     if (!context.providerKey || !context.model || !context.provider || !context.effort) return '';
     return crypto.createHash('sha256').update(JSON.stringify([context.providerKey,
-      normalizeModel(context.model), context.provider, context.effort, ENGINE_VERSION])).digest('hex');
+      modelKey(context.model), context.provider, context.effort, engineVersion])).digest('hex');
   }
 
   async cacheRecords() {
@@ -609,8 +632,8 @@ class InformationStats {
     } catch { return []; }
   }
 
-  async updateCache(context, patch) {
-    const key = this.cacheKey(context);
+  async updateCache(context, patch, engineVersion) {
+    const key = this.cacheKey(context, engineVersion);
     if (!key) return;
     await this.exclusive('configuration-cache', async () => {
       await fsp.mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -656,6 +679,7 @@ class InformationStats {
 
   async automatic(context, isCurrent = () => true) {
     if (!this.settings()?.autoDetect || !validId(context.threadId)) return;
+    await this.detectors.load();
     const state = { phase: 'waiting', reason: '等待当前聊天空闲' };
     this.autoStates.set(context.threadId, state);
     while (this.autoStates.size > MAX_THREAD_CACHES) this.autoStates.delete(this.autoStates.keys().next().value);
@@ -676,23 +700,24 @@ class InformationStats {
 
   async startProbe(context, source = 'probe', allowed = () => true) {
     if (!this.probeRunner) throw new Error('当前客户端没有可用的检测运行时，可粘贴数字样本分析');
+    const scorer = await this.detectors.load();
     if ([...this.jobs.values()].some(job => job.status === 'running')) throw new Error('已有模型检测在运行，请稍候');
     const pinned = { ...context }, controller = new AbortController();
     const job = { status: 'running', completed: 0, controller, error: '', automatic: source === 'auto', context: pinned };
     this.jobs.set(pinned.threadId, job); this.pruneJobs();
     job.work = Promise.resolve().then(async () => {
-      await this.updateCache(pinned, { attemptedAt: this.now(), status: 'running', error: '' });
+      await this.updateCache(pinned, { attemptedAt: this.now(), status: 'running', error: '' }, scorer.ENGINE_VERSION);
       if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
       return this.probeRunner({ ...pinned, signal: controller.signal,
         onProgress: completed => { job.completed = Math.max(0, Math.min(3, Math.trunc(completed || 0))); } });
     }).then(async outputs => {
       if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
-      await this.save(pinned, samplingContext(analyze(outputs), pinned.model, pinned.effort, true), source);
+      await this.save(pinned, scorer.samplingContext(analyze(outputs, scorer), pinned.model, pinned.effort, true), source);
       job.status = 'completed';
     }).catch(async error => {
       job.status = controller.signal.aborted || !allowed() ? 'cancelled' : 'failed';
       job.error = String(error?.message || error).slice(0, 500);
-      await this.updateCache(pinned, { status: job.status, error: job.error }).catch(() => {});
+      await this.updateCache(pinned, { status: job.status, error: job.error }, scorer.ENGINE_VERSION).catch(() => {});
     });
   }
 
@@ -703,21 +728,25 @@ class InformationStats {
     const provider = context.provider || speed.provider || '';
     const effort = context.effort || speed.effort || '';
     const records = await this.records(threadId);
-    let current = records.find(record => normalizeModel(record.model) === normalizeModel(model)
+    const scorer = await this.detectors.load();
+    const version = scorer.ENGINE_VERSION;
+    let current = records.find(record => sameModel(record.model, model)
       && (record.provider || '') === provider
-      && (record.effort || '') === effort && (!record.providerKey || record.providerKey === context.providerKey));
-    const cache = (await this.cacheRecords()).find(row => row.key === this.cacheKey({ ...context, model, provider, effort }));
+      && (record.effort || '') === effort
+      && (!isRoutedModel(model) && !record.providerKey || (record.providerKey || '') === (context.providerKey || '')));
+    const cacheKey = this.cacheKey({ ...context, model, provider, effort }, version);
+    const cache = (await this.cacheRecords()).find(row => row.key === cacheKey);
     const cached = cache?.result;
     const reusable = cached && cached.providerKey === context.providerKey && cached.provider === provider
-      && normalizeModel(cached.model) === normalizeModel(model) && cached.effort === effort
-      && cached.analysis?.engineVersion === ENGINE_VERSION && Number.isFinite(cached.createdAt)
+      && sameModel(cached.model, model) && cached.effort === effort
+      && cached.analysis?.engineVersion === version && Number.isFinite(cached.createdAt)
       && cached.createdAt <= this.now() + 60_000 && this.now() - cached.createdAt <= FINGERPRINT_TTL;
     const reused = Boolean(reusable && (!current || current.createdAt < cached.createdAt));
     if (reused) current = cached;
-    const legacy = current && current.analysis?.engineVersion !== ENGINE_VERSION;
+    const legacy = current && current.analysis?.engineVersion !== version;
     const createdAt = current?.createdAt || null;
-    const stale = Boolean(current && (current.analysis?.engineVersion !== ENGINE_VERSION || this.now() - createdAt > FINGERPRINT_TTL || createdAt > this.now() + 60_000));
-    const judgment = assess(model, current?.analysis);
+    const stale = Boolean(current && (legacy || this.now() - createdAt > FINGERPRINT_TTL || createdAt > this.now() + 60_000));
+    const judgment = assess(model, current?.analysis, scorer);
     const fingerprint = {
       ...judgment,
       stale,
@@ -725,7 +754,7 @@ class InformationStats {
       expected: model,
       prediction: current?.analysis?.prediction || null,
       predictionName: current?.analysis?.prediction_name || current?.analysis?.prediction || null,
-      expectedClass: modelClass(model)?.id || '',
+      expectedClass: scorer.modelClass(model)?.id || '',
       sharedClass: !legacy && current?.analysis?.prediction === 'gpt-6-astra',
       sampling: current?.analysis?.sampling || null,
       reused,
@@ -733,48 +762,59 @@ class InformationStats {
       usedOutputs: current?.analysis?.used_outputs || 0,
       results: legacy ? current.analysis.results.map(item => ({ ...item, probability: null })) : current?.analysis?.results || [],
       diagnostics: current?.analysis?.diagnostics || [],
-      families: current?.analysis?.family_probabilities || [],
+      families: legacy ? [] : current?.analysis?.family_probabilities || [],
       calibration: legacy ? null : current?.analysis?.calibration || null,
       createdAt,
       source: current?.source || '',
       pExpected: judgment.pExpected ?? null,
       margin: judgment.margin ?? null,
     };
+    const sourceNames = new Map();
+    try { for (const { id, name } of this.modelSources()) sourceNames.set(id, name); } catch { /* Config may be unreadable. */ }
+    const { modelName, sourceName } = modelDisplay(model, sourceNames);
     const history = records.map(record => ({
       id: record.id,
       model: record.model,
+      ...modelDisplay(record.model, sourceNames),
       createdAt: record.createdAt,
       source: record.source,
       prediction: record.analysis?.prediction,
       predictionName: record.analysis?.prediction_name,
-      verdict: assess(record.model, record.analysis).verdict,
+      verdict: assess(record.model, record.analysis, scorer).verdict,
+    }));
+    if (speed.observation?.events) speed.observation.events = speed.observation.events.map(event => ({ ...event,
+      detail: displayDetail(event.detail, sourceNames),
     }));
 
     return {
       threadId: threadId || null,
       model,
+      modelName,
       provider,
+      providerName: sourceName || provider,
       effort,
       speed,
       fingerprint,
       history,
-      job: this.publicJob(threadId),
+      job: this.publicJob(threadId, sourceNames),
       automatic: { enabled: !!this.settings()?.autoDetect, ...(this.autoStates.get(threadId) || {}),
         ...(cache && cache.status !== 'running' ? { phase: 'cooldown', reason: cache.status === 'completed' ? '复用同配置的近期检测结果' : '上次检测未完成，冷却期间可手动重试' } : {}),
-        error: cache?.error || '',
+        error: displayDetail(cache?.error || '', sourceNames),
         nextCheckAt: cache ? Math.max(cache.attemptedAt, cache.result?.createdAt || 0) + FINGERPRINT_TTL : null },
-      bank: { builtAt: bank.built_at, models: bank.models.map(item => item.id), ttlHours: 24, source: 'lm-detector', commit: provenance.commit },
+      bank: { builtAt: scorer.bank.built_at, models: scorer.bank.models.map(item => item.id), ttlHours: 24,
+        source: scorer === bundled ? 'lm-detector' : 'dubias', commit: scorer === bundled ? provenance.commit : null,
+        update: { status: scorer === this.detectors.current ? this.detectors.status : 'updating', error: this.detectors.error } },
     };
   }
 
-  publicJob(threadId) {
+  publicJob(threadId, sourceNames = new Map()) {
     const job = this.jobs.get(threadId);
     if (!job) return null;
     return {
       status: job.status,
       completed: job.completed,
       total: 3,
-      error: job.error || '',
+      error: displayDetail(job.error || '', sourceNames),
       automatic: job.automatic,
     };
   }
@@ -794,7 +834,7 @@ class InformationStats {
 
     for (const row of rows) {
       if ((row.thread_id || row.threadId) !== context.threadId
-        || normalizeModel(row.expected) !== normalizeModel(context.model)
+        || !sameModel(row.expected, context.model)
         || !validId(row.id)) continue;
       const finished = timestamp(row.finished);
       if (finished === null || this.now() - finished > FINGERPRINT_TTL || finished > this.now() + 60_000) continue;
@@ -807,7 +847,7 @@ class InformationStats {
         const full = JSON.parse(await fsp.readFile(filename, 'utf8'));
         if (!full || typeof full !== 'object' || Array.isArray(full)
           || (full.thread_id || full.threadId) !== context.threadId
-          || normalizeModel(full.expected) !== normalizeModel(context.model)) continue;
+          || !sameModel(full.expected, context.model)) continue;
 
         const thread = full.thread || {};
         const provider = thread.modelProvider || thread.model_provider || thread.provider;
@@ -816,10 +856,11 @@ class InformationStats {
         if (!provider || provider !== context.provider || (effort || '') !== (context.effort || '')
           || !Array.isArray(outputs)) continue;
 
-        const result = samplingContext(analyze(outputs.slice(0, 3).map(item => ({
+        const scorer = await this.detectors.load();
+        const result = scorer.samplingContext(analyze(outputs.slice(0, 3).map(item => ({
           text: item?.text,
           expected_count: item?.expected_count,
-        }))), context.model, context.effort, false);
+        })), scorer), context.model, context.effort, false);
         await this.save(context, result, 'is-gpt-nerfed', finished);
         return true;
       } catch {
@@ -837,7 +878,13 @@ class InformationStats {
     }
   }
 
+  startBankUpdate() { this.detectors.start(); }
+
   async dispatch(method, args = {}, context = {}) {
+    if (method === 'updateBank') {
+      this.startBankUpdate();
+      return this.snapshot(context);
+    }
     if (!validId(context.threadId)) {
       if (method === 'snapshot') return this.snapshot(context);
       throw new Error('请先打开一个已保存的对话');
@@ -857,7 +904,8 @@ class InformationStats {
     };
     if (method === 'analyze') {
       if (!pinnedContext.model) throw new Error('尚未确认当前模型，请先发送一条消息');
-      await this.save(pinnedContext, samplingContext(analyze(args.outputs), pinnedContext.model, pinnedContext.effort, false), 'manual');
+      const scorer = await this.detectors.load();
+      await this.save(pinnedContext, scorer.samplingContext(analyze(args.outputs, scorer), pinnedContext.model, pinnedContext.effort, false), 'manual');
       return this.snapshot(pinnedContext);
     }
     if (method === 'import') {
@@ -878,8 +926,9 @@ class InformationStats {
   }
 
   stop() {
+    this.detectors.stop();
     for (const job of this.jobs.values()) job.controller.abort();
   }
 }
 
-module.exports = { InformationStats, CodexMetrics, normalizeModel, timestamp, assess, analyze, safePath };
+module.exports = { InformationStats, CodexMetrics, normalizeModel, isRoutedModel, sameModel, timestamp, assess, analyze, safePath };

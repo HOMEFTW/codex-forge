@@ -5,10 +5,11 @@ const {ModelSources,encodeModel}=require('../runtime/model-sources.cjs');
 const {ModelSourceRouter}=require('../runtime/model-source-router.cjs');
 const {applyFastModelSettings}=require('../runtime/model-catalog.cjs');
 const {wrap}=require('../runtime/native-model-sources.cjs');
+const {probeWithRpc}=require('../runtime/information-probe.cjs');
 const {discovered}=require('../plugins/forge.fast/picker.cjs');
 
 test('official CLI lists saved extra-source models and sends their selections to the correct key', {skip:!process.env.FORGE_NATIVE_CODEX,timeout:60000},async t=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-reasoning-native-')),requests=[],notifications=[],pending=new Map();
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-reasoning-native-')),requests=[],notifications=[],pending=new Map(),listeners=new Set();
  let child,router,serial=0,stderr='';
  const server=http.createServer(async(req,res)=>{
   try{
@@ -16,7 +17,9 @@ test('official CLI lists saved extra-source models and sends their selections to
    if(req.headers['content-encoding']==='zstd')bytes=zlib.zstdDecompressSync(bytes);
    if(req.headers['content-encoding']==='gzip')bytes=zlib.gunzipSync(bytes);
    const body=JSON.parse(bytes);requests.push({url:req.url,authorization:req.headers.authorization,body});
-   const item={id:'msg'+requests.length,type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'fixture complete',annotations:[]}]};
+   const count=Number(JSON.stringify(body.input).match(/(?:of |exactly )(218|233|247) /)?.[1]);
+   const text=count?JSON.stringify(Array.from({length:count},(_,i)=>(i*101)%355+1)):'fixture complete';
+   const item={id:'msg'+requests.length,type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text,annotations:[]}]};
    res.writeHead(200,{'content-type':'text/event-stream'});
    for(const event of [{type:'response.output_item.done',output_index:0,item},{type:'response.completed',response:{id:'resp'+requests.length,status:'completed',output:[item],usage:{input_tokens:10,output_tokens:2,total_tokens:12}}}])res.write('event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n');
    res.end();
@@ -50,7 +53,7 @@ test('official CLI lists saved extra-source models and sends their selections to
   let message;try{message=JSON.parse(line);}catch{return;}
   const value=pending.get(message.id);
   if(value){clearTimeout(value.timer);pending.delete(message.id);message.error?value.reject(Error(JSON.stringify(message.error))):value.resolve(message.result);}
-  else notifications.push(message);
+  else {notifications.push(message);for(const listener of listeners)listener(message);}
  });
  const raw=(method,params)=>new Promise((resolve,reject)=>{
   const id=++serial,timer=setTimeout(()=>{pending.delete(id);reject(Error('Native timeout '+method+' '+stderr.slice(-1500)));},20000);
@@ -83,6 +86,14 @@ test('official CLI lists saved extra-source models and sends their selections to
  assert.equal(requests.length,2);
  assert.deepEqual(requests.map(request=>request.body.reasoning?.effort),['medium','high']);
  for(const request of requests){assert.equal(request.url,'/vendor/responses');assert.equal(request.body.model,'vendor-model');assert.equal(request.authorization,'Bearer fixture-only-vendor-key');}
+ const probeCwd=path.join(root,'probe');fs.mkdirSync(probeCwd);
+ const samples=await probeWithRpc({threadId:started.thread.id,model,provider:'fixture',effort:'high',probeCwd,call,
+  subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener);}});
+ assert.deepEqual(samples.map(sample=>JSON.parse(sample.text).length),[218,233,247]);
+ for(const request of requests.slice(2,5)){
+  assert.equal(request.url,'/vendor/responses');assert.equal(request.body.model,'vendor-model');
+  assert.equal(request.authorization,'Bearer fixture-only-vendor-key');assert.equal(request.body.reasoning?.effort,'high');
+ }
  for(const id of pair){
   const alias=encodeModel(source.id,id),row=models.data.find(m=>m.model===alias);
   assert.deepEqual(row?.supportedReasoningEfforts.map(x=>x.reasoningEffort),['low','medium','high','xhigh','max','ultra']);

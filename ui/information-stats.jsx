@@ -22,7 +22,10 @@ const SOURCE_LABELS = {
 };
 
 const errorText = error => String(error?.message || error)
-  .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+  .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+  .replace(/forge-source\/[A-Za-z0-9/_-]+/g, '额外来源模型');
+
+const visibleModel = model => model?.startsWith('forge-source/') ? '额外来源模型' : model;
 
 function formatNumber(value) {
   return Number.isFinite(value)
@@ -154,6 +157,11 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
   const [samples, setSamples] = useState([{ text: '', expected_count: 320 }]);
   const speed = data?.speed || {};
   const fingerprint = data?.fingerprint || {};
+  const modelName = data?.modelName || visibleModel(data?.model);
+  const providerName = data?.providerName || data?.provider;
+  const bank = data?.bank;
+  const bankUpdate = bank?.update;
+  const updating = bankUpdate?.status === 'updating';
   const observation = speed.observation || {};
   const contextPercent = observation.contextPercent;
   const latest = speed.latest;
@@ -195,8 +203,8 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
     <div className="info-scroll">
       <div className="info-context">
         <span>当前对话 <b className={`info-phase ${speed.phase || 'idle'}`}>{({ generating: '生成中', tools: '工具执行中', idle: '空闲' })[speed.phase] || '等待日志'}</b></span>
-        <code title={data?.model || ''}>{data?.model || '尚未确认模型'}</code>
-        <small>{data?.provider || '等待提供商信息'}{data?.effort ? ` / ${data.effort}` : ''}</small>
+        <code title={modelName || ''}>{modelName || '尚未确认模型'}</code>
+        <small>{providerName || '等待提供商信息'}{data?.effort ? ` / ${data.effort}` : ''}</small>
       </div>
       <nav className="info-tabs info-main-tabs" aria-label="统计视图">
         {[['overview', '会话概览'], ['evidence', '模型检测'], ['history', '检测历史']].map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
@@ -241,7 +249,7 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
       {tab === 'evidence' && <section className={`info-card info-fingerprint ${tone}`} aria-label="模型指纹对照">
         <div className="info-label"><span>◉ 模型指纹</span><b className="info-status">{status}</b></div>
         <div className="info-models">
-          <div><span>正在使用</span><strong>{data?.model || '未知模型'}</strong></div>
+          <div><span>正在使用</span><strong>{modelName || '未知模型'}</strong></div>
           <span className="info-arrow" aria-hidden="true">↓</span>
           <div>
             <span>{fingerprint.verdict === 'UNLISTED' ? '参考库内最近候选' : '数字指纹候选'}</span>
@@ -292,7 +300,14 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
       </section>}
 
       {tab === 'evidence' ? <section className="info-evidence" aria-label="检测依据">
-        <div className="info-label"><span>LM-DETECTOR · 离线评分</span><small>{data?.bank?.models?.length || 0} 个指纹类别</small></div>
+        <div className="info-label"><span>DUBIAS · 离线评分</span><small>{bank?.models?.length ?? '—'} 个指纹类别</small></div>
+        <div className="info-bank-tools">
+          <span>指纹库 {bank?.builtAt?.slice(0, 10) || '—'}</span>
+          <button type="button" disabled={pending || updating || !bankUpdate} onClick={() => request('updateBank')}>{updating ? '正在更新…' : '在线更新指纹库'}</button>
+        </div>
+        {bankUpdate?.status === 'current' && <p className="info-note" role="status">已是最新指纹库。</p>}
+        {bankUpdate?.status === 'updated' && <p className="info-note" role="status">指纹库已更新，旧版检测结果需重新采样。</p>}
+        {bankUpdate?.status === 'failed' && <p className="info-alert-text" role="alert">更新失败：{bankUpdate.error}。继续使用当前指纹库。</p>}
         <CandidateList candidates={candidates} expected={fingerprint.expectedClass || fingerprint.expected} />
         {!!fingerprint.families?.length && <div className="info-diagnostics" aria-label="模型家族概率">{fingerprint.families.map(family => <div key={family.family}><span>{family.display_name}</span><b>{formatPercent(family.probability)}</b></div>)}</div>}
         {!!fingerprint.diagnostics?.length && <div className="info-diagnostics">
@@ -303,7 +318,7 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
         <details className="info-disclosure">
           <summary>统计口径与判断依据</summary>
           <p>速度 = 输出 Token ÷ 该次请求耗时，包含推理 Token；会话均速按总输出与总耗时加权。数据来自当前对话的本地日志。</p>
-          <p>lm-detector 分析 1–355 整数的频率与位置、顺序特征。仅三组有效标准挑战、思考强度与参考记录相符且校准匹配时显示库内概率。候选概率 ≥ 80%、当前类别概率 ≤ 20% 时提示疑似不一致；共享类别和条件不同的样本不会据此标红。</p>
+          <p>Dubias 分析 1–355 整数的频率与位置、顺序特征。仅三组有效标准挑战、思考强度与参考记录相符且校准匹配时显示库内概率。候选概率 ≥ 80%、当前类别概率 ≤ 20% 时提示疑似不一致；共享类别和条件不同的样本不会据此标红。</p>
           <p>参考库更新于 {data?.bank?.builtAt?.slice(0, 10) || '—'}；结果 {data?.bank?.ttlHours || 24} 小时后过期。库外模型也可能得到高候选概率，Codex 系统提示与参考 API 环境不同，不能将上游准确率直接套用到当前聊天。</p>
         </details>
         <details className="info-disclosure">
@@ -327,12 +342,12 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
       </section> : tab === 'history' && <section className="info-history" aria-label="检测历史">
         {data?.history?.length ? data.history.map(item => <article key={item.id}>
           <div><strong>{item.predictionName || item.prediction || '无有效候选'}</strong><b>{VERDICT_LABELS[item.verdict] || item.verdict}</b></div>
-          <span>{item.model} · {SOURCE_LABELS[item.source] || item.source}</span>
+          <span>{item.modelName || visibleModel(item.model)}{item.sourceName ? ` · ${item.sourceName}` : ''} · {SOURCE_LABELS[item.source] || item.source}</span>
           <time>{formatTime(item.createdAt)}</time>
         </article>) : <div className="info-empty"><strong>暂无检测历史</strong><span>本机保留最近 20 条检测结果。</span></div>}
       </section>}
 
-      <footer className="info-attribution">Agent Speed · lm-detector · is-gpt-nerfed <span>MIT · 指纹采样消耗额度</span></footer>
+      <footer className="info-attribution">Agent Speed · Dubias · is-gpt-nerfed <span>MIT · 指纹采样消耗额度</span></footer>
     </div>
   </main>;
 }

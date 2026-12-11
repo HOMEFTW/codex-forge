@@ -12,7 +12,7 @@ const { InstalledSkills } = require('./skills.cjs');
 const { ApprovalQueue, ApprovalProcessor, settled } = require('./approval-broker.cjs');
 const { runCodexReview } = require('./approval-reviewer.cjs');
 const { NativeApprovals } = require('./native-approvals.cjs');
-const { InformationStats } = require('./information-stats.cjs');
+const { InformationStats, isRoutedModel } = require('./information-stats.cjs');
 const { runInformationProbe } = require('./information-probe.cjs');
 const { providerIdentity, requiresAccount } = require('./information-identity.cjs');
 const { CodexMemory } = require('./codex-memory.cjs');
@@ -43,6 +43,7 @@ function install() {
   const directHistory = new NativeDirectHistory(collaboration.store), nativeRequests = new Map(), internalRequests = new Map();
   const statistics = new InformationStats({ root:path.join(store.root,'information-stats'),
     settings: () => forge?.enabled('forge.information-stats') ? forge.registry.settings('forge.information-stats') : { autoDetect: false },
+    modelSources: () => forge?.modelSources.list() || [],
     probeRunner:context => runInformationProbe({ executable:path.join(process.resourcesPath,'codex.exe'), ...context }) });
   const codexMemory = new CodexMemory();
   const nexus = new NexusService({ root: path.join(store.root, 'nexus') });
@@ -203,7 +204,7 @@ function install() {
     const previous = informationContexts.get(thread.id) || {};
     const value = { ...previous, at:Date.now(),
       model:selected.model || result.model || thread.model || previous.model || '',
-      provider:result.modelProvider || thread.modelProvider || previous.provider || '',
+      provider:selected.provider || result.modelProvider || thread.modelProvider || previous.provider || '',
       effort:selected.effort ?? result.reasoningEffort ?? thread.reasoningEffort ?? previous.effort ?? '',
       cwd:thread.cwd || previous.cwd || contexts.binding(thread.id).cwd || '',
       sessionPath:thread.path || previous.sessionPath,
@@ -215,24 +216,40 @@ function install() {
     informationContexts.set(thread.id,value);
     while (informationContexts.size > 64) informationContexts.delete(informationContexts.keys().next().value);
   }
-  async function informationContext(event, state) {
-    const context = threadContext(event,state), cached = informationContexts.get(context.threadId);
-    if (context.threadId && (!cached || Date.now()-cached.at > 30000)) {
-      try { const result = await nativeCall(state,'thread/read',{threadId:context.threadId,includeTurns:false}); rememberInformation(result.thread,result); }
-      catch { /* Read-only session metrics remain available before the native bridge is ready. */ }
+  async function informationSettings(context, call) {
+    const cached = informationContexts.get(context.threadId);
+    const web = context.source === 'web';
+    if (context.threadId && (web || !cached || Date.now()-cached.at > 30000)) {
+      try { const result = await call('thread/read',{threadId:context.threadId,includeTurns:false}); rememberInformation(result.thread,result); }
+      catch (error) { if (web) throw error; /* The desktop can read its logs before the native bridge is ready. */ }
     }
-    if (threadContext(event,state).threadId !== context.threadId) throw Error('当前对话已变化，请刷新信息统计');
-    const saved=informationContexts.get(context.threadId);
-    if (saved?.provider && (!saved.providerKey || Date.now() - (saved.identityAt || 0) > 30_000)) {
+    let saved=informationContexts.get(context.threadId);
+    if (context.threadId && (!saved?.model || !saved.provider || !saved.effort)) {
+      const speed = await statistics.exclusive(`log:${context.threadId}`, () => statistics.readMetrics(context));
+      if (speed.found) {
+        const latest=informationContexts.get(context.threadId);
+        rememberInformation({id:context.threadId}, {}, {model:latest?.model || speed.model, provider:latest?.provider || speed.provider, effort:latest?.effort || speed.effort});
+        saved=informationContexts.get(context.threadId);
+      }
+    }
+    if (isRoutedModel(saved?.model)) {
+      try { saved.providerKey = providerIdentity(null, saved.provider, null, process.env, saved.model); }
+      catch { saved.providerKey = ''; }
+    } else if (saved?.provider && (!saved.identityAt || Date.now() - saved.identityAt > 30_000)) {
       saved.identityAt = Date.now();
       try {
-        const result = await nativeCall(state, 'config/read', { includeLayers: false });
-        const account = requiresAccount(result.config, saved.provider, saved.model) ? await nativeCall(state, 'account/read', { refreshToken: false }) : null;
+        const result = await call('config/read', { includeLayers: false });
+        const account = requiresAccount(result.config, saved.provider, saved.model) ? await call('account/read', { refreshToken: false }) : null;
         saved.providerKey = providerIdentity(result.config, saved.provider, account, process.env, saved.model);
       } catch { saved.providerKey = ''; }
     }
-    if (threadContext(event,state).threadId !== context.threadId) throw Error('当前对话已变化，请刷新信息统计');
     return { ...context, ...saved, cwd:saved?.cwd || context.cwd };
+  }
+  async function informationContext(event, state) {
+    const context = threadContext(event,state);
+    const value = await informationSettings(context, (method, params) => nativeCall(state, method, params, { hostConnection: true }));
+    if (threadContext(event,state).threadId !== context.threadId) throw Error('当前对话已变化，请刷新信息统计');
+    return value;
   }
   let informationTickRunning = false;
   const informationTimer = setInterval(() => {
@@ -241,7 +258,7 @@ function install() {
     (async () => {
       const seen = new Set();
       for (const state of states.values()) {
-        if (!state.bridge || state.win.isDestroyed() || !state.threadId || seen.has(state.threadId)) continue;
+        if (!(state.bridge || nativePredictionPolicy.connection) || state.win.isDestroyed() || !state.threadId || seen.has(state.threadId)) continue;
         seen.add(state.threadId);
         const context = await informationContext({ sender: state.win.webContents }, state);
         await statistics.automatic(context, () => !state.win.isDestroyed() && state.threadId === context.threadId
@@ -317,7 +334,9 @@ function install() {
           } catch (error) { reply({ error: { code: -32000, message: error.message } }); }
           return;
         }
-        rememberInformation({ id:submission.threadId }, {}, { model:message.request.params.model, effort:message.request.params.effort });
+        const params = message.request.params, selected = params.collaborationMode?.settings;
+        rememberInformation({ id:submission.threadId }, {}, { model:params.model || selected?.model,
+          provider:params.modelProvider, effort:params.effort ?? params.reasoningEffort ?? selected?.reasoning_effort });
         if (active('forge.collaboration')) {
           const captured = await collaboration.captureUserPrompt(submission.threadId, submission.text, { ...submission, cwd: contexts.binding(submission.threadId).cwd, source: 'user', trusted: true });
           if (captured.authorizationPending) { notify(state, { type: 'refresh' }); requestPromptAuthorization(state, { ...captured, lastUserPrompt: submission.text }); }
@@ -417,7 +436,7 @@ function install() {
   ipcMain.handle('fast-ext:statistics', async (event, { method = 'snapshot', args = {}, threadId } = {}) => {
     const state = host(event);
     if (!active('forge.information-stats')) throw Error('信息统计插件已停用');
-    if (!['snapshot','analyze','import','probe','cancel','auto'].includes(method)) throw Error('不支持的统计操作');
+    if (!['snapshot','analyze','import','probe','cancel','auto','updateBank'].includes(method)) throw Error('不支持的统计操作');
     if (threadId !== undefined && threadId !== threadContext(event,state).threadId) throw Error('当前对话已变化，请刷新信息统计');
     const context = await informationContext(event,state);
     if (method === 'auto') {
@@ -522,7 +541,7 @@ function install() {
     services:{canvas:store,todos,skills,memory:codexMemory,statistics,collaboration,remoteChat,confirmApi8,modelCatalog:(params,options)=>remoteChat.call('model/list',params,options),
       agentCall:require('./collaboration-bridge.cjs').createConversationCall({states,contexts,directHistory,nativeCall:(state,method,params,options)=>nativeCall(state,method,params,{...options,hostConnection:true}),available:state=>!!state.bridge||typeof nativePredictionPolicy.connection?.sendAppServerRequest==='function'}),
       toolContext:value=>{if(!value.threadId)throw Error('插件工具缺少原生对话绑定');const binding=contexts.binding(value.threadId);if(!binding.cwd)throw Error('插件工具对话未绑定工作目录');const state=[...states.values()].find(item=>item.threadId===value.threadId);return {threadId:value.threadId,cwd:binding.cwd,...(state?{windowId:state.win.webContents.id,generation:state.api5Generation||0}:{})};},
-      statisticsContext:async context=>{if(context.state)return informationContext({sender:context.state.win.webContents},context.state);if(context.source==='web'){const value=context.threadId?await remoteChat.request({method:'thread/read',params:{threadId:context.threadId,includeTurns:false}}):{};return {...context,model:value.model||value.thread?.model,provider:value.modelProvider||value.thread?.modelProvider,effort:value.reasoningEffort||value.thread?.reasoningEffort};}return context;},
+      statisticsContext:async context=>{if(context.state)return informationContext({sender:context.state.win.webContents},context.state);if(context.source==='web')return informationSettings(context,(method,params)=>method==='thread/read'?remoteChat.request({method,params}):remoteChat.call(method,params));return context;},
       modelContext:async context=>{const value=await informationContext({sender:context.state.win.webContents},context.state);return {...context,model:value.model,provider:value.provider,effort:value.effort};}},
     onRegistryChange:() => { refreshPredictionSettings(); statistics.settingsChanged(); }});
   remoteChat.agentSessions=forge.api5.agentSessions;

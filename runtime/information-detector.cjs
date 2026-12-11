@@ -1,4 +1,4 @@
-// Generated from Ikaleio/lm-detector 33fb43f26670be0ed7817ab13e5c4c4731ccb76a (MIT). See vendor/lm-detector/SOURCES.json.
+// Generated from Ikaleio/dubias e6a18949ec729519fcd14dd4657b3107ccdd18f8 (MIT). See vendor/lm-detector/SOURCES.json.
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -23,6 +23,7 @@ __export(index_exports, {
   analyzeSharedOutputs: () => analyzeSharedOutputs,
   decodeDetector: () => decodeDetector,
   parseNumbers: () => parseNumbers,
+  rankSharedNumbers: () => rankSharedNumbers,
   supportsSharedDetector: () => supportsSharedDetector
 });
 module.exports = __toCommonJS(index_exports);
@@ -48,6 +49,9 @@ function parseNumbers(text) {
   }
   if (current.length) runs.push(current);
   return runs.reduce((best, run) => run.length > best.length ? run : best, []);
+}
+function requestedNumbers(numbers, expectedCount) {
+  return expectedCount > 0 ? numbers.slice(0, expectedCount) : numbers;
 }
 function countNumbers(numbers) {
   const counts = Array(DIMENSION).fill(0);
@@ -280,7 +284,8 @@ function analyzeSharedOutputs(outputs, bank, artifact, options = {}) {
     };
   });
   const used = diagnostics.filter((d) => d.accepted).length;
-  const accepted = parsed.filter((_, i) => diagnostics[i].accepted);
+  const scored = parsed.map((numbers, i) => requestedNumbers(numbers, outputs[i].expected_count));
+  const accepted = scored.filter((_, i) => diagnostics[i].accepted);
   const sequence = used ? sequenceShape(accepted) : null;
   const common = {
     probability: null,
@@ -355,7 +360,7 @@ function analyzeSharedOutputs(outputs, bank, artifact, options = {}) {
     }
   };
   if (!sequence.model_like) return notModel;
-  const ranking = rankSharedNumbers(parsed, artifact);
+  const ranking = rankSharedNumbers(scored, artifact);
   const probabilities = calibrateRanking(ranking, artifact);
   const order = artifact.model_ids.map((_, i) => i).sort((i, j) => ranking[j] - ranking[i]);
   const results = order.map((i) => ({
@@ -410,5 +415,6 @@ function decodeDetector(data) {
   analyzeSharedOutputs,
   decodeDetector,
   parseNumbers,
+  rankSharedNumbers,
   supportsSharedDetector
 });

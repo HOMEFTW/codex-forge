@@ -1,12 +1,13 @@
 # 信息统计源码依据
 
-## lm-detector 更新（2026-11-19，本地源码）
+## Dubias 更新（2026-12-08，上游）
 
-- 数字评分与参考数据使用 https://github.com/Ikaleio/lm-detector ，固定提交 `33fb43f26670be0ed7817ab13e5c4c4731ccb76a`，MIT。
-- `data/unified_bank.json`：72 个指纹类别，15 个家族，2,668 条参考回答。GPT-6.2-Sol / Astra 各有独立类别及 36 条 OpenRouter → OpenAI 的 low 档样本；评分器包含上游 #40 修复。
+- 数字评分与参考数据使用 https://github.com/Ikaleio/dubias ，固定提交 `e6a18949ec729519fcd14dd4657b3107ccdd18f8`，MIT。
+- `data/unified_bank.json`：83 个指纹类别，17 个家族，3,565 条参考回答。GPT-6.2-Sol / Astra 各有独立类别及 36 条 OpenRouter → OpenAI 的 low 档样本；Gemini 4 Neon 有 144 条 low 档样本。
 - 配套 `data/shared_detector.bin` 和 `shared` 目录的评分、位置/顺序特征、二进制解码源码提供本机离线评分，未使用网页代理或在线评分服务。
 - 上游源码及逐文件摘要在 `vendor/lm-detector`；`scripts/build-information-detector.mjs` 生成运行时 CommonJS 文件，UI 构建同时执行。
 - 数据、评分器、标准挑战和推理档位元数据的摘要见 `runtime/information-provenance.json`；运行时核验配对关系。
+- 在线更新使用作者站点 `lm.ikale.io` 的 `lmfpd-data-v1` 公开数据，校验压缩分块和二进制摘要。只更新数据，评分代码随 Forge 构建交付。
 - 采样沿用独立临时会话和当前模型、提供商、思考强度，使用上游 environment-01 的三条固定挑战（218、233、247 个数字）。参考档位来自参考批次显式记录，未记录/default 不推断为相同。
 - Astra / 6.1-Sol 共用指纹类别；共享类别不认证独立型号，旧 Claude 拼写作为别名。条件不同与外部粘贴/导入样本只显示排名，不显示校准概率或触发不一致红字。
 - 自动检测默认关闭；开启后在空闲时采样，同渠道身份、模型、思考强度与数据版本复用 24 小时缓存。失败和取消同样冷却，手动可立即重试。渠道、凭据、账号只参与本机摘要，不写入记录或返回界面。
@@ -26,4 +27,4 @@ ModelTrace 指纹库 SHA-256：`eeab6ff54d6ffb2b294ebfd6cce25bce387f7a268b667591
 
 Forge 侧栏只统计当前 Codex 对话，不宣称覆盖 Agent Speed 的全部 CLI/压缩日志格式。被动检查不消耗模型额度，不按名称推断升级/降级；未见设置记录的变更只提示复核。主动数字检测由用户点击启动，在空工作目录下顺序创建三个独立临时会话，沿用当前模型、提供商与思考强度，不复制主任务历史和项目指令；拒绝实际工具调用，不自动暂停用户主任务。
 
-本库未收录 `gpt-6.1-sol`。对它显示“参考库未收录”，最近候选不构成模型替换证据。来源算法的一、二、三组样本分析已与上游 JavaScript 输出完整比对。
+当时的参考库未收录 `gpt-6.1-sol`。来源算法的一、二、三组样本分析已与上游 JavaScript 输出完整比对。

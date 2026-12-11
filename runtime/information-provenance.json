@@ -1,9 +1,9 @@
 {
-  "repository": "https://github.com/Ikaleio/lm-detector",
-  "commit": "33fb43f26670be0ed7817ab13e5c4c4731ccb76a",
-  "bankSHA256": "8e7a0083dc66d941229c49e195c503a4362d1b33edd2aa6318877849eef7b691",
-  "detectorSHA256": "f6cf5bb49f621690da7eba3173b34ea978af19b51987a65e0b37c424d5904343",
-  "referenceSHA256": "606f097afcfd87785959fe4b542ad9c95fd45aa8df2ffcc73cac30cbbd8b873b",
+  "repository": "https://github.com/Ikaleio/dubias",
+  "commit": "e6a18949ec729519fcd14dd4657b3107ccdd18f8",
+  "bankSHA256": "328d206c52764c2068819d153ab91a928304de92fe0519740fca4542f393281a",
+  "detectorSHA256": "0dff1986e7b528e88d5674f4d05c8861cff05c0dabc1a6948966077f6e01a524",
+  "referenceSHA256": "ecad204d4f8942d3549211946ac69244c6080c6bdf450b25d4c3602a9fe9a011",
   "challengeSHA256": "a3af3207b46ff76bfd54df8a39fab988a219371ca61507c0e218d93f19bfbe74",
-  "referenceProfileSHA256": "0447ec1e6955a6e003a032fafe0c3641991b6b4087f9cb457234227c3d21fe31"
+  "referenceProfileSHA256": "e4e15830ce9ef012a512bf290da4956dd183b5bcad0e0704a88e04c9c625f4f2"
 }
