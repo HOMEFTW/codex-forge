@@ -273,7 +273,7 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
         {fingerprint.sampling && <p className="info-note" aria-label="采样条件">{fingerprint.sampling.reason}</p>}
         <div className="info-auto">
           <label><input type="checkbox" checked={!!automatic.enabled} disabled={pending || !data} onChange={event => request('auto', { enabled: event.target.checked })} />空闲时自动检测</label>
-          <p className="info-note">每个模型、渠道和思考强度 24 小时检测一次，每次使用当前思考强度发送 3 次请求，可能消耗模型额度。</p>
+          <p className="info-note">每种配置 24 小时自动检测一次。每次发送 3 条数字题，优先使用参考库的 low 档，聊天档位保持不变。检测会消耗模型额度。</p>
           {automatic.enabled && <p className="info-note" role="status">{running && job.automatic ? '正在自动采样' : automatic.reason || '等待聊天空闲与配置确认'}{automatic.nextCheckAt && !running ? `；下次可检测：${formatTime(automatic.nextCheckAt)}` : ''}</p>}
           {automatic.enabled && automatic.error && <p className="info-note">上次检测：{automatic.error}。可手动重试。</p>}
         </div>

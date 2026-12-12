@@ -52,11 +52,12 @@ test('normalization keeps GPT-6.1 separate and numerical samples are validated',
   assert.throws(()=>analyze([{text:'no numbers',expected_count:320}]),/没有可用回答/);
 });
 
-test('probe collects three sequential replies only from verified fresh ephemeral threads', async () => {
+test('probe collects three sequential replies without waiting for completed thread cleanup', {timeout:3000}, async () => {
   let listener, fork=0;
   const calls=[], forkParams=[];
   const call=async(method,params={})=>{
     calls.push(method);
+    if(method==='thread/unsubscribe') return new Promise(()=>{});
     if(method==='thread/read') return {thread:{id:params.threadId,path:params.threadId==='thread_1'?'C:/sessions/thread_1.jsonl':null,
       ephemeral:params.threadId!=='thread_1',forkedFromId:params.threadId==='thread_1'?undefined:'thread_1',model:'gpt-6-sol',modelProvider:'openai',reasoningEffort:'high'}};
     if(method==='thread/turns/list') return {data:[{id:'turn_original',status:'completed'}]};
@@ -79,6 +80,7 @@ test('probe collects three sequential replies only from verified fresh ephemeral
   assert.equal(forkParams.length,3);
   assert(forkParams.every(params=>params.ephemeral&&params.config['features.multi_agent']===false&&params.config['mcp_servers.sample.enabled']===false&&params.sandbox==='read-only'&&params.approvalPolicy==='never'&&!('threadId' in params)));
   assert.equal(calls.filter(method=>method==='turn/start').length,3);
+  assert.equal(calls.filter(method=>method==='thread/unsubscribe').length,3);
 });
 
 test('probe refuses a fresh thread whose effective model differs from the active conversation', async () => {

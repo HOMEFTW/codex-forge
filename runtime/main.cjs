@@ -23,6 +23,8 @@ const { NativePredictionPolicy } = require('./native-prediction-policy.cjs');
 let activePredictionPolicy;
 function attachNativePredictionPolicy(options) { return activePredictionPolicy.attach(options); }
 let activeRemoteChat;
+let onActiveThread;
+function setActiveThread(sender, threadId) { onActiveThread?.(sender, threadId); }
 function attachNativeRemoteApprovals(managers, metadata) { activeRemoteChat.setTitleService(metadata); return activeRemoteChat.attachManagers(managers); }
 const { applyFastModelSettings } = require('./model-catalog.cjs');
 const defaultTarget = () => ({ agent: 'codex', model: '', reasoningEffort: '' });
@@ -270,6 +272,26 @@ function install() {
   }, 10_000);
   informationTimer.unref?.();
   function composerTarget(state, threadId = state.threadId) { return threadId ? state.composerTargets.get(threadId) || defaultTarget() : state.draftTarget; }
+  function updateActiveThread(state, id) {
+    const nextThreadId = typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : null;
+    if (state.threadId === nextThreadId) return;
+    if (state.threadId) statistics.cancelAutomatic(state.threadId);
+    if (state.threadId && !nextThreadId) {
+      state.draftTarget = defaultTarget();
+      for (const id of state.pendingDraftThreads) state.composerTargets.set(id, defaultTarget());
+    }
+    forge?.api5.invalidateWindow(state);
+    state.api5Thread = state.threadId = nextThreadId;
+    canvasSessions.changed(state);
+    predictions.context(state);
+    notify(state, { type: 'refresh' });
+  }
+  // 26.1209 sends the route to the native service bound to this WebContents.
+  onActiveThread = (sender, id) => {
+    if (sender.isDestroyed?.() || !sender.getURL().startsWith('app://-/')) return;
+    try { updateActiveThread(host({sender, senderFrame:sender.mainFrame}), id); }
+    catch (error) { report(error); }
+  };
   // The app's original request handler is registered after early-bootstrap.
   // Preserve its behavior and only add per-thread MCP environment configuration.
   const registerHandler = ipcMain.handle.bind(ipcMain);
@@ -297,16 +319,7 @@ function install() {
       // The desktop uses a memory router: webContents.getURL() stays index.html.
       // Its own route notification is sent by the trusted original renderer.
       if (message?.type === 'remote-hosted-pip-active-thread-changed') {
-        const state = host(event);
-        const nextThreadId = /^[A-Za-z0-9_-]{1,100}$/.test(message.conversationId || '') ? message.conversationId : null;
-        if (state.threadId && state.threadId !== nextThreadId) statistics.cancelAutomatic(state.threadId);
-        if (state.threadId && !nextThreadId) { state.draftTarget = defaultTarget(); for (const id of state.pendingDraftThreads) state.composerTargets.set(id, defaultTarget()); }
-        if(state.threadId!==nextThreadId){forge?.api5.invalidateWindow(state);state.api5Thread=nextThreadId;}
-        const canvasContextChanged = state.threadId !== nextThreadId;
-        state.threadId = nextThreadId;
-        if (canvasContextChanged) canvasSessions.changed(state);
-        predictions.context(state);
-        notify(state, { type: 'refresh' });
+        updateActiveThread(host(event), message.conversationId);
       }
       if (contexts.prepare(message)) contextRequests.set(message.request.id, { state: host(event), method: message.request.method });
       const submission = userSubmission(message);
@@ -557,4 +570,4 @@ function install() {
   }
   return { forge, states, store, todos, collaboration, contexts, skills, directHistory, predictions, nativePredictionPolicy, addMenu };
 }
-module.exports = { install, attachNativePredictionPolicy, attachNativeRemoteApprovals };
+module.exports = { install, attachNativePredictionPolicy, attachNativeRemoteApprovals, setActiveThread };

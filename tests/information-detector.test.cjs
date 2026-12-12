@@ -27,10 +27,12 @@ function harness(t, runner = async () => outputs) {
     async finish(threadId = context.threadId) { await service.jobs.get(threadId)?.work; } };
 }
 
-test('the pinned 83-class offline ranker scores complete reference fixtures', () => {
-  assert.equal(bank.models.length, 83);
+test('the pinned 84-class offline ranker scores complete reference fixtures', () => {
+  assert.equal(bank.models.length, 84);
   assert.equal(new Set(bank.models.map(model => model.family)).size, 17);
-  assert.equal(bank.models.reduce((sum, model) => sum + model.response_count, 0), 3565);
+  assert.equal(bank.models.reduce((sum, model) => sum + model.response_count, 0), 3601);
+  assert.equal(modelClass('gpt-6.3-astra').response_count, 36);
+  assert.deepEqual(samplingContext(analyze(outputs), 'gpt-6.3-astra', 'max', true).sampling.referenceEfforts, ['low']);
   for (const item of fixtures) {
     const result = analyze(item.outputs);
     assert.equal(result.prediction, item.model);
@@ -171,7 +173,7 @@ test('effort, endpoint identity and model changes cannot reuse another configura
     assert.equal((await h.service.snapshot(next)).fingerprint.reused, false);
     await h.service.automatic(next); await h.finish('different');
   }
-  assert.deepEqual(seen, ['low', 'xhigh', 'low', 'low']);
+  assert.deepEqual(seen, ['low', 'low', 'low', 'low']);
 });
 
 test('failed automatic attempts survive restart and cool down; manual retry remains available', async t => {
@@ -211,14 +213,50 @@ test('late duplicate lifecycle events cannot make a running task eligible for au
   assert.equal(h.calls(), 1);
 });
 
-test('manual detection still runs with automatic detection off and preserves xhigh', async t => {
+test('manual detection uses the reference effort without changing the chat effort', async t => {
   const seen = [], h = harness(t, async args => { seen.push(args.effort); return outputs; });
   await h.service.dispatch('probe', {}, { ...context, effort: 'xhigh' }); await h.finish();
   const snapshot = await h.service.snapshot({ ...context, effort: 'xhigh' });
-  assert.deepEqual(seen, ['xhigh']);
-  assert.equal(snapshot.fingerprint.verdict, 'REFERENCE_ONLY');
+  assert.deepEqual(seen, ['low']);
+  assert.equal(snapshot.effort, 'xhigh');
+  assert.equal(snapshot.fingerprint.sampling.effort, 'low');
+  assert.equal(snapshot.fingerprint.sampling.compatible, true);
   assert.equal(snapshot.automatic.enabled, false);
   assert.equal(JSON.stringify(snapshot).includes('providerKey'), false);
+});
+
+test('reference samples send only the three clean prompts on the verified provider',async t=>{
+  const {probeWithRpc}=require('../runtime/information-probe.cjs');
+  const {challenges}=require('../runtime/information-modeltrace.cjs');
+  const calls=[];
+  const server=require('node:http').createServer(async(req,res)=>{
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    calls.push({url:req.url,auth:req.headers.authorization,data:JSON.parse(Buffer.concat(chunks))});
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    res.end('data: '+JSON.stringify({type:'response.output_text.delta',delta:outputs[calls.length-1].text})+'\n\ndata: {"type":"response.completed","response":{}}\n\n');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const config={model_providers:{custom:{wire_api:'responses',experimental_bearer_token:'local-test',base_url:'http://127.0.0.1:'+server.address().port+'/v1'}}};
+  const params={...context,referenceProbe:true,probeCwd:os.tmpdir(),providerKey:providerIdentity(config,'custom',null),
+    call:async method=>{if(method==='thread/read')return {thread:{id:'first',path:'fixture.jsonl'}};assert.equal(method,'config/read');return {config};}};
+  await assert.rejects(probeWithRpc({...params,providerKey:'different'}),/渠道/);
+  const samples=await probeWithRpc(params);
+  assert.equal(calls.length,3);
+  for (const [i,c] of challenges.entries()){
+    assert.equal(calls[i].url,'/v1/responses');
+    assert.equal(calls[i].auth,'Bearer local-test');
+    assert.deepEqual(calls[i].data,{model:context.model,input:[{role:'user',content:[{type:'input_text',text:c.prompt}]}],instructions:'',reasoning:{effort:'low'},stream:true,store:false});
+    assert.equal(samples[i].text,outputs[i].text);
+  }
+});
+
+test('invalid sequences stay in the originating history without spreading to other chats',async t=>{
+  const h=harness(t);
+  const analysis={engineVersion:ENGINE_VERSION,results:[],decision:'not_model',used_outputs:3};
+  await h.service.save(context,analysis,'probe');
+  assert.equal((await h.service.snapshot(context)).fingerprint.verdict,'INVALID_SAMPLE');
+  assert.equal((await h.service.snapshot({...context,threadId:'other'})).fingerprint.verdict,'NO_SAMPLE');
 });
 
 test('a result copied under the wrong channel cache key cannot be reused', async t => {

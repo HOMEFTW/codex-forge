@@ -2,7 +2,7 @@
 
 Codex Forge 是面向 Windows Codex 客户端的第三方插件宿主，将模型配置、信息统计、记忆管理、画布、待办和智能体协作集中到原生界面中。它为内置及独立插件提供统一的安装管理、设置入口、会话输出和版本兼容检查。
 
-当前源码版本 **0.10.2 / Forge API 8**，适配官方客户端 **26.1209.2770.0（Windows x64，MSIX 身份版本）**。Fast 插件提供 [GPT-6.3 Astra 模型与档位](docs/MODELS-6.3.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
+当前源码版本 **0.10.4 / Forge API 8**，适配官方客户端 **26.1209.2770.0（Windows x64，MSIX 身份版本）**。Fast 插件提供 [GPT-6.3 Astra 模型与档位](docs/MODELS-6.3.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
 
 [下载安装包](https://github.com/HOMEFTW/codex-forge/releases/latest) · [更新日志与版本索引](docs/CHANGELOG.md) · [从零开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md) · [API 参考](docs/PLUGIN-API.md)
 

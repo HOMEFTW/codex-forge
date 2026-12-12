@@ -39,6 +39,8 @@ export function patchDec09ApprovalRouter(source,spec){
 
 export function patchDec09Main(original,patched,spec){
   pinned(original,spec.sha256);
+  const activeThread='setActiveThread(e){this.controller.setActiveThreadForWebContents(this.origin,e)}';
+  patched=replace(patched,activeThread,activeThread.slice(0,-1)+';require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).setActiveThread(this.origin,e)}');
   assert(original.includes('this.settings.getEffective(eiZ.key)')&&original.includes('key:"composer-predictions-enabled"'),'Dec09 prediction contract changed');
   const prediction='this.disposables.add(this.cumberbatchController)';
   patched=replace(patched,prediction,prediction+',this.disposables.add(require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).attachNativePredictionPolicy({settings:e.settingsStore,connections:this.appServerConnectionRegistry,hostId:"local"}))');

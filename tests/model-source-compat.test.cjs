@@ -77,7 +77,10 @@ test('information snapshots isolate an identical model on the default key and tw
     await service.jobs.get(context.threadId).work;
     const result=await service.snapshot(context);
     assert.equal(result.fingerprint.expectedClass,id);
-    assert.equal(result.fingerprint.verdict,'REFERENCE_ONLY');
+    assert.equal(result.effort,'xhigh');
+    assert.equal(result.fingerprint.sampling.effort,'low');
+    assert.equal(result.fingerprint.prediction,require('./fixtures/information-lm-detector.json')[0].model);
+    assert.equal(result.fingerprint.verdict,'MISMATCH');
     assert.equal(result.history[0].modelName,id);
     assert.equal(result.speed.observation.events[0].detail,`${id} · First source → ${id} · Second source`);
     assert.doesNotMatch(JSON.stringify(result),/fixture-first|fixture-second|providerKey/);
@@ -86,7 +89,7 @@ test('information snapshots isolate an identical model on the default key and tw
   assert.equal((await service.snapshot({...one,threadId:'another'})).fingerprint.reused,true);
   sources.save({...base,id:first.id,name:first.name,apiKey:'fixture-rotated'});
   assert.equal((await service.snapshot(current(one.model))).fingerprint.prediction,null);
-  assert.equal((await service.snapshot(two)).fingerprint.verdict,'REFERENCE_ONLY');
+  assert.equal((await service.snapshot(two)).fingerprint.verdict,'MISMATCH');
 });
 
 test('desktop network fetch selects Chromium proxy path and omits session cookies',async()=>{

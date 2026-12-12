@@ -1,4 +1,4 @@
-// Generated from Ikaleio/dubias e6a18949ec729519fcd14dd4657b3107ccdd18f8 (MIT). See vendor/lm-detector/SOURCES.json.
+// Generated from Ikaleio/dubias dbd87fdc57e20a7f4409e54f24009154968ee680 (MIT). See vendor/lm-detector/SOURCES.json.
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;

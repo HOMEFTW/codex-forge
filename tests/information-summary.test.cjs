@@ -104,6 +104,17 @@ test('disabled plugin and missing conversation remove the card',()=>{
   h.host.initialize(h.overview(null));assert.equal(h.card(),undefined);
 });
 
+test('a footerless native sidebar reserves space after the scrollable list',()=>{
+  const h=harness();
+  h.sidebar.native=true;
+  h.sidebar.matches=selector=>selector.includes('.sidebar-navigation.flex-col');
+  h.sidebar.appendChild=card=>{card.parentElement=h.sidebar;h.elements.set(card.id,card);};
+  const card=h.card();
+  assert.equal(card.parentElement,h.sidebar);
+  assert.equal(card.dataset.docked,'true');
+  assert.equal(card.style.bottom,'');
+});
+
 test('native footer owns the card so its measured height reserves room above the account menu',()=>{
   const h=harness(),card=h.card();
   h.sidebar.native=true;

@@ -29,7 +29,7 @@ function createModeltrace(bank, detector, detectorSHA256, builtIn = false) {
   }
   const profiles = bank.reference_sha256 === provenance.referenceSHA256 ? references : {};
   const models = new Map(bank.models.map(model => [model.id, model]));
-  const ENGINE_VERSION = ['lm-detector', ...(builtIn ? [provenance.commit] : []), detectorSHA256,
+  const ENGINE_VERSION = ['lm-detector', 'reference-probe-v1', ...(builtIn ? [provenance.commit] : []), detectorSHA256,
     provenance.challengeSHA256, provenance.referenceProfileSHA256].join(':');
   function modelClass(name) {
     try { name = require('./model-sources.cjs').decodeModel(name)?.model || name; } catch {}
@@ -43,13 +43,18 @@ function createModeltrace(bank, detector, detectorSHA256, builtIn = false) {
     return { ...analysis, results, engineVersion: ENGINE_VERSION };
   }
 
+  function probeEffort(model, effort) {
+    const levels = profiles[modelClass(model)?.id]?.efforts || [];
+    return levels.includes('low') && !levels.includes(effort) ? 'low' : effort;
+  }
+
   function samplingContext(analysis, model, effort, standardChallenge) {
     const declared = modelClass(model);
     const efforts = profiles[declared?.id]?.efforts || [];
     const compatible = Boolean(effort && efforts.includes(effort) && standardChallenge);
     const reason = !standardChallenge ? '外部样本的挑战条件未确认，仅显示候选排名。'
       : !effort || !efforts.includes(effort) ? '当前思考强度 ' + (effort || '未知') + '；参考数据为 ' + (efforts.join(' / ') || '未记录') + '，仅显示候选排名。'
-        : '沿用当前思考强度；概率仅在参考库内比较，不能认证真实模型身份。';
+        : '检测档位 ' + effort + '，与参考数据一致。概率仅表示库内相似度。';
     return { ...analysis, sampling: { effort: effort || '', referenceEfforts: efforts, compatible, standardChallenge, reason },
       probability: compatible ? analysis.probability : null,
       calibration: compatible ? analysis.calibration : null,
@@ -57,7 +62,7 @@ function createModeltrace(bank, detector, detectorSHA256, builtIn = false) {
       results: analysis.results.map(item => ({ ...item, probability: compatible ? item.probability : null })),
     };
   }
-  return { analyzeGlobalOutputs, modelClass, samplingContext, ENGINE_VERSION, bank, detectorSHA256 };
+  return { analyzeGlobalOutputs, modelClass, probeEffort, samplingContext, ENGINE_VERSION, bank, detectorSHA256 };
 }
 const bundled = createModeltrace(bank, detector, provenance.detectorSHA256, true);
 module.exports = { ...bundled, createModeltrace, parseNumbers, aliases, challenges, bundled, provenance };

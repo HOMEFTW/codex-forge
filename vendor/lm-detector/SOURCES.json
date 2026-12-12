@@ -1,17 +1,17 @@
 {
   "repository": "https://github.com/Ikaleio/dubias",
-  "commit": "e6a18949ec729519fcd14dd4657b3107ccdd18f8",
-  "bankSHA256": "328d206c52764c2068819d153ab91a928304de92fe0519740fca4542f393281a",
-  "detectorSHA256": "0dff1986e7b528e88d5674f4d05c8861cff05c0dabc1a6948966077f6e01a524",
-  "referenceSHA256": "ecad204d4f8942d3549211946ac69244c6080c6bdf450b25d4c3602a9fe9a011",
+  "commit": "dbd87fdc57e20a7f4409e54f24009154968ee680",
+  "bankSHA256": "b0b76b0c7b192b7e8a3fea3becb1245fd321e0f2c7c5e90215a7861d90690845",
+  "detectorSHA256": "0dd5c242c23eeda1b936e200faaf665e54fca95e2787065127c005e6dd346236",
+  "referenceSHA256": "c447ce39c38479082a890d59f14cbec2b7a816a5fc42c27c4f374bb86e7eb3cb",
   "challengeSHA256": "a3af3207b46ff76bfd54df8a39fab988a219371ca61507c0e218d93f19bfbe74",
-  "referenceProfileSHA256": "e4e15830ce9ef012a512bf290da4956dd183b5bcad0e0704a88e04c9c625f4f2",
+  "referenceProfileSHA256": "cb9f24392b2881483b7619e0048ad2c6687da9f2c54691b9de5e8fd986c9929d",
   "sourceSHA256": {
     "fingerprint-core.js": "8ae793cc6b566169393b15c9ba092238c8405b39f797a1e553c2cb08cdc614a9",
     "shared-detector.ts": "dbcfc936f163ddc750aabcaac3a76400147ab08094540d58aa7bfaf55ba477c2",
     "positional.ts": "e2c72c352ac3c1120ff23891ec40fff9a652973345badb29a9ce389de9cfc28a",
     "detector-codec.ts": "dc81fc16d94e7d4e34918142338bc810e07f42e0ddea32d5e229dced254addbb",
-    "types.ts": "177177896746b4d54de5810b7f2b96066ac5775da04218a8899f4e6511f9a209",
+    "types.ts": "b938fea2cfb2ed4581ae5aeb8b1308f1a6153f6adf94828a04ff595ade365730",
     "LICENSE": "238afb57e498990742f84b9ce6167b4e256ac06104a9938ce953bc41c14bea51"
   }
 }

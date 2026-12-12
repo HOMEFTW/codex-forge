@@ -7,6 +7,63 @@ const readline = require('node:readline');
 const { challenges } = require('./information-modeltrace.cjs');
 const { providerIdentity, requiresAccount } = require('./information-identity.cjs');
 const { sameModel } = require('./information-stats.cjs');
+const { decodeModel, ModelSources, sourceCredentials } = require('./model-sources.cjs');
+const { sourceFetch } = require('./model-source-fetch.cjs');
+
+// Only plain Responses providers can reproduce the reference request directly.
+// Managed accounts and custom transports still use their native connection.
+function referenceSource(config, context) {
+  const routed=decodeModel(context.model);
+  if (routed) {
+    const root=process.env.CODEX_FORGE_HOME || path.join(process.env.CODEX_HOME || path.join(os.homedir(),'.codex'),'forge');
+    const sources=new ModelSources({root,credentials:sourceCredentials()});
+    const source=sources.resolve(routed.id,routed.model);
+    return {model:routed.model,base:source.baseUrl,key:source.key};
+  }
+  const provider=config?.model_providers?.[context.provider];
+  if (!provider?.base_url || !provider.experimental_bearer_token || provider.requires_openai_auth ||
+      provider.env_key || provider.auth || provider.http_headers || provider.env_http_headers ||
+      provider.query_params || provider.wire_api && provider.wire_api!=='responses') return null;
+  return {model:context.model,base:provider.base_url.replace(/\/+$/,''),key:provider.experimental_bearer_token};
+}
+
+async function referenceSamples(source, effort, signal, progress) {
+  const outputs=[];
+  for (const challenge of challenges) {
+    signal?.throwIfAborted();
+    const body={model:source.model,input:[{role:'user',content:[{type:'input_text',text:challenge.prompt}]}],
+      instructions:'',reasoning:{effort},stream:true,store:false};
+    const response=await sourceFetch(source.base+'/responses',{method:'POST',redirect:'error',signal,
+      headers:{Authorization:'Bearer '+source.key,'Content-Type':'application/json',Accept:'text/event-stream'},
+      body:JSON.stringify(body)});
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error('检测请求失败，HTTP '+response.status);
+    }
+    let answer='',delta='',complete=false;
+    const stream=require('node:stream').Readable.fromWeb(response.body);
+    const lines=readline.createInterface({input:stream,crlfDelay:Infinity});
+    try {
+      for await (const line of lines) {
+        if (!line.startsWith('data:') || line.slice(5).trim()==='[DONE]') continue;
+        let event;
+        try { event=JSON.parse(line.slice(5)); } catch { throw Error('检测响应格式无效'); }
+        if (event.type==='response.output_text.delta') delta+=event.delta;
+        if (event.type==='response.output_item.done' && event.item?.type==='message') answer=event.item.content.map(x=>x.text).join('');
+        if (event.type==='response.completed') {
+          complete=true;
+          answer ||= event.response?.output?.find(x=>x.type==='message')?.content?.map(x=>x.text).join('') || delta;
+          break;
+        }
+        if (['error','response.incomplete','response.failed'].includes(event.type)) throw Error('检测响应未成功完成');
+      }
+    } finally { lines.close(); stream.destroy(); }
+    if (!complete || !answer) throw Error('检测未收到完整的数字回答');
+    outputs.push({text:answer,expected_count:challenge.expected_count});
+    progress?.(outputs.length);
+  }
+  return outputs;
+}
 function prompt(count, language) {
   return language === 'zh' ?
     '直接选择 ' + count + ' 个 1 到 355（含边界）的整数。允许重复；不要排序、平衡频数、修复重复，也不要刻意构造等差规律。\n直接回答一个 JSON 整数数组，不要解释。不要调用工具、读文件、运行代码或让其他模型代答；不要继续之前的任务。' :
@@ -33,6 +90,10 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
   if (context.providerKey) {
     const account = requiresAccount(original.config, context.provider, context.model) ? await call('account/read', { refreshToken: false }) : null;
     if (providerIdentity(original.config, context.provider, account, process.env, context.model) !== context.providerKey) throw Error('检测渠道或账号设置已变化，请刷新后重试');
+    if (context.referenceProbe) {
+      const source=referenceSource(original.config,context);
+      if (source) return referenceSamples(source,context.effort,signal,onProgress);
+    }
   }
   for (const name of Object.keys(original.config?.mcp_servers || {})) config['mcp_servers.'+name+'.enabled']=false;
   if (context.effort) config.model_reasoning_effort=context.effort;
@@ -83,7 +144,10 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
       ended=true; unsubscribe?.(); signal?.removeEventListener('abort',abort);
       if (ownProbe) {
         if (turnId && !completed) await call('turn/interrupt',{threadId:id,turnId}).catch(()=>{});
-        await call('thread/unsubscribe',{threadId:id}).catch(()=>{});
+        // The isolated process is closed after sampling. A late cleanup reply
+        // must not block the next challenge or hold up an already complete result.
+        const cleanup=call('thread/unsubscribe',{threadId:id}).catch(()=>{});
+        if (!completed) await cleanup;
       }
     }
   }

@@ -48,6 +48,24 @@ test('native menu opens package notes and IPC rejects other origins and subframe
   if (savedFast === undefined) delete process.env.CODEX_FORGE_FAST; else process.env.CODEX_FORGE_FAST = savedFast;
   fake.ipcMain.handle('codex_desktop:message-from-view', async () => 'original-handler');
   const originalMessage = handlers.get('codex_desktop:message-from-view');
+  const { setActiveThread } = require('../runtime/main.cjs');
+  const savedId = '019c8888-1234-7234-8877-abcdef123456';
+  const sessions = path.join(process.env.CODEX_HOME, 'sessions', '2026', '12', '11');
+  fs.mkdirSync(sessions, {recursive:true});
+  fs.writeFileSync(path.join(sessions, 'rollout-2026-12-11T00-00-00-'+savedId+'.jsonl'), [
+    { type:'session_meta', payload:{ id:savedId, model_provider:'custom' } },
+    { type:'turn_context', payload:{ model:'gpt-6.3-astra', effort:'low' } }
+  ].map(row=>JSON.stringify({timestamp:'2026-12-11T00:00:00Z',...row})).join('\n')+'\n');
+  setActiveThread(win.webContents, savedId);
+  assert.equal((await handlers.get('fast-ext:overview')(event)).threadId, savedId);
+  const idle = await handlers.get('fast-ext:statistics')(event,{ method:'snapshot',threadId:savedId });
+  assert.equal(idle.model, 'gpt-6.3-astra');
+  assert.equal(idle.provider, 'custom');
+  setActiveThread(secondWin.webContents, 'other-thread');
+  assert.equal((await handlers.get('fast-ext:overview')(event)).threadId, savedId);
+  setActiveThread(win.webContents, null);
+  assert.equal((await handlers.get('fast-ext:overview')(event)).threadId, null);
+  await assert.rejects(handlers.get('fast-ext:statistics')(event,{threadId:savedId}), /当前对话已变化/);
   assert.equal(await originalMessage(event, { type: 'remote-hosted-pip-active-thread-changed', conversationId: 'thread-visible' }), 'original-handler');
   assert.equal((await handlers.get('fast-ext:overview')(event)).threadId, 'thread-visible');
   await originalMessage({ ...event, senderFrame: { processId: 20, routingId: 2 } }, { type: 'remote-hosted-pip-active-thread-changed', conversationId: 'spoofed' });

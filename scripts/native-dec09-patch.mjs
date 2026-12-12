@@ -24,6 +24,8 @@ export function patchDec09Factory(source,id,extension){
       source=replace(source,'nv=nm.flatMap(eu);','nv=[...nm.flatMap(eu),{slug:"codex-forge"}];');
       return replace(source,'let nx=nm.find(eI);','let nx=nm.find(eI)||(eH==="codex-forge"?{section:{slug:"codex-forge"},visible:true,pending:false,error:false}:void 0);');
     case 'E0CP':
+      // Forge has a searchable section title but no native settings detail provider.
+      source=replace(source,'sections:eN.filter(t=>"billing"!==t||null==e)','sections:eN.filter(t=>"codex-forge"!==t&&("billing"!==t||null==e))');
       source=replace(source,'slugs:["plugins-settings","file-type-handlers"','slugs:["plugins-settings","codex-forge","file-type-handlers"');
       source=replace(source,'eD=e=>{if("codex-micro"','eD=e=>{if(e==="codex-forge")return '+JSON.stringify(title)+';if("codex-micro"');
       source=replace(source,'(0,eL.y)(e.slug,ee)','(0,eL.y)(e.slug==="codex-forge"?"plugins-settings":e.slug,ee)');

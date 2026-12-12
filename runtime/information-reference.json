@@ -610,5 +610,13 @@
     "sources": [
       "openrouter/meta"
     ]
+  },
+  "gpt-6.3-astra": {
+    "efforts": [
+      "low"
+    ],
+    "sources": [
+      "openrouter/openai"
+    ]
   }
 }

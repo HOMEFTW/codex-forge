@@ -9,7 +9,7 @@
     #fast-information-summary{position:fixed;z-index:40;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;padding:12px;border:1px solid #8883;border-radius:12px;background:var(--color-token-bg-secondary,Canvas);color:var(--color-token-text-primary,CanvasText);text-align:left;white-space:normal;font:12px/1.4 system-ui;box-shadow:0 2px 8px #0001;-webkit-app-region:no-drag;cursor:pointer}
     #fast-information-summary:hover{background:var(--color-token-bg-tertiary,color-mix(in srgb,CanvasText 7%,Canvas))}
     #fast-information-summary:focus-visible{outline:2px solid #6a9fe8;outline-offset:2px}
-    #fast-information-summary[data-docked=true]{position:relative;width:calc(100% - 16px);height:auto;margin:8px}
+    #fast-information-summary[data-docked=true]{position:relative;flex:none;width:calc(100% - 16px);height:auto;margin:8px}
     #fast-information-summary .fast-info-heading{display:flex;align-items:center;gap:7px;opacity:.7;font-size:11px}
     #fast-information-summary .fast-info-heading svg{width:15px;height:15px;color:#6a9fe8;flex:none}
     #fast-information-summary .fast-info-activity{margin-left:auto;font-size:7px;opacity:.3}
@@ -159,7 +159,8 @@
     if(!sidebar) { card?.remove(); return; }
     const rect=sidebar.getBoundingClientRect(), compact=rect.width<150;
     // The native footer's ResizeObserver reserves its measured height for the thread list.
-    const dock=sidebar.querySelector('[class~="absolute"][class~="inset-x-0"][class~="bottom-0"]')||sidebar.querySelector('footer');
+    const dock=sidebar.querySelector('[class~="absolute"][class~="inset-x-0"][class~="bottom-0"]')||sidebar.querySelector('footer')
+      || (sidebar.matches?.('[data-sidebar-navigation-root].sidebar-navigation.flex-col') ? sidebar : null);
     const footer=[...sidebar.querySelectorAll('button,[role="button"]')].filter(element=>!element.closest('#fast-information-summary')).map(element=>element.getBoundingClientRect())
       .filter(item=>item.width>16&&item.height>=24&&item.top>=rect.bottom-72&&item.top<rect.bottom);
     const bottom=footer.length?Math.min(...footer.map(item=>item.top))-8:rect.bottom-62;
@@ -169,7 +170,7 @@
       card.addEventListener('click',()=>open('information-stats'));
     }
     const parent=dock||document.body;
-    if(card.parentElement!==parent) { if(dock) dock.prepend(card); else parent.appendChild(card); }
+    if(card.parentElement!==parent) { if(dock && dock!==sidebar) dock.prepend(card); else parent.appendChild(card); }
     const speed=card.querySelector('[data-fast-info-speed]'), fingerprint=card.querySelector('[data-fast-info-fingerprint]');
     const value=infoSummary?.threadId===overview.threadId?infoSummary:null;
     text(speed,value?.speed==null?'—':Number(value.speed).toFixed(1));

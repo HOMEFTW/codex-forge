@@ -703,16 +703,17 @@ class InformationStats {
     const scorer = await this.detectors.load();
     if ([...this.jobs.values()].some(job => job.status === 'running')) throw new Error('已有模型检测在运行，请稍候');
     const pinned = { ...context }, controller = new AbortController();
+    const probeEffort = scorer.probeEffort(pinned.model, pinned.effort);
     const job = { status: 'running', completed: 0, controller, error: '', automatic: source === 'auto', context: pinned };
     this.jobs.set(pinned.threadId, job); this.pruneJobs();
     job.work = Promise.resolve().then(async () => {
       await this.updateCache(pinned, { attemptedAt: this.now(), status: 'running', error: '' }, scorer.ENGINE_VERSION);
       if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
-      return this.probeRunner({ ...pinned, signal: controller.signal,
+      return this.probeRunner({ ...pinned, effort:probeEffort, referenceProbe:!!probeEffort, signal: controller.signal,
         onProgress: completed => { job.completed = Math.max(0, Math.min(3, Math.trunc(completed || 0))); } });
     }).then(async outputs => {
       if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
-      await this.save(pinned, scorer.samplingContext(analyze(outputs, scorer), pinned.model, pinned.effort, true), source);
+      await this.save(pinned, scorer.samplingContext(analyze(outputs, scorer), pinned.model, probeEffort, true), source);
       job.status = 'completed';
     }).catch(async error => {
       job.status = controller.signal.aborted || !allowed() ? 'cancelled' : 'failed';
@@ -737,7 +738,7 @@ class InformationStats {
     const cacheKey = this.cacheKey({ ...context, model, provider, effort }, version);
     const cache = (await this.cacheRecords()).find(row => row.key === cacheKey);
     const cached = cache?.result;
-    const reusable = cached && cached.providerKey === context.providerKey && cached.provider === provider
+    const reusable = cached && cached.analysis?.decision !== 'not_model' && cached.providerKey === context.providerKey && cached.provider === provider
       && sameModel(cached.model, model) && cached.effort === effort
       && cached.analysis?.engineVersion === version && Number.isFinite(cached.createdAt)
       && cached.createdAt <= this.now() + 60_000 && this.now() - cached.createdAt <= FINGERPRINT_TTL;
@@ -798,7 +799,7 @@ class InformationStats {
       history,
       job: this.publicJob(threadId, sourceNames),
       automatic: { enabled: !!this.settings()?.autoDetect, ...(this.autoStates.get(threadId) || {}),
-        ...(cache && cache.status !== 'running' ? { phase: 'cooldown', reason: cache.status === 'completed' ? '复用同配置的近期检测结果' : '上次检测未完成，冷却期间可手动重试' } : {}),
+        ...(cache && cache.status !== 'running' ? { phase: 'cooldown', reason: cached?.analysis?.decision === 'not_model' ? '上次样本无效，可手动重新检测' : cache.status === 'completed' ? '复用同配置的近期检测结果' : '上次检测未完成，冷却期间可手动重试' } : {}),
         error: displayDetail(cache?.error || '', sourceNames),
         nextCheckAt: cache ? Math.max(cache.attemptedAt, cache.result?.createdAt || 0) + FINGERPRINT_TTL : null },
       bank: { builtAt: scorer.bank.built_at, models: scorer.bank.models.map(item => item.id), ttlHours: 24,
