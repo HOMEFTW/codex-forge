@@ -74,7 +74,7 @@ function readModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.h
   return { source, catalog, fromCache: !catalogPath };
 }
 
-function configuredModels(catalog, { enableTerra = true, enable62Models = true, ultrafastModels = [] } = {}) {
+function configuredModels(catalog, { enableTerra = true, enable62Models = true, ultrafastModels = [] } = {}, picker) {
   const models = catalog.models.map(model => ({ ...model }));
   // Derive Terra before applying Sol's per-model context override.
   const terra = enableTerra ? terraDescriptor(models) : null;
@@ -101,13 +101,14 @@ function configuredModels(catalog, { enableTerra = true, enable62Models = true, 
     if (!terra.service_tiers?.some(tier => tier.id === 'priority')) terra.service_tiers = [...(terra.service_tiers || []), { ...FAST_TIER }];
   }
   models.push(...gpt62);
+  picker?.addMissingModel(models);
   // Sol's default window is independent of the Fast plugin's optional settings.
   const sol = models.find(model => model.slug === 'gpt-6.2-sol');
   if (sol) {
     const limit = sol.max_context_window;
     sol.context_window = Number.isSafeInteger(limit) && limit > 0 ? Math.min(CONTEXT_WINDOW, limit) : CONTEXT_WINDOW;
   }
-  for (const model of models) if (ultrafastModels.includes(model.slug) && !model.service_tiers?.some(tier => tier.id === 'ultrafast')) {
+  for (const model of models) if (ultrafastModels.includes(model.slug) && picker?.allowUltrafastOverride(model.slug) !== false && !model.service_tiers?.some(tier => tier.id === 'ultrafast')) {
     model.service_tiers = [...(model.service_tiers || []), { ...ULTRA_TIER }];
   }
   return { models, target, derived };
@@ -115,8 +116,9 @@ function configuredModels(catalog, { enableTerra = true, enable62Models = true, 
 
 function modelOptions({ settings = {}, ...options } = {}) {
   const { catalog } = readModelCatalog(options);
-  const { models } = configuredModels(catalog, settings);
-  return models.filter(model => model.visibility !== 'hide' && fastPicker().reference(model.slug)).map(model => ({
+  const picker=fastPicker();
+  const { models } = configuredModels(catalog, settings, picker);
+  return models.filter(model => model.visibility !== 'hide' && picker.reference(model.slug)).map(model => ({
     id: model.slug, name: model.display_name || model.slug,
     fast: !!model.service_tiers?.some(tier => tier.id === 'priority'),
     ultrafast: !!model.service_tiers?.some(tier => tier.id === 'ultrafast'),
@@ -133,7 +135,7 @@ function validateModelSelection(settings, options = {}) {
 function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[], reviewCurrentModel=false, picker } = {}) {
   const { source, catalog, fromCache } = readModelCatalog({ codexHome, catalogPath });
   const base = picker && fromCache ? { ...catalog, models: catalog.models.map(picker.refreshCachedWindow) } : catalog;
-  const { models, target, derived } = configuredModels(base, settings);
+  const { models, target, derived } = configuredModels(base, settings, picker);
   if(picker)for(const model of models)picker.configure(model,model.slug,{original:catalog.models.find(m=>m.slug===model.slug)});
   const hidden = new Set(settings.hiddenModels || []), selectable = models.filter(model => model.visibility !== 'hide');
   // A refreshed catalog can remove the user's last visible model. Keep the picker
@@ -152,7 +154,7 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
         ...(Number.isSafeInteger(contextWindow)&&contextWindow>0?{context_window:contextWindow,max_context_window:contextWindow}:{}),
         ...(levels?.length?{supported_reasoning_levels:levels.map(effort=>({effort,description:effort})),default_reasoning_level:levels.includes('medium')?'medium':levels[0]}:{})};
       picker?.configure(alias,id,{source,original});
-      if(settings.ultrafastModels?.includes(id)&&!alias.service_tiers?.some(tier=>tier.id==='ultrafast'))alias.service_tiers=[...(alias.service_tiers||[]),{...ULTRA_TIER}];
+      if(settings.ultrafastModels?.includes(id)&&picker?.allowUltrafastOverride(id,source)!==false&&!alias.service_tiers?.some(tier=>tier.id==='ultrafast'))alias.service_tiers=[...(alias.service_tiers||[]),{...ULTRA_TIER}];
       models.push(alias);
     }
   }

@@ -12,6 +12,7 @@ import { patchNov23Network, patchNov23Metadata } from './native-nov23-main.mjs';
 import { patchNov25Network } from './native-nov25-main.mjs';
 import { patchDec03Network, patchDec03RemoteHost, patchDec03RemoteMain, patchDec03ModelSources } from './native-dec03-main.mjs';
 import { patchDec08Network, patchDec08Metadata, patchDec08RemoteHost, patchDec08Main, patchDec08ModelSources } from './native-dec08-main.mjs';
+import { patchDec09Network, patchDec09Metadata, patchDec09Host, patchDec09ApprovalRouter, patchDec09Main } from './native-dec09-main.mjs';
 import { patchWebviewAsar } from './native-webview-asar.mjs';
 import { patchRemoteApprovalHost, patchRemoteApprovalMain } from './native-remote-approvals.mjs';
 import { patchRspackMember, patchRspackIndex } from './native-rspack-patch.mjs';
@@ -26,10 +27,11 @@ const target = path.resolve(process.argv[3] || path.join(root, 'release', 'packa
 // 该字段时才回退到符号判断。members 必须由适配器提供：静默回退到 legacy 文件名
 // 会把旧补丁套到新客户端上。
 const nativeVersion = adapter.patchSet || (adapter.nativeSymbols?.registryMap === 'QL' ? 'legacy' : 'current');
-assert(['legacy', 'current', 'oct23', 'oct27', 'oct27b', 'oct29', 'nov09', 'nov12', 'nov16', 'nov23', 'nov25', 'dec03', 'dec08'].includes(nativeVersion), `适配器 patchSet 无效：${nativeVersion}`);
-const modernMain = ['nov09', 'nov12', 'nov16', 'nov23', 'nov25', 'dec03', 'dec08'].includes(nativeVersion);
-const rspackAdapter = ['oct29', 'nov09', 'nov12', 'nov16', 'nov23', 'nov25', 'dec03', 'dec08'].includes(nativeVersion);
-const externalWebview = ['dec03', 'dec08'].includes(nativeVersion);
+const modernHost = ['nov23', 'nov25', 'dec03', 'dec08', 'dec09'].includes(nativeVersion);
+const modernMain = modernHost || ['nov09', 'nov12', 'nov16'].includes(nativeVersion);
+const rspackAdapter = modernMain || nativeVersion === 'oct29';
+const externalWebview = ['dec03', 'dec08', 'dec09'].includes(nativeVersion);
+assert(rspackAdapter || ['legacy', 'current', 'oct23', 'oct27', 'oct27b'].includes(nativeVersion), `Invalid adapter patchSet: ${nativeVersion}`);
 if (externalWebview) assert.equal(adapter.webviewArchive, 'webview.asar');
 const currentAdapter = nativeVersion !== 'legacy';
 const members = adapter.members;
@@ -88,8 +90,8 @@ for (const { member, entry, offset } of all) {
     changed=Buffer.from(patchSettingsPage(original.toString(),{version:nativeVersion}));
   } else if(!process.env.FAST_NO_PATCH && member===members.visibleSettings) {
     changed=Buffer.from(patchSettingsVisibility(original.toString(),{version:nativeVersion}));
-  } else if (!process.env.FAST_NO_PATCH && ['nov23', 'nov25', 'dec03', 'dec08'].includes(nativeVersion) && [members.network, members.networkHost].includes(member)) {
-    changed = Buffer.from((nativeVersion === 'dec08' ? patchDec08Network : nativeVersion === 'dec03' ? patchDec03Network : nativeVersion === 'nov25' ? patchNov25Network : patchNov23Network)(original.toString(), member === members.networkHost));
+  } else if (!process.env.FAST_NO_PATCH && modernHost && [members.network, members.networkHost].includes(member)) {
+    changed = Buffer.from((nativeVersion === 'dec09' ? patchDec09Network : nativeVersion === 'dec08' ? patchDec08Network : nativeVersion === 'dec03' ? patchDec03Network : nativeVersion === 'nov25' ? patchNov25Network : patchNov23Network)(original.toString(), member === members.networkHost));
   } else if (!process.env.FAST_NO_PATCH && member === members.network && ['oct27', 'oct27b', 'oct29', 'nov09', 'nov12', 'nov16'].includes(nativeVersion)) {
     changed = Buffer.from(patchOct27Network(original.toString(), { version: modernMain ? 'nov09' : nativeVersion }));
   } else if (!process.env.FAST_NO_PATCH && modernMain && member === 'package.json') {
@@ -107,14 +109,16 @@ for (const { member, entry, offset } of all) {
     changed = Buffer.from(sourceText.slice(0, start) + withCatalog + sourceText.slice(end));
   }
   if (!process.env.FAST_NO_PATCH && member === adapter.members.desktopFeatures) changed = Buffer.from(patchNov09Main(original.toString(), member));
-  if (!process.env.FAST_NO_PATCH && member === members.metadataGeneration) changed = Buffer.from((nativeVersion === 'dec08' ? patchDec08Metadata : ['nov23', 'nov25', 'dec03'].includes(nativeVersion) ? patchNov23Metadata : patchNov09Metadata)(changed.toString()));
-  if (!process.env.FAST_NO_PATCH && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(nativeVersion === 'dec08' ? patchDec08Main(original.toString(), changed.toString(), adapter.nativePredictionPolicy) : patchNativePredictionPolicy(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
+  if (!process.env.FAST_NO_PATCH && member === members.metadataGeneration) changed = Buffer.from((nativeVersion === 'dec09' ? patchDec09Metadata : nativeVersion === 'dec08' ? patchDec08Metadata : modernHost ? patchNov23Metadata : patchNov09Metadata)(changed.toString()));
+  if (!process.env.FAST_NO_PATCH && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from((nativeVersion === 'dec09' ? patchDec09Main : nativeVersion === 'dec08' ? patchDec08Main : patchNativePredictionPolicy)(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === members.networkHost) changed = Buffer.from(patchRemoteApprovalHost(original.toString(), changed.toString()));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === members.networkHost) changed = Buffer.from(patchModelSources(changed.toString()));
 
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'nov25' && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchRemoteApprovalMain(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'dec03' && member === members.networkHost) changed = Buffer.from(patchDec03ModelSources(patchDec03RemoteHost(original.toString(), changed.toString())));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'dec08' && member === members.networkHost) changed = Buffer.from(patchDec08ModelSources(patchDec08RemoteHost(original.toString(), changed.toString())));
+  if (!process.env.FAST_NO_PATCH && nativeVersion === 'dec09' && member === members.networkHost) changed = Buffer.from(patchDec09Host(changed.toString()));
+  if (!process.env.FAST_NO_PATCH && member === adapter.nativeApprovalRouter?.member) changed = Buffer.from(patchDec09ApprovalRouter(original.toString(), adapter.nativeApprovalRouter));
   if (!process.env.FAST_NO_PATCH && nativeVersion === 'dec03' && member === adapter.nativePredictionPolicy?.member) changed = Buffer.from(patchDec03RemoteMain(original.toString(), changed.toString(), adapter.nativePredictionPolicy));
   if (!changed.equals(original)) {
     assert(entry.integrity?.algorithm === 'SHA256');
@@ -129,7 +133,8 @@ const expectedMembers = process.env.FAST_NO_PATCH ? [] : [...new Set([
   ...(!externalWebview ? ['webview/index.html'] : []), '.vite/build/early-bootstrap.js', '.vite/build/preload.js',
   ...(externalWebview ? [] : rspackAdapter ? rspackMembers : [members.renderer, members.settingsPage, members.visibleSettings]), members.network,
   ...(modernMain ? ['package.json', members.desktopFeatures, members.metadataGeneration] : []),
-  ...(['nov23', 'nov25', 'dec03', 'dec08'].includes(nativeVersion) ? [members.networkHost] : []),
+  ...(modernHost ? [members.networkHost] : []),
+  ...(adapter.nativeApprovalRouter ? [adapter.nativeApprovalRouter.member] : []),
   ...(adapter.nativePredictionPolicy ? [adapter.nativePredictionPolicy.member] : []),
   ...(members.workspaceRenderer ? [members.workspaceRenderer] : []),
 ])];

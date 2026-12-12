@@ -136,7 +136,7 @@ test('visibility hides picker entries without removing their descriptors or expo
   assert.equal(models.find(m => m.slug === 'gpt-6-sol').visibility, 'hide');
   assert.equal(models.find(m => m.slug === 'gpt-6.1-terra').visibility, 'hide');
   assert.deepEqual(models.find(m => m.slug === 'internal'), source.models[1]);
-  assert.deepEqual(modelOptions({ codexHome: home, settings }).map(m => m.id), ['gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra']);
+  assert.deepEqual(modelOptions({ codexHome: home, settings }).map(m => m.id), ['gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'models_cache.json'))), source);
   const reset = prepareModelCatalog({ codexHome: home, settings: { ...settings, hiddenModels: [] } });
   assert.equal(JSON.parse(fs.readFileSync(reset.path)).models.find(m => m.slug === 'gpt-6-sol').visibility, 'list');

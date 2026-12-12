@@ -2,25 +2,43 @@
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const snapshot=require('./official-picker.json');
-const efforts=['none','minimal','low','medium','high','xhigh','max','ultra'];
+const astra63=require('./astra-63-catalog.json').models[0];
+const efforts=['none','minimal','low','medium','high','xhigh','max','ultra','persistent'];
+const executable=()=>process.resourcesPath?path.join(process.resourcesPath,'codex.exe'):process.env.FORGE_NATIVE_CODEX;
+function project(m){return {id:m.slug,default:m.default_reasoning_level,efforts:m.supported_reasoning_levels.map(x=>x.effort),
+  contextWindow:m.context_window,maxContextWindow:m.max_context_window,
+  multiAgentVersion:m.multi_agent_version,multiAgentEffort:m.multi_agent_reasoning_effort,
+  serviceTiers:(m.service_tiers||[]).map(t=>typeof t==='string'?t:t?.id).filter(id=>['priority','ultrafast'].includes(id))};}
 
 // The desktop supplies its own binary. The checked-in projection of model/list
 // is for standalone Forge tooling, which has no Electron resources directory.
 function readOfficial(executable){
   if(!executable)return snapshot.models;
   const raw=execFileSync(executable,['debug','models','--bundled'],{encoding:'utf8',windowsHide:true,maxBuffer:16*1024*1024,timeout:10000});
-  return JSON.parse(raw).models.filter(m=>m.visibility==='list'&&m.supported_in_api).map(m=>({
-    id:m.slug,default:m.default_reasoning_level,efforts:m.supported_reasoning_levels.map(x=>x.effort),
-    contextWindow:m.context_window,maxContextWindow:m.max_context_window,
-    multiAgentVersion:m.multi_agent_version,multiAgentEffort:m.multi_agent_reasoning_effort,
-    serviceTiers:(m.service_tiers||[]).map(t=>typeof t==='string'?t:t?.id).filter(id=>['priority','ultrafast'].includes(id))
-  }));
+  return JSON.parse(raw).models.filter(m=>m.visibility==='list'&&m.supported_in_api).map(project);
 }
-let official;
+let official,persistent;
+function supportsPersistent(){
+  const bin=executable();if(!bin)return true;
+  if(persistent===undefined){
+    const version=execFileSync(bin,['--version'],{encoding:'utf8',windowsHide:true,timeout:10000}).match(/codex-cli (\d+)\.(\d+)\.(\d+)/);
+    persistent=!!version&&(Number(version[1])>0||Number(version[2])>177||(Number(version[2])===177&&Number(version[3])>=1));
+  }
+  return persistent;
+}
 function reference(id){
   official??=new Map(readOfficial(process.resourcesPath&&path.join(process.resourcesPath,'codex.exe')).map(m=>[m.id,m]));
-  return official.get(id);
+  return official.get(id)??(id===astra63.slug?project(astra63):undefined);
 }
+function addMissingModel(models){
+  if(models.some(model=>model.slug===astra63.slug)||!models.some(model=>['gpt-6.2-astra','gpt-6-astra'].includes(model.slug)))return;
+  // Pinned OpenAI Codex rust-v0.177.3 descriptor, including native Persistent instructions.
+  const model=structuredClone(astra63);
+  if(!supportsPersistent())model.supported_reasoning_levels=model.supported_reasoning_levels.filter(row=>row.effort!=='persistent');
+  models.push(model);
+}
+const tierInfo={priority:{id:'priority',name:'Fast',description:'Priority processing'},ultrafast:{id:'ultrafast',name:'Ultrafast',description:'Ultrafast processing'}};
+function allowUltrafastOverride(id,source){return id!==astra63.slug||!!source&&!Object.hasOwn(source.detectedServiceTiers||{},id);}
 function refreshCachedWindow(model){
   // Replace only the legacy Astra entry and the old name-only Sol placeholder.
   const legacyAstra=model.slug==='gpt-6-astra'&&model.context_window===1_050_000&&model.max_context_window===1_050_000;
@@ -53,16 +71,22 @@ function discovered(payload,models){
 function configure(model,id,{source,original}={}){
   const ref=reference(id);
   if(!source&&!ref)model.visibility='hide';
-  const tierInfo={priority:{id:'priority',name:'Fast'},ultrafast:{id:'ultrafast',name:'Ultrafast'}};
-  const tiers=Array.isArray(model.service_tiers)?model.service_tiers:[];
+  const tiers=Array.isArray(model.service_tiers)?[...model.service_tiers]:[];
   if(source&&Object.hasOwn(source.detectedServiceTiers||{},id)){
     model.service_tiers=source.detectedServiceTiers[id].map(tier=>tiers.find(value=>value.id===tier)||tierInfo[tier]);
-  }else if(ref?.serviceTiers?.length){
+  }else if(ref?.serviceTiers?.length&&(id!==astra63.slug||!original)){
     for(const tier of ref.serviceTiers)if(!tiers.some(value=>value.id===tier))tiers.push(tierInfo[tier]);
     model.service_tiers=tiers;
   }
   let levels=source?.reasoningLevels?.[id]??source?.detectedReasoningLevels?.[id],preferred;
-  if(!levels&&ref&&(id==='gpt-6.2-sol'||id==='gpt-6.2-astra')&&
+  if(id===astra63.slug&&source){
+    // Persistent changes the Responses wire format; do not assume a gateway
+    // supports it when discovery or a user override did not select it.
+    if(!levels){levels=(original?.supported_reasoning_levels?.map(row=>row.effort)??ref.efforts).filter(effort=>effort!=='persistent');preferred=ref.default;}
+    else if(levels.includes('persistent')&&!supportsPersistent())levels=levels.filter(effort=>effort!=='persistent');
+    if(!levels.length)levels=['low'];
+    if(preferred&&!levels.includes(preferred))preferred=undefined;
+  }else if(!levels&&ref&&(id==='gpt-6.2-sol'||id==='gpt-6.2-astra')&&
     (source||!original?.supported_reasoning_levels?.some(x=>x.effort!=='none'))){
     levels=ref.efforts;preferred=ref.default;
   }
@@ -76,4 +100,4 @@ function configure(model,id,{source,original}={}){
     model.multi_agent_reasoning_effort??=ref.multiAgentEffort;
   }
 }
-module.exports={readOfficial,reference,refreshCachedWindow,configure,discovered};
+module.exports={readOfficial,reference,addMissingModel,allowUltrafastOverride,refreshCachedWindow,configure,discovered};

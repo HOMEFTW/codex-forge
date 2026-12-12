@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {atomic}=require('./collaboration-store.cjs');
 const PREFIX='forge-source/';
-const REASONING_LEVELS=['none','minimal','low','medium','high','xhigh','max','ultra'];
+const REASONING_LEVELS=['none','minimal','low','medium','high','xhigh','max','ultra','persistent'];
 // Windows routing lives in a utility process where safeStorage may not exist.
 // Use the same per-user DPAPI format in both processes.
 const sourceCredentials=()=>require('./forge-secrets.cjs').systemCredentials(()=>{if(process.platform==='win32')return null;try{return require('electron').safeStorage;}catch{return null;}});

@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),readline=require('node:readline'),zlib=require('node:zlib'),{spawn}=require('node:child_process');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),readline=require('node:readline'),zlib=require('node:zlib'),{spawn,execFileSync}=require('node:child_process');
 const {ModelSources,encodeModel}=require('../runtime/model-sources.cjs');
 const {ModelSourceRouter}=require('../runtime/model-source-router.cjs');
 const {applyFastModelSettings}=require('../runtime/model-catalog.cjs');
@@ -34,8 +34,14 @@ test('official CLI lists saved extra-source models and sends their selections to
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port;
  const sources=new ModelSources({root,credentials:{isEncryptionAvailable:()=>true,encryptString:v=>Buffer.from(v),decryptString:v=>v.toString()}});
- const pair=['gpt-6.2-sol','gpt-6.2-astra'];
- const source=sources.save({name:'Test vendor',baseUrl:base+'/vendor',apiKey:'fixture-only-vendor-key',models:['vendor-model',...pair],reasoningLevels:{'vendor-model':['low','medium','high']},contextWindows:{'vendor-model':300000}})[0];
+ const pair=['gpt-6.2-sol','gpt-6.2-astra'],astra63='gpt-6.3-astra';
+ const version=execFileSync(process.env.FORGE_NATIVE_CODEX,['--version'],{encoding:'utf8',windowsHide:true}).match(/(\d+)\.(\d+)\.(\d+)/).slice(1).map(Number);
+ const persistent=version[0]>0||version[1]>177||version[1]===177&&version[2]>=1;
+ const astraEfforts=['low','medium','high','xhigh','max','ultra',...(persistent?['persistent']:[])];
+ const sourceSettings={name:'Test vendor',baseUrl:base+'/vendor',models:['vendor-model',...pair,astra63],
+  reasoningLevels:{'vendor-model':['low','medium','high']},contextWindows:{'vendor-model':300000}};
+ const source=sources.save({...sourceSettings,apiKey:'fixture-only-vendor-key'})[0];
+ sources.save({...sourceSettings,id:source.id,...discovered({data:[{id:astra63,supportedReasoningEfforts:astraEfforts}]},sourceSettings.models)});
  const limited={name:'Test no effort',baseUrl:base+'/limited',apiKey:'fixture-only-limited-key',models:[pair[0]]};
  const {id:limitedId}=sources.save(limited).at(-1);
  sources.save({...limited,id:limitedId,apiKey:'',...discovered({data:[{id:pair[0],supportedReasoningEfforts:[]}]},limited.models)});
@@ -65,7 +71,7 @@ test('official CLI lists saved extra-source models and sends their selections to
  const call=async(method,params)=>{const message=await prepare({method,params});return raw(message.method,message.params);};
  await raw('initialize',{clientInfo:{name:'forge_reasoning_test',version:'0.9.1'},capabilities:{experimentalApi:true}});child.stdin.write('{"method":"initialized"}\n');
  const models=await raw('model/list',{limit:100,includeHidden:false});
- assert(!models.data.some(m=>m.model===pair[0]),'the default source keeps its hidden model preference');
+ assert(!models.data.some(m=>m.model===pair[0]),'the default source keeps its hidden model preference\n'+stderr.slice(-3000));
  const entry=models.data.find(m=>m.model===model);
  assert(entry&&!entry.hidden,'the saved non-official model is available in the extra-source menu');
  const limitedEntry=models.data.find(m=>m.model===encodeModel(limitedId,pair[0]));
@@ -104,5 +110,22 @@ test('official CLI lists saved extra-source models and sends their selections to
   const request=requests.at(-1);assert.equal(request.body.model,id);assert.equal(request.url,'/vendor/responses');assert.equal(request.authorization,'Bearer fixture-only-vendor-key');
   t.diagnostic(`${id}: turn effort=ultra, Responses reasoning.effort=${request.body.reasoning?.effort}`);
   assert.equal(request.body.reasoning?.effort,'xhigh','26.1123 uses its bundled delegation effort for ultra');
+ }
+ for(const [id,url,key] of [[astra63,'/default/responses','fixture-default-key'],[encodeModel(source.id,astra63),'/vendor/responses','fixture-only-vendor-key']]){
+  const row=models.data.find(m=>m.model===id);
+  assert.equal(row?.defaultReasoningEffort,id===astra63?'low':'medium');
+  assert.deepEqual(row?.supportedReasoningEfforts.map(level=>level.reasoningEffort),astraEfforts);
+  assert.deepEqual(row?.serviceTiers.map(tier=>tier.id),['priority']);
+  const thread=await call('thread/start',{model:id,cwd:root,sandbox:'read-only',approvalPolicy:'never'});
+  for(const [effort,serviceTier] of [['low',null],['max','priority'],['ultra','priority'],...(persistent?[['persistent',null]]:[])]){
+   const result=await call('turn/start',{threadId:thread.thread.id,model:id,effort,serviceTier,input:[{type:'text',text:'Reply OK.'}]});
+   let done;for(let i=0;i<300&&!done;i++){done=notifications.find(n=>n.method==='turn/completed'&&n.params.turn.id===result.turn.id);if(!done)await new Promise(r=>setTimeout(r,30));}
+   assert.equal(done?.params.turn.status,'completed',JSON.stringify(done)+'\n'+stderr.slice(-2000));
+   const request=requests.at(-1);
+   assert.equal(request.body.model,astra63);assert.equal(request.url,url);assert.equal(request.authorization,'Bearer '+key);
+   if(effort==='persistent')assert.deepEqual(request.body.reasoning,{effort:'disabled',context:'all_turns'});
+   else assert.equal(request.body.reasoning?.effort,effort==='ultra'?'xhigh':effort);
+   assert.equal(request.body.service_tier??null,serviceTier);
+  }
  }
 });

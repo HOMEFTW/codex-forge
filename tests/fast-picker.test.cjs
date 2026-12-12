@@ -4,6 +4,32 @@ const {applyFastModelSettings,modelOptions,validateModelSelection}=require('../r
 const {ModelSources,encodeModel}=require('../runtime/model-sources.cjs');
 const {readOfficial}=require('../plugins/forge.fast/picker.cjs');
 const sol='gpt-6.2-sol', astra='gpt-6.2-astra', efforts=['low','medium','high','xhigh','max','ultra'];
+const astra63='gpt-6.3-astra';
+test('Fast adds GPT-6.3 Astra to stale catalogs and keeps extra key settings independent',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-astra63-picker-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const cache=path.join(root,'models_cache.json');
+ const catalog={models:[{slug:astra,visibility:'list',context_window:500000,max_context_window:872000}]};
+ fs.writeFileSync(cache,JSON.stringify(catalog));
+ const key={id:'b'.repeat(24),name:'Extra',enabled:true,models:[astra63],reasoningLevels:{[astra63]:['high','max']},
+  contextWindows:{[astra63]:384000},detectedServiceTiers:{[astra63]:[]}};
+ let enabled=true,settings={enableTerra:false,hiddenModels:[astra63],ultrafastModels:[astra63]};
+ const registry={root,status:()=>({enabled}),settings:()=>settings};
+ const overlay=()=>JSON.parse(fs.readFileSync(applyFastModelSettings({registry,codexHome:root,env:{},sources:[key]}).path)).models;
+ const models=overlay(),base=models.find(m=>m.slug===astra63),extra=models.find(m=>m.slug===encodeModel(key.id,astra63));
+ assert.deepEqual(modelOptions({codexHome:root,settings}).find(m=>m.id===astra63),{id:astra63,name:'GPT-6.3-Astra',fast:true,ultrafast:false});
+ assert.equal(base.visibility,'hide');assert.equal(base.default_reasoning_level,'low');
+ assert.deepEqual(base.supported_reasoning_levels.map(row=>row.effort),[...efforts,'persistent']);
+ assert.deepEqual(base.service_tiers.map(row=>row.id),['priority']);
+ assert.deepEqual([base.context_window,base.max_context_window],[272000,872000]);
+ assert.equal(extra.visibility,'list');assert.deepEqual(extra.supported_reasoning_levels.map(row=>row.effort),['high','max']);
+ assert.deepEqual(extra.service_tiers,[]);assert.deepEqual([extra.context_window,extra.max_context_window],[384000,384000]);
+ assert.deepEqual(JSON.parse(fs.readFileSync(cache)),catalog);
+ enabled=false;assert(!overlay().some(m=>m.slug===astra63||m.slug===extra.slug));
+ enabled=true;settings={enableTerra:false};
+ const native={...base,visibility:'list',display_name:'Host Astra',context_window:400000,supported_reasoning_levels:[{effort:'high'}],default_reasoning_level:'high',service_tiers:[]};
+ fs.writeFileSync(cache,JSON.stringify({models:[...catalog.models,native]}));
+ assert.deepEqual(overlay().find(m=>m.slug===astra63),{...native,auto_review_model_override:astra63});
+});
 test('Fast owns picker visibility and repairs none-only reasoning without changing cache or saved model selections',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-fast-picker-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const stale=slug=>({slug,visibility:'list',default_reasoning_level:'none',supported_reasoning_levels:[{effort:'none'}],supports_reasoning_effort_updates:false});
@@ -33,8 +59,8 @@ test('Fast owns picker visibility and repairs none-only reasoning without changi
   for(const source of [one,two])assert.equal(get(encodeModel(source.id,id)).visibility,'list');
  }
  assert.deepEqual(store.list()[0].models,base.models);
- assert.deepEqual(modelOptions({codexHome:root,settings:{enableTerra:false}}).map(x=>x.id),[sol,astra]);
- assert.throws(()=>validateModelSelection({hiddenModels:[sol,astra],enableTerra:false},{codexHome:root}),/至少保留/);
+ assert.deepEqual(modelOptions({codexHome:root,settings:{enableTerra:false}}).map(x=>x.id),[sol,astra,astra63]);
+ assert.throws(()=>validateModelSelection({hiddenModels:[sol,astra,astra63],enableTerra:false},{codexHome:root}),/至少保留/);
  hiddenModels=[sol];const filtered=overlay();assert.equal(get(sol,filtered).visibility,'hide');
  for(const source of [one,two])assert.equal(get(encodeModel(source.id,sol),filtered).visibility,'list');
  enabled=false;const disabled=overlay();assert.deepEqual(get(astra,disabled),catalog.models[1]);assert.equal(get('vendor-only',disabled).visibility,'list');assert(!disabled.some(m=>m.slug.startsWith('forge-source/')));
@@ -53,7 +79,7 @@ test('Fast refreshes stale default windows without overriding explicit catalogs 
  const key={id:'a'.repeat(24),name:'Fixture',enabled:true,models:[legacy.slug],contextWindows:{[legacy.slug]:1000000}};
  const registry={root,status:()=>({enabled:true}),settings:()=>({enableTerra:false,defaultSpeed:'native'})};
  const overlay=()=>JSON.parse(fs.readFileSync(applyFastModelSettings({registry,codexHome:root,env:{},sources:[key]}).path)).models;
- const [defaultAstra,defaultSol,limitedAstra,extraAstra]=overlay();
+ const models=overlay(),[defaultAstra,defaultSol,limitedAstra]=models,extraAstra=models.at(-1);
  assert.deepEqual([defaultAstra.context_window,defaultAstra.max_context_window],[272000,872000]);
  assert.deepEqual([defaultSol.context_window,defaultSol.max_context_window],[500000,872000]);
  assert.equal(limitedAstra.context_window,192000);

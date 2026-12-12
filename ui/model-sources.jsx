@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 const empty=()=>({name:'',baseUrl:'https://api.openai.com/v1',modelsUrl:'',apiKey:'',enabled:true,models:[],reasoningLevels:{},contextWindows:{},detectedServiceTiers:{}});
-const effortNames={none:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最大',ultra:'极高'};
+const effortNames={none:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最大',ultra:'极高',persistent:'持续推理'};
 export default function ModelSources({call}){
   const [sources,setSources]=useState(null),[form,setForm]=useState(empty),[text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[available,setAvailable]=useState([]),[desktop,setDesktop]=useState(true),[reasoningModel,setReasoningModel]=useState('');
   useEffect(()=>{let live=true;call('modelSources').then(value=>live&&setSources(value)).catch(e=>{if(live){if(e.code==='DESKTOP_ONLY')setDesktop(false);else setError(e.message);}});return()=>{live=false;};},[]);

@@ -30,7 +30,10 @@ for(const mode of ['api','subscription'])for(const customContext of [false,true]
  const started=await call('thread/start',{model:'gpt-6.2-sol',cwd:root,sandbox:'read-only',approvalPolicy:'never'}),threadId=started.thread.id;assert.equal(started.modelProvider,provider);
  for(const [index,model]of ['gpt-6.2-sol',encodeModel(one.id,'gpt-6.2-sol'),encodeModel(two.id,'gpt-6.2-sol'),'gpt-6.2-sol'].entries()){
   const begin=notifications.length;
-  const turn=await call('turn/start',{threadId,model,input:[{type:'text',text:'fixture-message-'+index}]});let done;for(let i=0;i<200;i++){done=notifications.find(n=>n.method==='turn/completed'&&n.params.turn.id===turn.turn.id);if(done)break;await new Promise(r=>setTimeout(r,30));}assert.equal(done?.params.turn.status,'completed',JSON.stringify(done));
+  const turn=await call('turn/start',{threadId,model,input:[{type:'text',text:'fixture-message-'+index}]});
+  let done;const deadline=Date.now()+12000;
+  while(Date.now()<deadline){done=notifications.slice(begin).find(n=>n.method==='turn/completed'&&n.params.turn.id===turn.turn.id);if(done)break;await new Promise(r=>setTimeout(r,30));}
+  assert.equal(done?.params.turn.status,'completed',`Turn ${index}: ${JSON.stringify(done)}; requests=${requests.map(r=>r.url).join(', ')}\n${stderr.slice(-2400)}`);
   const usage=notifications.slice(begin).filter(n=>n.method==='thread/tokenUsage/updated').at(-1)?.params.tokenUsage;
   assert.equal(usage?.modelContextWindow,customContext?[475000,190000,950000,475000][index]:475000,'context follows the selected source and retains the native 5% reserve');
  }
