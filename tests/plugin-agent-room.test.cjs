@@ -157,6 +157,118 @@ test('the reviewed built-in loads its real panel, catalogs, and durable room dat
   assert.deepEqual(fs.readdirSync(path.join(f.root, 'plugin-data', id)), [roomId + '.json']);
 });
 
+test('web cancellation crossing a completed poll keeps the running room worker alive', { timeout: 15000 }, async t => {
+  const f = await fixture(t, { web: true });
+  await f.activate();
+  const manager = f.api.backends;
+  const request = args => manager.call('forge.web-chat', 'rpc', { args: { clientId: 'web-poll', ...args } });
+  const { handle } = await request({ action: 'room.open' });
+  const web = (method, args, requestId) => request({ action: 'room.call', handle, method, args, requestId });
+  const { id: roomId } = await f.create('execution', [roles.lead, roles.a]);
+  const { goalId } = await f.call('addGoal', { roomId, title: 'Keep running' });
+  await f.call('post', { roomId, goalId, text: 'Start' });
+  await until(() => f.currentSession(roles.lead), 'leader active');
+  const initial = manager.workers.get(id);
+  const message = manager.message.bind(manager), stopped = [];
+  const onEvent = manager.onEvent;
+  manager.onEvent = event => {
+    if (event.pluginId === id && event.type === 'backend.stopped') stopped.push(event.error.code);
+    onEvent(event);
+  };
+  // Deliver the web cancel while the worker's completed events reply is still in transit.
+  let deliver;
+  manager.message = (worker, packet) => {
+    if (worker === initial && packet.type === 'result' && packet.value?.room?.id === roomId && !deliver) {
+      deliver = () => message(worker, packet);
+      return;
+    }
+    return message(worker, packet);
+  };
+  const poll = web('events', { roomId, after: -1, since: 0 }, 41);
+  const rejected = assert.rejects(poll, { code: 'CANCELLED' });
+  await until(() => deliver, 'completed events reply in transit');
+  assert.equal((await web('rpc.cancel', { requestId: 41 }, 42)).cancelled, true);
+  await deliver();
+  await rejected;
+  await delay(320);
+  const snapshot = await web('read', { roomId }, 43);
+  assert.equal(snapshot.room.status, 'running', JSON.stringify({ stopped, notice: snapshot.room.notice }));
+  assert.equal(manager.workers.get(id).child.pid, initial.child.pid);
+  assert.equal(initial.cancellations.size, 0);
+});
+
+test('web task rooms accept the first message with the newly created goal', { timeout: 25000 }, async t => {
+  const f = await fixture(t, { web: true });
+  await f.activate();
+  const request = args => f.api.backends.call('forge.web-chat', 'rpc', { args: { clientId: 'room-browser', ...args } });
+  const { handle } = await request({ action: 'room.open' });
+  const call = (method, args) => request({ action: 'room.call', handle, method, args });
+  const { id: roomId } = await call('configure', { name: 'Team', cwd: f.root, mode: 'execution', members: [roles.lead, roles.a] });
+  const text = 'Initial request';
+  await assert.rejects(call('post', { roomId, text, goalId: 'stale' }), /未完成目标/);
+  const { goalId } = await call('addGoal', { roomId, title: 'First goal', description: '' });
+  assert.equal((await call('read', { roomId })).messages.length, 0);
+  await call('post', { roomId, goalId, text });
+  const result = await call('read', { roomId });
+  assert.equal(result.room.goalId, goalId);
+  assert.deepEqual(result.messages.filter(item => item.kind === 'user').map(item => item.text), [text]);
+  assert.equal(f.app.sampleCalls.length, 0);
+});
+
+test('web task room derives a goal from the first message and keeps follow-ups on it', { timeout: 25000 }, async t => {
+  const f = await fixture(t, { web: true });
+  await f.activate();
+  const request = args => f.api.backends.call('forge.web-chat', 'rpc', { args: { clientId: 'goal-browser', ...args } });
+  const { handle } = await request({ action: 'room.open' });
+  const call = (method, args) => request({ action: 'room.call', handle, method, args });
+  const { id: roomId } = await call('configure', { name: 'Team', cwd: f.root, mode: 'execution', members: [roles.lead, roles.a] });
+  const text = '看一下导出文件为何乱码，先不要改代码。';
+  const analysis = { title: '排查导出文件乱码', scope: '只读检查导出流程', acceptance: '给出原因和证据' };
+  f.app.samples.push('```json\n' + JSON.stringify(analysis) + '\n```');
+  await call('post', { roomId, text, goalId: '' });
+  await call('post', { roomId, text: '重点看中文。' });
+  const lead = await until(() => f.currentSession(roles.lead), 'manager after goal generation');
+  const result = await call('read', { roomId });
+  assert.equal(result.room.goals.length, 1);
+  const [goal] = result.room.goals;
+  assert.equal(result.room.goalId, goal.id);
+  assert.equal(goal.title, analysis.title);
+  assert.equal(f.app.sampleCalls.length, 1);
+  const [sample] = f.app.sampleCalls;
+  assert.equal(sample.started.model, roles.lead.model);
+  assert.equal(sample.started.config.web_search, 'disabled');
+  assert.deepEqual(sample.started.dynamicTools, []);
+  assert.equal(sample.params.input[0].text, text);
+  assert.deepEqual(sample.params.outputSchema.required, ['title', 'scope', 'acceptance']);
+  for (const value of [text, ...Object.values(analysis)]) assert(lead.turn.input.includes(value));
+  assert.equal(result.room.round, 1);
+  assert.equal(result.messages.filter(m => m.kind === 'user').length, 2);
+  assert.equal((await lead.tool('finish_goal', { goalId: goal.id, summary: '已核对' })).value.success, true);
+  lead.finish('完成');
+  await f.waitRoom(roomId, state => state.room.status === 'completed', 'first goal done');
+  f.app.samples.push('invalid');
+  await call('post', { roomId, text: '第二项任务' });
+  const next = await until(() => f.currentSession(roles.lead), 'manager with original prompt');
+  assert(next.turn.input.includes('第二项任务'));
+  const updated = await call('read', { roomId });
+  assert.equal(updated.room.goals.length, 2);
+  assert.notEqual(updated.room.goalId, goal.id);
+  assert(updated.messages.some(m => m.kind === 'notice' && m.text.includes('原始消息')));
+});
+
+test('stopping goal analysis cancels the sample before any assignment', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  await f.activate();
+  const { id: roomId } = await f.create('execution', [roles.lead, roles.a]);
+  await f.call('post', { roomId, text: '@Native-A 调查导出流程' });
+  await until(() => f.app.sampleCalls.length === 1, 'goal sample pending');
+  assert.equal(f.app.sessions.length, 0);
+  await f.call('control', { roomId, action: 'stop' });
+  await f.waitRoom(roomId, state => state.room.status === 'idle', 'analysis cancelled');
+  assert.equal(f.app.sessions.length, 0);
+  assert.equal(f.saved(roomId).work.every(work => work.status === 'cancelled'), true);
+});
+
 test('the API8 room crosses the reviewed web bridge without exposing privileged backend methods', { timeout: 25000 }, async t => {
   const f = await fixture(t, { web: true });
   const request = (action, args = {}, clientId = 'room-browser') => f.api.backends.call('forge.web-chat', 'rpc', { args: { action, clientId, ...args } });
@@ -224,6 +336,34 @@ test('the API8 room crosses the reviewed web bridge without exposing privileged 
   await assert.rejects(web('read', { roomId }), { code: 'STALE_CONTEXT' });
 });
 
+test('discussion accepts fenced plans and corrects one invalid plan without repeating a speaker', async t => {
+  const f = await fixture(t); await f.activate();
+  const { id: roomId } = await f.create('discussion', [roles.lead, roles.a], { maxRounds: 2 });
+  const [, a] = (await f.settings(roomId)).members;
+  const plan = { done: false, summary: '', speakers: [{ memberId: a.memberId, question: 'Check' }] };
+  f.app.samples.push(' ```JSON\r\n' + JSON.stringify(plan) + '\r\n``` ', 'Answer', '{"done":tr', { done: true, summary: 'Done', speakers: [] });
+  await f.call('post', { roomId, text: 'Discuss' });
+  const ended = await f.waitRoom(roomId, value => value.room.status === 'completed', 'corrected plan');
+  assert.equal(ended.room.round, 2);
+  assert.equal(ended.messages.filter(m => m.text === 'Answer').length, 1);
+  assert.equal(ended.messages.at(-2).text, 'Done');
+  assert.equal(f.app.sampleCalls.length, 4);
+  assert.match(f.app.sampleCalls.at(-1).params.input[0].text, /JSON/);
+});
+
+test('two invalid plans pause with a diagnostic and never dispatch partial assignments', async t => {
+  const f = await fixture(t); await f.activate();
+  const { id: roomId } = await f.create('discussion', [roles.lead, roles.a]);
+  const [, a] = (await f.settings(roomId)).members;
+  f.app.samples.push({done:false,summary:'',speakers:[{memberId:a.memberId,question:''}]}, 'private invalid text');
+  await f.call('post',{roomId,text:'Discuss'});
+  const paused = await f.waitRoom(roomId, value => value.room.status === 'paused','invalid plan');
+  assert.equal(paused.room.round,1);
+  assert.equal(f.app.sampleCalls.length,2);
+  assert.match(paused.messages.at(-1).text,/JSON/);
+  assert.doesNotMatch(paused.messages.at(-1).text,/private invalid/);
+});
+
 test('discussion routes named roles through structured sampling, includes an authorized CLI, and summarizes at the round cap', { timeout: 35000 }, async t => {
   const f = await fixture(t); await f.activate();
   const { id: roomId } = await f.create('discussion', [roles.lead, roles.a, roles.b, roles.x], { maxRounds: 2, concurrency: 1 });
@@ -238,6 +378,12 @@ test('discussion routes named roles through structured sampling, includes an aut
   assert(ended.messages.some(message => message.kind === 'summary' && message.text === 'Final discussion result'));
   assert.deepEqual(f.app.sampleCalls.map(item => item.started.model), Array(4).fill('native-stub'));
   const [plan, first, second, final] = f.app.sampleCalls;
+  for(const job of [plan,first,second,final]){
+    assert.deepEqual(job.started.dynamicTools.map(t=>t.name),['project_list','project_search','project_read','project_diff']);
+    assert(job.started.developerInstructions.includes('project_read'));
+  }
+  assert.match(final.started.developerInstructions,/总结先用/);
+  await assert.rejects(f.api.dispatch(id,'llm.sample',{prompt:'direct call',projectRoot:f.root},{source:'web'}),{code:'PERMISSION_DENIED'});
   assert(plan.params.outputSchema && final.params.outputSchema.properties.done.const);
   assert(first.started.developerInstructions.includes(roles.a.roleInstructions));
   assert(second.started.developerInstructions.includes(roles.b.roleInstructions));
@@ -348,6 +494,8 @@ test('execution isolates same-model roles and returns durable asynchronous work 
   const roster = (await lead.tool('list_members', {})).value.structuredContent;
   assert.equal(roster.goalId, goalId);
   assert.equal(roster.members.length, 6);
+  assert(lead.turn.input.includes(JSON.stringify(roster)));
+  assert(lead.turn.input.includes('forge_room.assign_task'));
   assert.equal((await lead.tool('update_goal', { goalId, progress: 50, note: 'Work queued' })).value.success, true);
   assert.equal((await assign(lead, otherGoal, a)).value.success, false);
   for (const member of [a, b, keyed, x, y]) {
@@ -367,9 +515,16 @@ test('execution isolates same-model roles and returns durable asynchronous work 
   assert.notEqual(keyServer.thread.params.config.openai_base_url, config.openai_base_url);
   assert.equal(serverA.thread.params.dynamicTools.length, 0);
   assert.equal(serverB.thread.params.dynamicTools.length, 0);
+  assert(!serverA.turn.input.includes('forge_room.assign_task'));
+  assert(!keyServer.turn.input.includes('forge_room_assign_task'));
   assert.equal(lead.thread.params.dynamicTools[0].tools.length, 5);
   assert.equal(lead.thread.params.approvalPolicy, undefined);
   assert.equal(lead.thread.params.approvalsReviewer, 'user');
+  for (const server of [lead, serverA, serverB, keyServer]) {
+    assert.equal(server.thread.params.sandbox, undefined);
+    for (const key of ['features.multi_agent', 'features.multi_agent_v2', 'features.shell_tool', 'features.unified_exec'])
+      assert.equal(server.thread.params.config[key], undefined);
+  }
   assert.equal(f.api.backends.tools().length, 0, 'room tools did not go global');
   assert.equal((await serverA.tool('list_members', {})).value.success, false);
   const members = f.saved(roomId).members;
@@ -380,6 +535,7 @@ test('execution isolates same-model roles and returns durable asynchronous work 
   await until(() => lead.turn?.status === 'inProgress' && lead.thread.turns.length === 2, 'leader receives results');
   for (const text of ['Result from Native-A', 'Result from Native-B', 'Result from keyed member', 'CLI-A first result', 'CLI-B first result']) assert(lead.turn.input.includes(text), text);
   assert.equal(f.launched.length, 2);
+  assert(f.launched.every(job => job.timeoutMs === null));
   for (const member of [x, y]) assert.equal((await lead.tool('ask_member', { goalId, memberId: member.memberId, question: 'Check your prior work' })).value.success, true);
   lead.finish('Waiting for follow-up');
   await until(() => lead.turn?.status === 'inProgress' && lead.thread.turns.length === 3, 'leader receives resumed CLI reports');
@@ -459,6 +615,55 @@ test('approval, human steering, pause, stop and archive keep the desktop confirm
   await assert.rejects(f.call('post', { roomId, text: 'Archived rooms cannot run' }), { code: 'CONFLICT' });
 });
 
+test('room execution keeps long native turns running until the user stops them', async t => {
+  const { AgentRoom } = require('../plugins/forge.agent-room/room.cjs');
+  const calls = [];
+  const service = Object.create(AgentRoom.prototype);
+  service.request = async method => {
+    calls.push(method);
+    if (method === 'agentSessions.events') return { events: [], cursor: 1, epoch: 'e' };
+    if (method === 'agentSessions.read') return { activeTurnId: 'turn', turns: [] };
+    if (method === 'agentSessions.approvals') return { requests: [] };
+  };
+  service.save = () => {};
+  const room = { id: 'room', status: 'running', members: [{ memberId: 'm' }] };
+  const work = { memberId: 'm', status: 'running', approvals: [], ref: { kind: 'native', sessionId: 's', turnId: 'turn', launchedAt: Date.now() - 86400000 } };
+  await service.step(room, work);
+  assert(!calls.includes('agentSessions.interrupt'));
+  assert.equal(work.status, 'running');
+  room.status = 'stopping';
+  await service.step(room, work);
+  assert.equal(calls.filter(method => method === 'agentSessions.interrupt').length, 1);
+});
+
+test('a custom-source leader gets current member IDs and provider function names after resume', { timeout: 24000 }, async t => {
+  const f = await fixture(t); await f.activate();
+  const { id: roomId } = await f.create('execution', [{ ...roles.lead, model: f.alias, effort: 'high' }, roles.a]);
+  const [, a] = (await f.settings(roomId)).members;
+  const { goalId } = await f.call('addGoal', { roomId, title: 'Check current tools' });
+  await f.call('post', { roomId, goalId, text: 'Check the first task' });
+  const lead = await until(() => f.currentSession(roles.lead), 'custom leader');
+  assert(lead.turn.input.includes(a.memberId));
+  assert((await assign(lead, goalId, a)).value.success);
+  lead.finish('Waiting for the report');
+  const member = await until(() => f.currentSession(a), 'member running');
+  await f.restart();
+  member.finish('Review this report');
+  await f.waitRoom(roomId, value => value.room.status === 'paused' && value.room.tasks[0]?.status === 'completed', 'report reconciled');
+  await f.call('control', { roomId, action: 'resume' });
+  const next = await until(() => f.currentSession(roles.lead), 'resumed leader');
+  assert.equal(next.thread.id, lead.thread.id);
+  const roster = (await next.tool('list_members', {})).value.structuredContent;
+  assert.equal(roster.round, 2);
+  assert(next.turn.input.includes(JSON.stringify(roster)));
+  for (const tool of f.api.agentSessions.records.get(f.saved(roomId).members[0].native.sessionId).tools)
+    assert(next.turn.input.includes('forge_room_' + tool.name));
+  assert.equal(f.saved(roomId).work.filter(task => task.kind === 'task').length, 1);
+  assert((await next.tool('finish_goal', { goalId, summary: 'Verified' })).value.success);
+  next.finish('Done');
+  await f.waitRoom(roomId, value => value.room.goals[0].status === 'completed', 'accepted');
+});
+
 test('restart reconciles existing turn history and does not launch or replay until the human resumes', { timeout: 40000 }, async t => {
   const f = await fixture(t); await f.activate();
   const { id: roomId } = await f.create('execution', [roles.lead, roles.a], { concurrency: 1 });
@@ -472,10 +677,15 @@ test('restart reconciles existing turn history and does not launch or replay unt
   const before = f.saved(roomId);
   assert(before.work[0].ref.turnId);
   await f.api.backends.disposePlugin(id);
+  before.status = 'paused';
+  before.work[0].blocked = true;
+  fs.writeFileSync(path.join(f.root, 'plugin-data', id, roomId + '.json'), JSON.stringify(before));
+  lead.turn.items.push({ type: 'commandExecution', aggregatedOutput: '输出'.repeat(200000) });
   lead.finish('Recovered leader output');
   await f.restart();
   const paused = await f.waitRoom(roomId, value => value.room.status === 'paused' && value.messages.some(message => message.text === 'Recovered leader output'), 'history recovered after restart');
   assert.equal(paused.room.tasks[0].status, 'queued');
+  assert(f.app.sessions.some(server => server.calls.some(call => call.method === 'thread/turns/list' && call.params.itemsView === 'summary')));
   assert.equal(f.currentSession(a), undefined);
   await f.call('control', { roomId, action: 'resume' });
   const resumed = await until(() => f.currentSession(a), 'member after explicit resume');

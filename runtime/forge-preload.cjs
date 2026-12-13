@@ -64,41 +64,30 @@
     }
     for(const value of snapshot.dynamic) wanted.set(value.pluginId+':'+value.surface+':'+value.item.id,value);
     document.querySelectorAll('[data-forge-contribution]').forEach(e=>{if(!wanted.has(e.dataset.forgeContribution)) e.remove();});
+    const sidebarMount=globalThis.__forgeSidebarMount;
+    let sidebarIndex=5;
     for(const [key,{pluginId,surface,item}] of wanted) {
-      const target=surface==='toolbar'?document.querySelector('[role="menubar"]'):surface==='sidebar'?document.getElementById('fast-canvas-entry')?.parentElement:document.querySelector('[data-codex-composer-root] [data-composer-navigation-target="permissions"]')?.parentElement;
-      if(!target) continue;
-      let button=[...document.querySelectorAll('[data-forge-contribution]')].find(e=>e.dataset.forgeContribution===key);
-      if(!button) { button=document.createElement('button');button.type='button';button.dataset.forgeContribution=key;button.style.cssText='color:inherit;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;-webkit-app-region:no-drag';target.append(button); }
-      if(button.parentElement!==target)target.append(button);
-      const canvasEntry=document.getElementById('fast-canvas-entry'),compact=surface==='sidebar'&&canvasEntry?.querySelector('span')?.style.display==='none';
-      if(surface==='sidebar'&&canvasEntry){
-        if(button.className!==canvasEntry.className)button.className=canvasEntry.className;
-        if(button.getAttribute('data-sidebar-cycle-item')!=='true')button.setAttribute('data-sidebar-cycle-item','true');
-      }
-      const icon=item.icon||(surface==='sidebar'?{viewBox:'0 0 24 24',paths:['M5 5h14v14H5z','M9 9h6v6H9z']}:null),contentKey=JSON.stringify([item.title,icon,compact,surface]);
+      const sidebar=surface==='sidebar';
+      const target=sidebar?null:surface==='toolbar'?document.querySelector('[role="menubar"]'):document.querySelector('[data-codex-composer-root] [data-composer-navigation-target="permissions"]')?.parentElement;
+      if(sidebar?!sidebarMount?.mountEntry:!target) continue;
+      const matches=[...document.querySelectorAll('[data-forge-contribution]')].filter(e=>e.dataset.forgeContribution===key);
+      for(let i=1;i<matches.length;i++)matches[i].remove();
+      let button=matches[0]||null;
+      if(!button) { button=document.createElement('button');button.type='button';button.dataset.forgeContribution=key;if(!sidebar)button.style.cssText='display:inline-flex;align-items:center;gap:6px;color:inherit;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;-webkit-app-region:no-drag'; }
+      const icon=item.icon||(sidebar?{viewBox:'0 0 24 24',paths:['M5 5h14v14H5z','M9 9h6v6H9z']}:null),contentKey=JSON.stringify([item.title,icon]);
       if(button.dataset.forgeContent!==contentKey){
         button.textContent='';
         if(icon){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [name,value]of Object.entries({viewBox:icon.viewBox,width:'18',height:'18',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(name,value);svg.style.flexShrink='0';for(const d of icon.paths){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',d);svg.append(p);}button.append(svg);}
-        const label=document.createElement('span');label.textContent=item.title;if(compact)label.style.display='none';button.append(label);
-        button.style.cssText=surface==='sidebar'?'display:flex;align-items:center;gap:8px;color:inherit;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;-webkit-app-region:no-drag':'display:inline-flex;align-items:center;gap:6px;color:inherit;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;-webkit-app-region:no-drag';
+        const label=document.createElement('span');label.textContent=item.title;button.append(label);
         button.dataset.forgeContent=contentKey;
       }
-      // Share the built-in entry's layout and hover class in both rail widths.
-      // Its hidden state belongs to the canvas plugin, not to other plugins.
-      if(surface==='sidebar'&&canvasEntry){
-        let style=canvasEntry.style.cssText.replace(/visibility:\s*hidden;?/g,'');
-        if(canvasEntry.style.position==='fixed'){
-          const bottom=Math.max(...[canvasEntry,...target.querySelectorAll('.fast-workspace-entry')].map(entry=>parseFloat(entry.style.top)||54));
-          const index=[...target.querySelectorAll('[data-forge-contribution*=":sidebar:"]')].indexOf(button)+1;
-          style=style.replace(/top:\s*[^;]+;/,`top: ${bottom+43*index}px;`);
-        }
-        if(button.style.cssText!==style)button.style.cssText=style;
-      }
+      if(sidebar){
+        try{sidebarMount.mountEntry(button,{fixedIndex:sidebarIndex++});}catch(error){console.error('[Forge sidebar]',error);continue;}
+      }else if(button.parentElement!==target)target.append(button);
       const title=snapshot.plugins.find(p=>p.id===pluginId)?.name;if(button.title!==title)button.title=title;
       if(button.getAttribute('aria-label')!==item.title)button.setAttribute('aria-label',item.title);
       button.onclick=()=>run(pluginId,item).catch(error=>{button.title=error.message;console.error('[Forge]',error);});
     }
-    const canvas=document.getElementById('fast-canvas-entry');if(canvas){const visibility=active('forge.canvas')?'':'hidden';if(canvas.style.visibility!==visibility)canvas.style.visibility=visibility;}
   }
   function outputView() {
     const timeline=document.querySelector('[data-app-action-timeline-scroll]');
@@ -160,7 +149,7 @@
     const probes = { menubar: '[role="menubar"]', menuitem: '[role="menuitem"]', tabpanel: '[role="tabpanel"]', main: '[role="main"]', asides: 'aside', composer: '[data-codex-composer-root]', toolCards: '[role="article"], [data-testid*="tool"], [class*="tool-call"]' };
     return {
       at: new Date().toISOString(), href: location.href, title: document.title,
-      nodes: document.querySelectorAll('*').length, slots,
+      nodes: document.querySelectorAll('*').length, slots, degradedCapabilities: snapshot?.degradedCapabilities || [],
       probes: Object.entries(probes).map(([name, selector]) => {
         let found = [];
         try { found = [...document.querySelectorAll(selector)]; } catch { found = []; }

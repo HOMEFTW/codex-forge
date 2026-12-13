@@ -44,3 +44,20 @@ test('native approval snapshots advertise session decisions only for eligible re
  const request=h.bridge.snapshot().find(item=>item.params.itemId==='other-command');
  assert.equal(request?.remoteApproval.acceptForSession,true);
 });
+
+test('native send authorization is rechecked and a possibly delivered response cannot be resent',async t=>{
+ const h=await createDec08ApprovalHost(sourcePath);t.after(()=>h.dispose());
+ h.humanRequest({id:103,method:'item/commandExecution/requestApproval',
+  params:{threadId:'conversation',turnId:'turn',itemId:'command',command:'node --version'}});
+ const [request]=h.bridge.snapshot();
+ const args={requestId:request.id,threadId:'conversation',result:{decision:'decline'},userConfirmed:true};
+ let authorizations=0,sends=0;
+ h.connection.messageDelivery.sendMessage=()=>{sends++;throw Error('connection interrupted during send');};
+ await assert.rejects(h.bridge.respond(args,async()=>++authorizations===1),{code:'PERMISSION_DENIED'});
+ assert.equal(sends,0);
+ await assert.rejects(h.bridge.respond(args,async()=>true),{code:'APPROVAL_OUTCOME_UNKNOWN'});
+ assert.equal(sends,1);
+ assert.equal(h.bridge.snapshot()[0]?.outcome?.state,'uncertain');
+ await assert.rejects(h.bridge.respond(args,async()=>true),{code:'APPROVAL_OUTCOME_UNKNOWN'});
+ assert.equal(sends,1);
+});

@@ -49,6 +49,7 @@ class ForgeAPI5 {
   permission(id,...permissions){let entry;for(const permission of permissions)entry=this.registry.permission(id,permission);return entry||this.registry.get(id);}
   backendContext(context){return Object.fromEntries(['threadId','cwd','windowId','generation','pluginId','channelId','backendDepth','backgroundTask','source'].filter(key=>context[key]!==undefined).map(key=>[key,context[key]]));}
   backendRequest(id,method,args,context,options){
+    if(method==='llm.sample')options={...options,[backendOrigin]:true};
     if(Object.hasOwn(remoteContract.methods,method)||Object.hasOwn(api8.methods,method))return this.dispatch(id,method,args,context,{...options,[backendOrigin]:true});
     const candidate=[...this.states.values()].find(item=>item.win.webContents.id===context.windowId),current=candidate&&this.contextFor({sender:candidate.win.webContents},candidate),state=current?.threadId===context.threadId&&(candidate?.api5Generation||0)===context.generation?candidate:undefined;if(context.windowId!==undefined&&!context.backgroundTask)need(state,'后端请求上下文已变化或窗口已关闭','STALE_CONTEXT');return this.dispatch(id,method,args,{...context,state},options);
   }
@@ -168,9 +169,17 @@ class ForgeAPI5 {
     const check=()=>{options.signal?.throwIfAborted();if(api8)this.verifyApi8(id,entry.fingerprint,'llm.stream');};check();
     if(args.system!==undefined||args.messages!==undefined){need(api8,'结构化采样需要 API 8','CAPABILITY_UNAVAILABLE');structuredInput(args);}
     if(args.provider){need(this.backends.providers().some(provider=>provider.name===args.provider),'模型提供方未注册','CAPABILITY_UNAVAILABLE');for await(const value of this.backends.stream(id,args,trusted,options)){check();yield value;}return;}
+    let project;
+    if(args.projectRoot!==undefined){
+      need(api8&&entry.builtin&&id==='forge.agent-room'&&options[backendOrigin]===true&&options.collect,'项目只读工具仅供内置聊天室后端使用','PERMISSION_DENIED');
+      const verify=()=>{options.signal?.throwIfAborted();this.verifyApi8(id,entry.fingerprint,'llm.sample',true);};
+      verify();
+      project={root:args.projectRoot,env:await this.agentSessions.sessionEnvironment(options.signal),check:verify};
+      args={...args};delete args.projectRoot;
+    }
     const input=await this.backends.applyHooks('llm.before',copy(args),trusted,options)||args;
     const modelContext=api8&&(!context.state||!context.threadId)?context:await this.modelContext(context);check();
-    const source=this.models.stream(input,modelContext,{...options,api8});let text='',usage;
+    const source=this.models.stream(input,modelContext,{...options,api8,project});let text='',usage;
     for await(const delta of source){check();if(delta.type==='text')text+=delta.text||'';if(delta.type==='usage')usage=delta.usage;need(text.length<=2*1024*1024,'模型结果超过限制','RESOURCE_EXHAUSTED');yield delta;}
     const settled=await this.backends.applyHooks('llm.after',{...args,result:{text,usage:usage||null}},trusted,options);check();yield {type:'result',result:settled?.result||{text,usage:usage||null}};
   }
@@ -206,7 +215,7 @@ class ForgeAPI5 {
     if(method.endsWith('.request')&&['canvas','todos','skills','memory','statistics','collaboration'].includes(method.split('.')[0]))return this.business(id,method.split('.')[0],args.method,args.args||{},context,options);
     if(method.startsWith('conversation.'))return this.conversation(id,method.slice(13),args,context,options);
     if(method==='llm.providers')return {providers:this.backends.providers()};
-    if(method==='llm.sample'){let text='',usage;for await(const item of this.modelStream(id,args,context,options)){if(item.type==='text')text+=item.text||'';if(item.type==='usage')usage=item.usage;if(item.type==='result'){text=item.result.text;usage=item.result.usage;}}return {text,...(usage?{usage}:{})};}
+    if(method==='llm.sample'){let text='',usage;for await(const item of this.modelStream(id,args,context,{...options,collect:true})){if(item.type==='text')text+=item.text||'';if(item.type==='usage')usage=item.usage;if(item.type==='result'){text=item.result.text;usage=item.result.usage;}}return {text,...(usage?{usage}:{})};}
     if(method==='backend.call')return this.backends.call(id,args.method,args.args||{},this.backendContext(context),options);
     if(method==='services.request')return this.backends.requestService(id,args.name,args.method,args.args||{},this.backendContext(context),options);
     if(method==='tools.list')return this.backends.tools();

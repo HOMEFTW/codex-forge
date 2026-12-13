@@ -159,7 +159,7 @@ async function runWorker(root, jobId) {
         else if (Date.now() - lastSave > 250) save();
       } catch (error) { job.error = clean(error.message); stopping = true; requestStop('interrupted').catch(() => {}); }
     }, 120);
-    timeout = setTimeout(() => { requestStop('timeout').catch(() => {}); }, job.timeoutMs);
+    if (job.timeoutMs !== null) timeout = setTimeout(() => { requestStop('timeout').catch(() => {}); }, job.timeoutMs);
     const parsed = await session.completion;
     approvalAbort.abort();
     // Reap ACP servers which keep running after their completed prompt.

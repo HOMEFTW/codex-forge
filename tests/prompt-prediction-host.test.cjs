@@ -27,7 +27,15 @@ function harness(t){
  const status=()=>service.predictions.snapshot(service.states.get(1));
  const request=(action,extra={})=>handlers.get('forge:prediction')(event,{...status(),action,expectedText:'',...extra});
  t.after(()=>{app.emit('will-quit');if(beforeHome===undefined)delete process.env.CODEX_FORGE_HOME;else process.env.CODEX_FORGE_HOME=beforeHome;if(beforeCanvas===undefined)delete process.env.CODEX_FAST_CANVAS_DIR;else process.env.CODEX_FAST_CANVAS_DIR=beforeCanvas;fs.rmSync(root,{recursive:true,force:true});});
- return {app,service,event,handlers,contents,forwarded,sent,samples,sourceRequests,sourceResult,respond,navigate,observe,status,request,deferSource:()=>deferSource=true,resolveSource:req=>respond(req.id,sourceResult(req)),async initialize(){service.nativePredictionPolicy.attach({settings:{getEffective:()=>true,onDidChange:()=>()=>{}},connections:{subscribe:()=>()=>{},getMaybeConnection:()=>({getAccount:async()=>({requiresOpenaiAuth:true,account:{type:'apiKey'}}),registerInternalNotificationHandler:()=>()=>{},registerInternalAuthenticatedPrincipalChangeHandler:()=>()=>{},registerInternalConnectionStateHandler:()=>()=>{}})},hostId:'local'});await tick();await navigate('A');await submit({type:'mcp-request',hostId:'local',request:{id:'load-A',method:'thread/read',params:{threadId:'A'}}});}};
+ const settings={getEffective:()=>true,onDidChange:()=>()=>{}};
+ function attachNative(connection,legacyApprovals=false){
+  service.nativeHostConnection.attach({connections:{subscribe:()=>()=>{},getMaybeConnection:()=>connection},hostId:'local',legacyApprovals});
+  service.nativePredictionPolicy.attach({settings});
+ }
+ return {app,service,event,handlers,contents,forwarded,sent,samples,sourceRequests,sourceResult,respond,navigate,observe,status,request,attachNative,deferSource:()=>deferSource=true,resolveSource:req=>respond(req.id,sourceResult(req)),async initialize(){
+  attachNative({getAccount:async()=>({requiresOpenaiAuth:true,account:{type:'apiKey'}})},true);
+  await tick();await navigate('A');await submit({type:'mcp-request',hostId:'local',request:{id:'load-A',method:'thread/read',params:{threadId:'A'}}});
+ }};
 }
 
 test('managed native chats predict without a legacy renderer RPC bridge',async t=>{
@@ -38,7 +46,7 @@ test('managed native chats predict without a legacy renderer RPC bridge',async t
   registerInternalNotificationHandler:fn=>{nativeNotifications.add(fn);return()=>nativeNotifications.delete(fn);},
   registerInternalAuthenticatedPrincipalChangeHandler:()=>()=>{},registerInternalConnectionStateHandler:()=>()=>{},
   sendAppServerRequest:async(method,params,beforeSend,options)=>{beforeSend();reads.push({method,params,options});return h.sourceResult({params});}};
- h.service.nativePredictionPolicy.attach({settings:{getEffective:()=>true,onDidChange:()=>()=>{}},connections:{subscribe:()=>()=>{},getMaybeConnection:()=>connection},hostId:'local'});await tick();
+ h.attachNative(connection);await tick();
  const notify=(method,id,status)=>{for(const fn of nativeNotifications)fn({method,params:{threadId:'A',turn:{id,status}}});};
  notify('turn/started','managed','inProgress');notify('turn/completed','managed','completed');
  assert.equal(h.status().phase,'offer');
@@ -59,6 +67,39 @@ test('managed native chats predict without a legacy renderer RPC bridge',async t
  assert.equal(h.samples.length,1);assert.equal(h.sourceRequests.length,0);
  assert.equal(h.status().diagnostics.lastAttempt,null);
  assert.equal(h.service.predictions.attempts.get('A').phase,'cancelled');
+});
+
+test('host chat, collaboration, statistics and API5 observers work independently of prediction',async t=>{
+ const h=harness(t);await h.initialize();
+ const state=h.service.states.get(1);
+ delete state.bridge;
+ const notifications=new Set(),calls=[],observed=[];
+ const connection={
+  getConnectionState:()=> 'connected',
+  registerInternalNotificationHandler:fn=>{notifications.add(fn);return()=>notifications.delete(fn);},
+  registerInternalAuthenticatedPrincipalChangeHandler:()=>()=>{},
+  registerInternalConnectionStateHandler:()=>()=>{},
+  sendAppServerRequest:async(method,params,beforeSend)=>{
+   beforeSend();calls.push(method);
+   if(method==='config/read')return {config:{model:'test-model'}};
+   if(method==='thread/list')return {data:[]};
+   return {thread:{id:params.threadId,model:'test-model',modelProvider:'fixture',reasoningEffort:'medium'}};
+  },
+ };
+ h.service.nativePredictionPolicy.dispose();
+ h.service.nativeHostConnection.attach({connections:{subscribe:()=>()=>{},getMaybeConnection:()=>connection},hostId:'local'});
+ const api=h.service.forge.api5,{remoteChat,agentCall,statistics,statisticsContext}=api.services;
+ api.observe=(state,method)=>observed.push([state.threadId,method]);
+ h.service.predictions.observeNotification=()=>{throw Error('prediction observer failed');};
+ for(const notify of notifications)notify({method:'turn/started',params:{threadId:'A',turn:{id:'test'}}});
+ assert.equal(statistics.runningThreads.get('A'),'test');
+ assert.deepEqual(observed,[['A','turn/started']]);
+ assert.equal((await remoteChat.bootstrap()).connected,true);
+ assert.deepEqual((await remoteChat.request({method:'thread/list'})).data,[]);
+ assert.equal((await agentCall('thread/read',{threadId:'A'})).thread.id,'A');
+ await h.navigate('Stats');
+ assert.equal((await statisticsContext({state})).model,'test-model');
+ assert(calls.includes('thread/list')&&calls.includes('thread/read'));
 });
 
 test('background replies wait for their own composer, then offer once when that chat becomes active',async t=>{

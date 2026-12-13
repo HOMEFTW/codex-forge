@@ -7,7 +7,7 @@ const title='Codex Forge \u63d2\u4ef6\u8bbe\u7f6e';
 const message='{id:"codexForge.settings",defaultMessage:'+JSON.stringify(title)+'}';
 function replace(source,from,to,count=1){assert.equal(source.split(from).length,count+1,'Dec09 native anchor changed: '+from);return source.replaceAll(from,()=>to);}
 
-export function patchDec09Factory(source,id,extension){
+export function patchDec09Factory(source,id,extension,{settingsTitle='eD'}={}){
   switch(id){
     case 'EpL9': {
       const symbols={registryMap:'s',register:'t.v',controller:'n("ZU27").It',routeUnavailable:'n("tSEg").Rj',fullWidth:'n("QcW8").kF',
@@ -27,7 +27,7 @@ export function patchDec09Factory(source,id,extension){
       // Forge has a searchable section title but no native settings detail provider.
       source=replace(source,'sections:eN.filter(t=>"billing"!==t||null==e)','sections:eN.filter(t=>"codex-forge"!==t&&("billing"!==t||null==e))');
       source=replace(source,'slugs:["plugins-settings","file-type-handlers"','slugs:["plugins-settings","codex-forge","file-type-handlers"');
-      source=replace(source,'eD=e=>{if("codex-micro"','eD=e=>{if(e==="codex-forge")return '+JSON.stringify(title)+';if("codex-micro"');
+      source=replace(source,settingsTitle+'=e=>{if("codex-micro"',settingsTitle+'=e=>{if(e==="codex-forge")return '+JSON.stringify(title)+';if("codex-micro"');
       source=replace(source,'(0,eL.y)(e.slug,ee)','(0,eL.y)(e.slug==="codex-forge"?"plugins-settings":e.slug,ee)');
       source=replace(source,'(0,eL.y)("section"===e.kind?e.panelSlug:e.sectionSlug,y)','(0,eL.y)(e.panelSlug==="codex-forge"?"plugins-settings":"section"===e.kind?e.panelSlug:e.sectionSlug,y)');
       source=replace(source,'(0,eT.OU)(', '__forgePreloadSettings(',3);

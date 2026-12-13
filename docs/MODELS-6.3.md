@@ -1,6 +1,6 @@
 # GPT-6.3 Astra in Forge Fast
 
-Windows Codex package `26.1209.2770.0` ships CLI `0.177.1`. Its bundled catalog
+Windows Codex package `26.1209.4107.0` ships CLI `0.177.3`. Its bundled catalog
 predates GPT-6.3 Astra. When Fast is enabled and the default catalog contains
 an Astra family entry, Forge supplies the missing model from the official
 [Codex v0.177.3 catalog](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/models-manager/models.json).

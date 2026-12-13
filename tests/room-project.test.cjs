@@ -1,0 +1,22 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {projectReader}=require('../runtime/room-project.cjs');
+test('discussion tools read numbered lines inside one root and reject links, sensitive files and unknown commands',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'room-reader-')),root=path.join(dir,'work');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(dir,'outside.txt'),'outside');
+  fs.writeFileSync(path.join(root,'.env'),'secret');
+  fs.writeFileSync(path.join(root,'source.js'),'first\nsecond\nthird');
+  fs.symlinkSync(dir,path.join(root,'link'),process.platform==='win32'?'junction':'dir');
+  const controller=new AbortController();
+  const call=projectReader({root,check(){}},process.execPath,controller.signal);
+  const read=file=>call({tool:'project_read',arguments:{path:file,start:2,count:1}});
+  assert.equal((await read('source.js')).contentItems[0].text,'2: second');
+  for(const name of ['../outside.txt','link/outside.txt','.env',path.join(dir,'outside.txt')])assert.equal((await read(name)).success,false);
+  assert.equal((await call({tool:'shell',arguments:{path:'.'}})).success,false);
+  assert.equal((await call({tool:'project_list',arguments:{path:'.'}})).contentItems[0].text,'source.js');
+  controller.abort();
+  assert.equal((await read('source.js')).success,false);
+});

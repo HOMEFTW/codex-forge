@@ -11,6 +11,7 @@ function open({manager, assertCurrent}) {
       await check(authorize);
       const metadata = await manager.getCachedConversationMetadata(threadId);
       if (!metadata || metadata.title) return null;
+      await check(authorize);
       if (!await manager.setThreadTitle(threadId, provisional, {onlyIfUntitled:true,persist:false})) return null;
       return {expectedTitle:provisional,cwd:metadata.cwd,serviceName:metadata.serviceName};
     },

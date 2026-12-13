@@ -5,6 +5,7 @@ const {execFile}=require('node:child_process'),{promisify}=require('node:util');
 const {ForgeError}=require('./forge-errors.cjs');
 const {ForgeAppServer}=require('./forge-app-server.cjs');
 const {sourceCall}=require('./native-model-sources.cjs');
+const {decodeModel}=require('./model-sources.cjs');
 const {atomic,json}=require('./collaboration-store.cjs');
 const {jsonValue,validateValue}=require('./forge-backend-values.cjs');
 const {need,fields,identifier,text,directory,efforts}=require('./forge-api8-values.cjs');
@@ -204,8 +205,11 @@ class ForgeAgentSessions {
       try{
         await live.server.initialize(combined,{humanApproval:true});
         const raw=(method,params)=>{live.check();return live.server.call(method,params,{signal:combined});};
-        live.route=this.sourceFactory(raw,{model:record.model,env,signal:live.controller.signal});
-        const common={cwd:record.cwd,model:record.model,serviceTier:record.serviceTier,developerInstructions:record.roleInstructions,approvalsReviewer:'user',config:{'features.multi_agent':false,'features.multi_agent_v2':false,...(record.effort?{model_reasoning_effort:record.effort}:{})}};
+        live.route=this.sourceFactory(raw,{model:record.model,env,signal:live.controller.signal,
+          roomTools:record.pluginId==='forge.agent-room'&&record.tools.length>0});
+        const config=record.pluginId==='forge.agent-room'?{}:{'features.multi_agent':false,'features.multi_agent_v2':false};
+        if(record.effort)config.model_reasoning_effort=record.effort;
+        const common={cwd:record.cwd,model:record.model,serviceTier:record.serviceTier,developerInstructions:record.roleInstructions,approvalsReviewer:'user',config};
         const create=start||!record.hasTurns;
         const dynamicTools=record.tools.length?[{type:'namespace',name:TOOL_NAMESPACE,description:'Tools scoped to this Forge session',tools:record.tools.map(({method,...tool})=>({type:'function',deferLoading:false,...tool}))}]:[];
         const result=await live.route.call(create?'thread/start':'thread/resume',create?{...common,allowProviderModelFallback:false,ephemeral:false,dynamicTools}:{...common,threadId:record.threadId,excludeTurns:true});
@@ -232,6 +236,14 @@ class ForgeAgentSessions {
   }
   async sync(){await Promise.all([...this.live.values()].map(async live=>{try{live.check();}catch{await this.disconnect(live);}}));}
   async dispose(){this.closed=true;await Promise.all([...this.live.values()].map(live=>this.disconnect(live)).concat([...this.readers].map(server=>server.close())));for(const log of this.logs.values())for(const done of log.waiters)done();}
+  async roomLeaderInput(record,value,signal){
+    // Read through the same scoped handler on every turn, including after resume.
+    const roster=jsonValue(await this.callTool(record,'list_members',{},signal),64*1024);
+    const prefix=TOOL_NAMESPACE+(decodeModel(record.model)?'_':'.');
+    const names=record.tools.map(tool=>prefix+tool.name);
+    return [value,'[房间工具] 宿主已在本轮调用 '+prefix+'list_members，返回数据如下。',JSON.stringify(roster),
+      '本轮函数全名为 '+names.join('、')+'。按职责使用当前成员 ID 和目标 ID 调用对应函数。需要核实时请调用 '+prefix+'list_members，以本轮实际回执为准，勿根据历史回复判断工具不可用。'].join('\n\n');
+  }
   async dispatch(name,args,principal,options){
     const {id,manifest}=principal,{check,signal}=options,roomId=identifier(args.roomId);
     const common=['roomId','sessionId'];
@@ -274,12 +286,25 @@ class ForgeAgentSessions {
     if(name==='approvals'){fields(args,common);return {requests:[...this.pending.values()].filter(item=>item.live.record.sessionId===record.sessionId).map(item=>this.approval(item))};}
     if(name==='reviewApproval'){fields(args,[...common,'approvalId']);return this.review(record,args,options);}
     if(name==='read'){
-      fields(args,[...common,'cursor','limit']);const {cursor,limit=10}=args;
+      const roomRead=id==='forge.agent-room'&&args.turnId!==undefined;
+      fields(args,[...common,'cursor','limit',...(roomRead?['turnId']:[])]);const {cursor,limit=10}=args;
+      const turnId=roomRead?identifier(args.turnId):null;
       need(Number.isSafeInteger(limit)&&limit>=1&&limit<=20&&(cursor===undefined||typeof cursor==='string'&&cursor.length<=2048),'历史分页参数无效');
       const live=this.live.get(record.sessionId),summary={session:this.describe(record),activeTurnId:live?.turnId??null};
-      if(!record.hasTurns)return {...summary,turns:[],cursor:null};
-      const params={threadId:record.threadId,limit,cursor,itemsView:'full',sortDirection:'desc'};
+      if(!record.hasTurns||roomRead&&live?.turnId===turnId)return {...summary,turns:[],cursor:null};
+      const params={threadId:record.threadId,limit,cursor,itemsView:roomRead?'summary':'full',sortDirection:'desc'};
       const page=live?await live.server.call('thread/turns/list',params,{signal}):await this.stored('thread/turns/list',params,options);
+      if(roomRead){
+        // Keep command logs and diffs in the native thread, outside the plugin IPC envelope.
+        const turn=page.data?.find(item=>item.id===turnId);
+        if(!turn)return {...summary,turns:[],cursor:page.nextCursor||null};
+        const messages=(turn.items||[]).filter(item=>item.type==='agentMessage'&&item.text);
+        const answer=messages.findLast(item=>item.phase==='final_answer')?.text||
+          messages.filter(item=>item.phase!=='commentary').map(item=>item.text).join('\n\n');
+        const items=answer?[{type:'agentMessage',text:answer.length>24000?answer.slice(0,24000)+'\n[…]':answer}]:[];
+        const error=turn.error?{message:turn.error.message?.slice(0,1500)}:null;
+        return {...summary,turns:[{id:turn.id,status:turn.status,items,error}],cursor:page.nextCursor||null};
+      }
       return {...summary,turns:page.data||[],cursor:page.nextCursor||null};
     }
     need(!record.archived,'线程已归档','CONFLICT');
@@ -290,8 +315,10 @@ class ForgeAgentSessions {
     if(name==='resume')return this.describe(live.record);
     if(name==='send'){
       need(!live.turnId&&!live.starting,'线程已有运行中的回合','CONFLICT');live.starting=true;live.finishedTurn=null;live.turnAbort=new AbortController();
-      const input=[{type:'text',text:value}];
       try{
+        const leader=record.pluginId==='forge.agent-room'&&record.tools.some(tool=>tool.name==='list_members'&&tool.method==='list_members');
+        const input=[{type:'text',text:leader?await this.roomLeaderInput(record,value,signal):value}];
+        check();signal?.throwIfAborted();
         const {turn}=await live.server.call('turn/start',{threadId,input,effort:record.effort,serviceTier:record.serviceTier},{signal});
         const turnId=identifier(turn?.id);live.turnId=turnId===live.finishedTurn?null:turnId;
         if(!live.record.hasTurns){live.record={...live.record,hasTurns:true};this.save(live.record);}

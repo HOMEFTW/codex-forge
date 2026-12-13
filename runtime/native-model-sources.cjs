@@ -49,10 +49,10 @@ function instance(connection){
 }
 // Short-lived sampling processes do not load the desktop host. Give them the
 // same route only when their selected model belongs to an additional source.
-function sourceCall(raw,{model,env=process.env,signal,credentials}={}){
+function sourceCall(raw,{model,env=process.env,signal,credentials,roomTools=false}={}){
   if(!decodeModel(model))return {call:raw,close:async()=>{}};
   const root=env.CODEX_FORGE_HOME||path.join(env.CODEX_HOME||path.join(os.homedir(),'.codex'),'forge');
-  const sources=new ModelSources({root,credentials:credentials||sourceCredentials()}),router=new ModelSourceRouter({sources});
+  const sources=new ModelSources({root,credentials:credentials||sourceCredentials()}),router=new ModelSourceRouter({sources,roomTools});
   const connection={options:{hostId:'local'},sendInternalRequest:async m=>({result:await raw(m.method,m.params)}),captureRequestLifetime:()=>()=>signal?.throwIfAborted()};
   const prepare=wrap(connection,null,{sources,router,enabled:()=>env.CODEX_FORGE_FAST==='1'});
   return {call:async(method,params)=>{signal?.throwIfAborted();const prepared=await prepare({method,params});signal?.throwIfAborted();return raw(method,prepared.params);},close:()=>router.close()};

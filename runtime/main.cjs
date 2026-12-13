@@ -19,13 +19,34 @@ const { CodexMemory } = require('./codex-memory.cjs');
 const { NexusService } = require('./nexus.cjs');
 const { PromptPredictionHost } = require('./prompt-prediction-host.cjs');
 const { runLowPrediction } = require('./prompt-prediction-runner.cjs');
+const { NativeHostConnection } = require('./native-host-connection.cjs');
 const { NativePredictionPolicy } = require('./native-prediction-policy.cjs');
+let activeHostConnection;
 let activePredictionPolicy;
-function attachNativePredictionPolicy(options) { return activePredictionPolicy.attach(options); }
+function attachNativeConnection(options) { return activeHostConnection.attach(options); }
+function attachNativePredictionPolicy({settings, connections, hostId}) {
+  // Pre-Dec09 adapters still pass the registry through this entry point.
+  const legacyConnection = connections && !activeHostConnection.attached
+    ? attachNativeConnection({connections, hostId, legacyApprovals:true}) : null;
+  try {
+    const policy = activePredictionPolicy.attach({settings});
+    return {dispose() { try { policy.dispose(); } finally { legacyConnection?.dispose(); } }};
+  } catch (error) {
+    activePredictionPolicy.dispose();
+    console.error('[Forge prediction]', error.message);
+    return {dispose: () => legacyConnection?.dispose()};
+  }
+}
 let activeRemoteChat;
 let onActiveThread;
 function setActiveThread(sender, threadId) { onActiveThread?.(sender, threadId); }
-function attachNativeRemoteApprovals(managers, metadata) { activeRemoteChat.setTitleService(metadata); return activeRemoteChat.attachManagers(managers); }
+function attachNativeRemoteTitles(managers, metadata) { return activeRemoteChat.attachTitleService(managers, metadata); }
+function attachNativeRemoteApprovals(managers, metadata) {
+  // Pre-Dec09 adapters still supply metadata at the original entry point.
+  const titles = metadata && attachNativeRemoteTitles(managers, metadata);
+  const approvals = activeRemoteChat.attachApprovals(managers);
+  return {dispose() { try { approvals.dispose(); } finally { titles?.dispose(); } }};
+}
 const { applyFastModelSettings } = require('./model-catalog.cjs');
 const defaultTarget = () => ({ agent: 'codex', model: '', reasoningEffort: '' });
 function install() {
@@ -61,17 +82,28 @@ function install() {
     if (!Number.isSafeInteger(settings.maxChars) || !Number.isSafeInteger(settings.timeoutSeconds)) return null;
     return settings;
   };
-  const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({modelSources: () => forge?.modelSources.list() || [], enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
+  const nativeHostConnection = new NativeHostConnection(error => report(error));
+  activeHostConnection = nativeHostConnection;
+  const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({hostConnection: nativeHostConnection, modelSources: () => forge?.modelSources.list() || [], enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
     const state = [...states.values()].find(item => item.threadId && !item.win.isDestroyed());
     return state ? contexts.binding(state.threadId).cwd || null : null;
   }});
   activeRemoteChat = remoteChat;
   remoteChat.setScreenshotHost(new (require('./desktop-screenshot.cjs').DesktopScreenshot)(require('electron')));
-  const nativePredictionPolicy = new NativePredictionPolicy(() => predictions.nativeChanged(), event => {
-    predictions.observeNotification(event.method, event.params);
-    statistics.observeNotification(event.method, event.params);
-    for(const state of states.values())if(state.threadId===event.params?.threadId)forge?.api5.observe(state,event.method,event.params);
-  }, connection => remoteChat.bind(connection));
+  nativeHostConnection.onConnection(connection => remoteChat.bind(connection));
+  nativeHostConnection.onConnectionState(() => remoteChat.connectionStateChanged());
+  nativeHostConnection.onPrincipalChange(() => remoteChat.principalChanged());
+  nativeHostConnection.onNotification(event => remoteChat.observe(event));
+  nativeHostConnection.onNotification(event => predictions.observeNotification(event.method, event.params));
+  nativeHostConnection.onNotification(event => statistics.observeNotification(event.method, event.params));
+  nativeHostConnection.onNotification(event => {
+    for (const state of states.values()) if (state.threadId === event.params?.threadId) {
+      try { forge?.api5.observe(state, event.method, event.params); } catch (error) { report(error); }
+    }
+  });
+  const nativePredictionPolicy = new NativePredictionPolicy(() => {
+    try { predictions.nativeChanged(); } catch (error) { report(error); }
+  }, { hostConnection: nativeHostConnection });
   activePredictionPolicy = nativePredictionPolicy;
   const predictions = new PromptPredictionHost({ states, settings: predictionSettings, call: nativeCall,
     sample: options => runLowPrediction({ ...options, executable: path.join(process.resourcesPath, 'codex.exe') }),
@@ -94,7 +126,7 @@ function install() {
         } catch (error) { console.warn('[Forge prediction diagnostics]', error.code || 'WRITE_FAILED'); }
       }
     }, nativeStatus: () => nativePredictionPolicy.snapshot(), statusChanged: () => remoteChat.predictions?.statusChanged(),
-    available: state => !!state.bridge || typeof nativePredictionPolicy.connection?.sendAppServerRequest === 'function' });
+    available: state => !!state.bridge || typeof nativeHostConnection.connection?.sendAppServerRequest === 'function' });
   remoteChat.setPredictionHost(predictions);
   let predictionSettingsKey = '';
   const refreshPredictionSettings = () => {
@@ -158,16 +190,21 @@ function install() {
   function nativeCall(state, method, params, { signal, timeoutMs = 15000, prediction = false, hostConnection = false } = {}) {
     // Normal native chats use the host's app-server connection, and need not
     // establish the legacy renderer RPC bridge exercised by older UI fixtures.
-    const connection = (prediction || hostConnection) && nativePredictionPolicy.connection;
+    const connection = (prediction || hostConnection || !nativeHostConnection.legacyApprovals) && nativeHostConnection.connection;
     if (typeof connection?.sendAppServerRequest === 'function') {
+      const epoch = nativeHostConnection.epoch;
       const check = () => {
         if (signal?.aborted) throw signal.reason || Error('请求已取消');
-        if (state.win.isDestroyed() || connection !== nativePredictionPolicy.connection) throw Error('原生会话连接已变化');
+        if (state.win.isDestroyed() || epoch !== nativeHostConnection.epoch || connection !== nativeHostConnection.connection) throw Error('原生会话连接已变化');
       };
       return new Promise((resolve, reject) => {
         const abort = () => reject(signal.reason || Error('请求已取消'));
         signal?.addEventListener('abort', abort, { once: true });
-        Promise.resolve().then(() => { check(); return connection.sendAppServerRequest(method, params, check, { timeoutMs }); })
+        Promise.resolve().then(() => {
+          check();
+          const lifetime = connection.captureRequestLifetime?.();
+          return connection.sendAppServerRequest(method, params, () => { check(); lifetime?.(); }, { timeoutMs });
+        })
           .then(result => { check(); resolve(result); }, reject).catch(reject)
           .finally(() => signal?.removeEventListener('abort', abort));
       });
@@ -260,7 +297,7 @@ function install() {
     (async () => {
       const seen = new Set();
       for (const state of states.values()) {
-        if (!(state.bridge || nativePredictionPolicy.connection) || state.win.isDestroyed() || !state.threadId || seen.has(state.threadId)) continue;
+        if (!(state.bridge || nativeHostConnection.connection) || state.win.isDestroyed() || !state.threadId || seen.has(state.threadId)) continue;
         seen.add(state.threadId);
         const context = await informationContext({ sender: state.win.webContents }, state);
         await statistics.automatic(context, () => !state.win.isDestroyed() && state.threadId === context.threadId
@@ -371,9 +408,11 @@ function install() {
         if (incoming?.type === 'mcp-response' && incoming.hostId === 'local' && sampleOwners.get(incoming.message?.id) === contents.id) return;
         if(incoming?.type==='mcp-response'&&(!incoming.hostId||incoming.hostId==='local')){const state=[...states.values()].find(item=>item.win.webContents.id===contents.id);if(state)forge?.api5.completeNativeSend(state,incoming.message);}
         if (incoming?.type === 'mcp-notification' && incoming.hostId === 'local') {
-          statistics.observeNotification(incoming.method, incoming.params);
           const state = [...states.values()].find(state => state.win.webContents.id === contents.id);
-          if (state) {predictions.observe(state, incoming.method, incoming.params);forge?.api5.observe(state,incoming.method,incoming.params);}
+          if (!nativeHostConnection.connection || nativeHostConnection.legacyApprovals) {
+            statistics.observeNotification(incoming.method, incoming.params);
+            if (state) {predictions.observe(state, incoming.method, incoming.params);forge?.api5.observe(state,incoming.method,incoming.params);}
+          }
           const action = { 'thread/archived': 'thread/archive', 'thread/unarchived': 'thread/unarchive', 'thread/deleted': 'thread/delete' }[incoming.method];
           if (action) directHistory.mutation(action, incoming.params);
         }
@@ -545,14 +584,14 @@ function install() {
       } catch (error) { report(error); }
     }, 90);
   });
-  app.once('will-quit', () => { nativePredictionPolicy.dispose(); predictions.stop(); clearInterval(approvalTimer); clearInterval(informationTimer); statistics.stop(); approvalProcessor.stop(); humanApprovals.stop(); watcher.close(); clearTimeout(refreshTimer); for (const value of internalRequests.values()) { clearTimeout(value.timer); value.reject(Error('客户端已关闭，历史引用会在下次打开时同步')); } internalRequests.clear(); });
+  app.once('will-quit', () => { nativePredictionPolicy.dispose(); nativeHostConnection.dispose(); predictions.stop(); clearInterval(approvalTimer); clearInterval(informationTimer); statistics.stop(); approvalProcessor.stop(); humanApprovals.stop(); watcher.close(); clearTimeout(refreshTimer); for (const value of internalRequests.values()) { clearTimeout(value.timer); value.reject(Error('客户端已关闭，历史引用会在下次打开时同步')); } internalRequests.clear(); });
   if (process.env.CODEX_FAST_EXTENSION_TEST === '1') setTimeout(() => {
     fs.writeFileSync(path.join(store.root, '.diagnostics.json'), JSON.stringify({ menu: Menu.getApplicationMenu()?.items.map(item => ({ label: item.label, id: item.id })) }, null, 2));
   }, 10000);
   forge = require('./forge-host.cjs').installForge({ipcMain,dialog,host,threadContext,nativeCall,nativeMessage:(state,message)=>{if(!state.bridge) throw Error('原生连接尚未就绪'); return state.bridge.handler(state.bridge.event,message);},open,notify,states,collaboration,nexus,predictions,
     nodePath:path.join(process.resourcesPath||__dirname,'cua_node/bin/node.exe'),executable:path.join(process.resourcesPath||__dirname,'codex.exe'),safeStorage:require('./forge-secrets.cjs').systemCredentials(()=>require('electron').safeStorage),
     services:{canvas:store,todos,skills,memory:codexMemory,statistics,collaboration,remoteChat,confirmApi8,modelCatalog:(params,options)=>remoteChat.call('model/list',params,options),
-      agentCall:require('./collaboration-bridge.cjs').createConversationCall({states,contexts,directHistory,nativeCall:(state,method,params,options)=>nativeCall(state,method,params,{...options,hostConnection:true}),available:state=>!!state.bridge||typeof nativePredictionPolicy.connection?.sendAppServerRequest==='function'}),
+      agentCall:require('./collaboration-bridge.cjs').createConversationCall({states,contexts,directHistory,nativeCall:(state,method,params,options)=>nativeCall(state,method,params,{...options,hostConnection:true}),available:state=>!!state.bridge||typeof nativeHostConnection.connection?.sendAppServerRequest==='function'}),
       toolContext:value=>{if(!value.threadId)throw Error('插件工具缺少原生对话绑定');const binding=contexts.binding(value.threadId);if(!binding.cwd)throw Error('插件工具对话未绑定工作目录');const state=[...states.values()].find(item=>item.threadId===value.threadId);return {threadId:value.threadId,cwd:binding.cwd,...(state?{windowId:state.win.webContents.id,generation:state.api5Generation||0}:{})};},
       statisticsContext:async context=>{if(context.state)return informationContext({sender:context.state.win.webContents},context.state);if(context.source==='web')return informationSettings(context,(method,params)=>method==='thread/read'?remoteChat.request({method,params}):remoteChat.call(method,params));return context;},
       modelContext:async context=>{const value=await informationContext({sender:context.state.win.webContents},context.state);return {...context,model:value.model,provider:value.provider,effort:value.effort};}},
@@ -568,6 +607,6 @@ function install() {
     try { const result = applyFastModelSettings({ registry: forge.registry, sources: forge.modelSources.list() }); if (result.visibilityFallback) console.warn('[Forge models] 模型目录已变化，已恢复默认模型显示；请检查 Fast 与模型配置设置。'); }
     catch (error) { console.error('[Forge models]', error.message); }
   }
-  return { forge, states, store, todos, collaboration, contexts, skills, directHistory, predictions, nativePredictionPolicy, addMenu };
+  return { forge, states, store, todos, collaboration, contexts, skills, directHistory, predictions, nativeHostConnection, nativePredictionPolicy, addMenu };
 }
-module.exports = { install, attachNativePredictionPolicy, attachNativeRemoteApprovals, setActiveThread };
+module.exports = { install, attachNativeConnection, attachNativePredictionPolicy, attachNativeRemoteTitles, attachNativeRemoteApprovals, setActiveThread };

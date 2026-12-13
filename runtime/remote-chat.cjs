@@ -104,26 +104,52 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
   }
 }
 class RemoteChat {
-  constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
-    Object.assign(this, {defaultCwd, enabled, modelSources, maxEvents, maxBytes});
+  constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], hostConnection, maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
+    Object.assign(this, {defaultCwd, enabled, modelSources, hostConnection, maxEvents, maxBytes});
     this.connection = null; this.disposers = []; this.waiters = new Set(); this.sequence = 0;
-    this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.titleTasks = new Map(); this.reset();
+    this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.titleTasks = new Map();
+    this.approvalSubmissions = new Map();
+    this.reset();
   }
   reset({preserveTitles = false} = {}) {
     if (!preserveTitles) { this.titleTasks.clear(); this.titleEpoch = (this.titleEpoch || 0) + 1; }
-    this.webPlugins?.reset();
-    this.predictions?.reset();
+    this.approvalSnapshotError = null;
+    this.approvalSnapshotReady = false;
     this.epoch = crypto.randomUUID(); this.queue = []; this.bytes = 0; this.floor = this.sequence;
-    this.pending.clear(); this.claimed.clear(); this.wake();
+    this.pending.clear(); this.claimed.clear(); this.approvalSubmissions.clear(); this.wake();
+    this.webPlugins?.reset();
+    try { this.predictions?.reset(); }
+    catch (error) { this.connection?.logger?.warning('Forge remote prediction reset failed', {sensitive:{error}}); }
+  }
+  approvalStatus() {
+    if (!this.connected() || !this.approvalsAvailable || this.managers && !this.managerCurrent()) return {state: 'unavailable', reason: '原生人工审批通道尚未连接，请在桌面处理'};
+    if (this.approvalSnapshotError) return {state: 'degraded', reason: this.approvalSnapshotError};
+    if (this.approvalBridge && !this.approvalSnapshotReady) return {state: 'degraded', reason: '正在同步审批状态'};
+    return {state: 'ready', reason: null};
+  }
+  titleStatus() {
+    const ready = this.connected() && typeof this.titleService?.generateTitle === 'function' && !this.titleBridgeFailed
+      && typeof this.managerInstance?.resource?.control?.openForgeRemoteTitles === 'function'
+      && this.managerCurrent();
+    return {state: ready ? 'ready' : 'unavailable', reason: ready ? null : '原生标题服务尚未连接'};
   }
   wake() { for (const wake of [...this.waiters]) wake(); }
   connected() { return !!this.connection && (!this.connection.getConnectionState || this.connection.getConnectionState() === 'connected'); }
-  setTitleService(service) { this.titleService = service; }
+  managerCurrent(instance = this.managerInstance) {
+    return !!instance && (!instance.connection || this.connection === instance.connection)
+      && this.managers?.getCurrent('local') === instance;
+  }
+  setTitleService(service) {
+    this.titleService = service;
+    this.titleBridgeFailed = false;
+    this.titleTasks.clear();
+    this.titleEpoch++;
+  }
   async nameThread(record, input) {
     const {threadId, epoch, connection} = record, instance = this.managerInstance;
     const current = () => {
       record.check?.();
-      need(this.enabled() && this.connected() && this.titleEpoch === epoch && this.connection === connection && this.titleTasks.get(threadId) === record && instance && this.managers?.getCurrent('local') === instance, '标题任务已过期', 'STALE_CONNECTION');
+      need(this.enabled() && this.connected() && this.titleEpoch === epoch && this.connection === connection && this.titleTasks.get(threadId) === record && this.managerCurrent(instance), '标题任务已过期', 'STALE_CONNECTION');
       return true;
     };
     try {
@@ -131,8 +157,11 @@ class RemoteChat {
       const text = input.filter(item => item.type === 'text').map(item => item.text).join('\n').trim().slice(0, 2000);
       if (!text) return;
       const provisional = text.replace(/\s+/g, ' ').slice(0, 60).trim();
-      const bridge = await instance.resource.control.openForgeRemoteTitles();
+      let bridge;
+      try { bridge = await instance.resource.control.openForgeRemoteTitles(); }
+      catch (error) { current(); this.titleBridgeFailed = true; throw error; }
       current();
+      this.titleBridgeFailed = false;
       const prepared = await bridge.prepare({threadId,provisional},current);
       if (!prepared) return;
       current();
@@ -163,67 +192,155 @@ class RemoteChat {
     this.predictions?.reset();
     this.predictions = new (require('./remote-prediction.cjs').RemotePredictionViews)({host, available: () => this.enabled() && this.connected(), notify: (method, params) => this.push(method, params)});
   }
-  attachManagers(managers) {
+  ensureManagers(managers) {
+    if (!managers) return;
+    if (this.managers === managers && this.managerDispose) return;
     this.managerDispose?.();
     this.managers = managers;
-    const dispose = managers.subscribe('local', instance => this.bindManager(instance));
-    this.managerDispose = () => { dispose(); this.bindManager(null); this.managers = null; };
-    return {dispose: () => { this.managerDispose?.(); this.managerDispose = null; }};
+    const dispose = managers.subscribe('local', instance => this.onManagerChanged(instance));
+    this.managerDispose = () => { dispose(); this.onManagerChanged(null); this.managers = null; };
+    this.onManagerChanged(managers.getCurrent('local'));
   }
-  async bindManager(instance) {
-    const generation = this.managerGeneration = (this.managerGeneration || 0) + 1;
-    this.approvalLease?.[Symbol.dispose]?.(); this.approvalLease = null;
-    this.approvalBridge = null; this.managerInstance = instance; this.approvalsAvailable = false;
+  maybeDisposeManagers() {
+    if (!this.approvalsAttached && !this.titlesAttached) {
+      this.managerDispose?.();
+      this.managerDispose = null;
+    }
+  }
+  attachApprovals(managers) {
+    const wasAttached = this.approvalsAttached;
+    this.usesManagerApprovals = true;
+    if (!wasAttached && !this.approvalBridge) {
+      this.approvalsAvailable = false;
+      if ([...this.pending.values()].some(record => !record.managed)) this.reset();
+    }
+    this.approvalsAttached = true;
+    try { this.ensureManagers(managers); }
+    catch (error) { this.approvalsAttached = wasAttached; throw error; }
+    if (this.managerInstance && this.approvalBinding !== this.managerInstance) void this.bindApprovalManager(this.managerInstance);
+    return {dispose: () => {
+      this.approvalsAttached = false;
+      this.unbindApprovalManager();
+      this.maybeDisposeManagers();
+    }};
+  }
+  attachTitleService(managers, service) {
+    this.ensureManagers(managers);
+    this.titlesAttached = true;
+    this.setTitleService(service);
+    return {dispose: () => {
+      this.titlesAttached = false;
+      this.setTitleService(null);
+      this.maybeDisposeManagers();
+    }};
+  }
+  attachManagers(managers) {
+    return this.attachApprovals(managers);
+  }
+  onManagerChanged(instance) {
+    if ((instance || null) === (this.managerInstance || null)) return;
+    this.managerInstance = instance || null;
+    this.titleBridgeFailed = false;
     this.reset();
-    if (!instance) return;
-    const current = () => generation === this.managerGeneration && this.managers?.getCurrent('local') === instance;
+    this.unbindApprovalManager();
+    if (instance && this.approvalsAttached) void this.bindApprovalManager(instance);
+  }
+  unbindApprovalManager() {
+    this.managerGeneration = (this.managerGeneration || 0) + 1;
+    const lease = this.approvalLease;
+    this.approvalLease = null;
+    this.approvalBinding = null;
+    this.approvalBridge = null; this.approvalsAvailable = false;
+    this.approvalSnapshotReady = false;
+    for (const [id, record] of this.pending) if (record.managed) this.pending.delete(id);
+    this.push('approval/status', this.approvalStatus());
+    try { lease?.[Symbol.dispose]?.(); } catch (error) { this.connection?.logger?.warning('Forge approval lease disposal failed', {sensitive:{error}}); }
+  }
+  async bindApprovalManager(instance) {
+    const generation = this.managerGeneration = (this.managerGeneration || 0) + 1;
+    if (!instance || !this.approvalsAttached) return;
+    this.approvalBinding = instance;
+    const current = () => this.approvalsAttached && generation === this.managerGeneration && this.managers?.getCurrent('local') === instance;
     try {
       const bridge = await instance.resource.control.openForgeRemoteApprovals();
       if (!current()) return;
-      const subscription = await bridge.subscribe(requests => { if (current() && this.approvalBridge === bridge) this.syncApprovals(requests); });
+      const subscription = await bridge.subscribe(requests => {
+        if (current() && this.approvalBridge === bridge && this.connected() && this.managerCurrent(instance)) this.syncApprovals(requests);
+      });
       if (!current()) { subscription[Symbol.dispose]?.(); return; }
       this.approvalBridge = bridge; this.approvalLease = subscription; this.approvalsAvailable = true;
-      // A browser may have bootstrapped while this RPC subscription was opening.
-      // Signal its existing resync path, then restore all current native requests.
-      this.reset({preserveTitles:true});
-      await this.refreshApprovals();
-    } catch { if (current()) {
-      this.approvalLease?.[Symbol.dispose]?.(); this.approvalLease = null; this.approvalBridge = null;
-      this.approvalsAvailable = false; this.reset({preserveTitles:true});
-    } }
+      this.push('approval/status', this.approvalStatus());
+      void this.refreshApprovals();
+    } catch { if (current()) this.unbindApprovalManager(); }
   }
   syncApprovals(requests) {
+    this.approvalSnapshotRevision = (this.approvalSnapshotRevision || 0) + 1;
+    if (!Array.isArray(requests)) {
+      const reason = String(requests?.error?.message || '审批快照读取失败，请在桌面核对').slice(0, 500);
+      const changed = this.approvalSnapshotError !== reason;
+      this.approvalSnapshotError = reason;
+      if (changed) this.push('approval/status', this.approvalStatus());
+      return;
+    }
+    const recovered = !this.approvalSnapshotReady || !!this.approvalSnapshotError;
+    this.approvalSnapshotReady = true;
+    this.approvalSnapshotError = null;
     const live = new Set();
     for (const request of this.enabled() ? requests : []) {
-      if (!APPROVAL_METHODS.includes(request.method) || !request.params?.threadId) continue;
-      live.add(request.id);
-      if (this.pending.has(request.id)) continue;
-      const record = {...clone(request), epoch:this.epoch, managed:true};
+      if (typeof request?.id !== 'string' || !APPROVAL_METHODS.includes(request.method) || !request.params?.threadId) continue;
+      const id = crypto.createHmac('sha256', this.epoch).update(request.id).digest('hex');
+      live.add(id);
+      const current = this.pending.get(id);
+      if (current) {
+        if (request.outcome && request.outcome.state !== current.outcome?.state) {
+          current.outcome = request.outcome;
+          this.push('server/request', this.publicRequest(current));
+        }
+        continue;
+      }
+      const record = {...clone(request), id, bridgeId:request.id, epoch:this.epoch, managed:true};
       this.pending.set(record.id,record); this.push('server/request',this.publicRequest(record));
     }
     for (const [id,record] of this.pending) if (record.managed && !live.has(id)) {
       this.pending.delete(id); this.push('serverRequest/resolved',{threadId:record.params.threadId,requestId:id});
     }
+    if (recovered) this.push('approval/status', this.approvalStatus());
   }
-  async refreshApprovals({signal, check = () => {}} = {}) {
+  refreshApprovals() {
     const bridge = this.approvalBridge, epoch = this.epoch;
-    if (!bridge) return;
-    const snapshot = await cancellable(() => { check(); return bridge.snapshot(); },signal);
-    check(); signal?.throwIfAborted();
-    if (bridge === this.approvalBridge && epoch === this.epoch) this.syncApprovals(snapshot);
+    if (!bridge || !this.connected() || !this.managerCurrent()) return;
+    if (this.approvalRefresh?.bridge === bridge && this.approvalRefresh.epoch === epoch) return this.approvalRefresh.promise;
+    const revision = this.approvalSnapshotRevision;
+    const refresh = {bridge, epoch};
+    const current = () => bridge === this.approvalBridge && epoch === this.epoch
+      && revision === this.approvalSnapshotRevision && this.managerCurrent();
+    refresh.promise = cancellable(() => bridge.snapshot(), AbortSignal.timeout(5000))
+      .then(requests => { if (current()) this.syncApprovals(requests); })
+      .catch(error => { if (current()) this.syncApprovals({ok:false,error:{message:error?.message}}); })
+      .finally(() => { if (this.approvalRefresh === refresh) this.approvalRefresh = null; });
+    this.approvalRefresh = refresh;
+    return refresh.promise;
   }
   bind(connection) {
     if (connection === this.connection) return;
+    const hadConnection = !!this.connection;
     for (const dispose of this.disposers.splice(0)) dispose();
     this.connection = connection; this.approvalsAvailable = false; this.reset();
+    if (hadConnection && this.approvalsAttached) this.unbindApprovalManager();
     if (!connection) return;
-    this.disposers.push(connection.registerInternalNotificationHandler(event => this.observe(event)));
-    this.disposers.push(connection.registerInternalConnectionStateHandler(() => this.reset()));
-    this.disposers.push(connection.registerInternalAuthenticatedPrincipalChangeHandler(() => this.reset()));
+    if (!this.hostConnection) {
+      this.disposers.push(connection.registerInternalNotificationHandler(event => this.observe(event)));
+      this.disposers.push(connection.registerInternalConnectionStateHandler(() => this.connectionStateChanged()));
+      this.disposers.push(connection.registerInternalAuthenticatedPrincipalChangeHandler(() => this.principalChanged()));
+    }
     const service = this, dispatch = connection.dispatchServerRequest, respond = connection.handleClientResponse;
-    this.approvalsAvailable = this.managers
-      ? !!this.approvalBridge && this.managers.getCurrent('local') === this.managerInstance
-      : typeof dispatch === 'function' && typeof respond === 'function';
+    this.approvalsAvailable = this.approvalsAttached
+      ? !!this.approvalBridge && this.managerCurrent()
+      : this.usesManagerApprovals || this.managers || this.hostConnection && !this.hostConnection.legacyApprovals
+        ? false
+        : typeof dispatch === 'function' && typeof respond === 'function';
+    if (this.approvalBridge) void this.refreshApprovals();
+    else if (this.approvalsAttached && !this.approvalBinding && this.managerCurrent()) void this.bindApprovalManager(this.managerInstance);
     if (!this.approvalsAvailable || this.managers) return;
     // Observe only the dispatch AFTER internal/desktop request handlers. Do not
     // register an internal responder (that would steal native review requests).
@@ -258,7 +375,7 @@ class RemoteChat {
     });
   }
   capture(request) {
-    if (!this.enabled()) return null;
+    if (!this.enabled() || this.usesManagerApprovals || this.managers) return null;
     if (!APPROVAL_METHODS.includes(request.method) || !request.params?.threadId || request.params.mode === 'openai/userVerification') return null;
     if ([...this.pending.values()].some(item => item.nativeId === request.id)) return null;
     this.claimed.delete(request.id);
@@ -267,7 +384,22 @@ class RemoteChat {
     const record = {id: crypto.randomUUID(), nativeId: request.id, method: request.method, params, epoch: this.epoch};
     this.pending.set(record.id, record); return record;
   }
-  publicRequest(record) { return {id: record.id, method: record.method, params: record.params, ...record.remoteApproval ? {remoteApproval:record.remoteApproval} : {}}; }
+  connectionStateChanged() {
+    this.reset();
+    if (!this.approvalsAttached) return;
+    this.unbindApprovalManager();
+    if (this.connected() && this.managerCurrent()) void this.bindApprovalManager(this.managerInstance);
+  }
+  principalChanged() {
+    // The native registry confirms the authenticated manager after this event.
+    if (this.managerInstance) this.onManagerChanged(null);
+    else this.reset();
+  }
+  publicRequest(record) {
+    const outcome = this.approvalSubmissions.get(record.id) || record.outcome;
+    return {id: record.id, method: record.method, params: record.params,
+      ...(record.remoteApproval && {remoteApproval:record.remoteApproval}), ...(outcome && {outcome})};
+  }
   observe({method, params = {}}) {
     if (!/^(?:thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
     if (/^thread\/(?:closed|deleted|archived)$/.test(method) || method === 'thread/name/updated' && this.titleTasks.get(params.threadId)?.state !== 'writing') this.titleTasks.delete(params.threadId);
@@ -324,11 +456,12 @@ class RemoteChat {
     params = clone(params); validateRequest(method, params);
     need(!['threadId','parentThreadId','ancestorThreadId','attachedToThreadId'].some(key=>this.agentSessions?.hidden(params[key])), '此会话由插件工作区管理', 'PERMISSION_DENIED');
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
-    if (this.titleService && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
+    const titleEnabled = typeof this.titleService?.generateTitle === 'function' && this.managerCurrent();
+    if (titleEnabled && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
     if (['thread/name/set','thread/archive','thread/delete'].includes(method)) this.titleTasks.delete(params.threadId);
     const response = await this.call(method, params, options);
     const result = method==='thread/list'?this.agentSessions?.filterList(response)??response:response;
-    if (this.titleService && method === 'thread/start' && result.thread?.id && !result.thread.ephemeral && !result.thread.parentThreadId && !result.thread.forkedFromId) {
+    if (titleEnabled && method === 'thread/start' && result.thread?.id && !result.thread.ephemeral && !result.thread.parentThreadId && !result.thread.forkedFromId) {
       const threadId = result.thread.id;
       this.titleTasks.set(threadId,{threadId,epoch:this.titleEpoch,connection:this.connection,state:'pending'});
     }
@@ -345,7 +478,7 @@ class RemoteChat {
     return clone(result);
   }
   async bootstrap(options={}) {
-    await this.refreshApprovals(options);
+    void this.refreshApprovals();
     const defaults = {model: null, effort: null, serviceTier: null, cwd: this.defaultCwd()};
     if (this.connected()) {
       const result = await this.call('config/read', {includeLayers: false, cwd: defaults.cwd}, options);
@@ -354,32 +487,55 @@ class RemoteChat {
       defaults.effort = typeof config.model_reasoning_effort === 'string' ? config.model_reasoning_effort : null;
       defaults.serviceTier = typeof config.service_tier === 'string' ? config.service_tier : null;
     }
-    const available = this.connected() && this.approvalsAvailable;
-    return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus:{state:available ? 'ready' : 'unavailable',reason:available ? null : '原生人工审批通道尚未连接，请在桌面处理'},
+    const approvalStatus = this.approvalStatus();
+    const available = approvalStatus.state !== 'unavailable';
+    let promptPrediction = {version:1,state:'unavailable',reason:'预测桥尚未连接',maxChars:null,timeoutMs:null};
+    try { if (this.predictions) promptPrediction = this.predictions.status(); }
+    catch (error) { this.connection?.logger?.warning('Forge remote prediction status failed', {sensitive:{error}}); }
+    return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus, titleStatus: this.titleStatus(),
       desktopScreenshot:this.screenshotStatus(options.desktopScreenshotAllowed),
-      promptPrediction: this.predictions?.status() || {version:1,state:'unavailable',reason:'预测桥尚未连接',maxChars:null,timeoutMs:null}};
+      promptPrediction};
   }
   async respond({requestId, threadId, result, userConfirmed}, {signal, check = () => {}} = {}) {
     check(); signal?.throwIfAborted();
     const record = this.pending.get(requestId), connection = this.connection;
     need(record && record.params.threadId === threadId && record.epoch === this.epoch && this.connected(), '人工请求已过期或与聊天不匹配', 'STALE_REQUEST');
     if (record.managed) {
+      need(this.approvalStatus().state === 'ready', '审批状态待确认，请在桌面处理或等待同步恢复', 'APPROVAL_SNAPSHOT_UNAVAILABLE');
       need(userConfirmed === true, '需要用户逐次确认', 'PERMISSION_DENIED');
       need(record.remoteApproval?.supported, record.remoteApproval?.reason || '此请求需要在桌面完成', 'PERMISSION_DENIED');
-      need(!record.sending, '该请求已有回复正在发送', 'STALE_REQUEST');
+      need(!record.sending && !record.outcome && !this.approvalSubmissions.has(requestId), '审批已有提交，请在桌面端核对', 'APPROVAL_OUTCOME_UNKNOWN');
       const bridge = this.approvalBridge, epoch = this.epoch, instance = this.managerInstance;
+      const sameLifetime = () => bridge === this.approvalBridge && connection === this.connection && epoch === this.epoch
+        && this.connected() && this.managerCurrent(instance);
       const authorize = () => {
         check(); signal?.throwIfAborted();
-        need(this.enabled() && !record.retired && bridge && bridge === this.approvalBridge && connection === this.connection && epoch === this.epoch && this.connected() && this.managers?.getCurrent('local') === instance, '审批连接或授权已变化', 'STALE_CONNECTION');
+        need(this.enabled() && !record.retired && this.pending.get(requestId) === record && bridge && sameLifetime(), '审批连接或授权已变化', 'STALE_CONNECTION');
+        need(this.approvalStatus().state === 'ready', '审批快照不可用，请在桌面端核对', 'APPROVAL_SNAPSHOT_UNAVAILABLE');
         return true;
       };
       validateResponse(record,result,{nativeManager:true});
       record.sending = true;
       try {
-        const accepted = await cancellable(() => { authorize(); return bridge.respond({requestId,threadId,result:clone(result),userConfirmed:true},authorize); },signal);
+        const accepted = await cancellable(() => {
+          authorize();
+          return bridge.respond({requestId:record.bridgeId,threadId,result:clone(result),userConfirmed:true},authorize);
+        },signal);
+        need(sameLifetime(), '审批连接已变化，请在桌面端核对结果', 'APPROVAL_OUTCOME_UNKNOWN');
         need(accepted === true,'原生连接未接收该回复','STALE_REQUEST');
-        if (this.pending.get(requestId) === record) { this.pending.delete(requestId); this.push('serverRequest/resolved',{threadId,requestId}); }
+        this.approvalSubmissions.set(requestId, {state:'accepted'});
+        if (this.pending.get(requestId) === record) this.push('server/request',this.publicRequest(record));
+        void this.refreshApprovals();
         return {accepted:true};
+      } catch (error) {
+        if (!['PERMISSION_DENIED','INVALID_ARGUMENT','STALE_REQUEST','APPROVAL_SNAPSHOT_UNAVAILABLE'].includes(error.code)) {
+          if (sameLifetime()) {
+            this.approvalSubmissions.set(requestId, {state:'uncertain'});
+            if (this.pending.get(requestId) === record) this.push('server/request',this.publicRequest(record));
+          }
+          throw new ForgeError('APPROVAL_OUTCOME_UNKNOWN', error.message);
+        }
+        throw error;
       } finally { record.sending = false; }
     }
     validateResponse(record, result);
@@ -399,8 +555,17 @@ class RemoteChat {
     if (method === 'remoteChat.respond') return this.respond(args, options);
     if (method === 'remoteChat.bootstrap') return this.bootstrap(options);
     if (method === 'remoteChat.pending') {
-      const pending = () => clone({requests: [...this.pending.values()].map(item => this.publicRequest(item)), cursor: this.sequence, connectionEpoch: this.epoch});
-      return this.approvalBridge ? this.refreshApprovals(options).then(pending) : pending();
+      const {check = () => {}, signal} = options || {};
+      const pending = () => clone({
+        requests: [...this.pending.values()].map(item => this.publicRequest(item)),
+        cursor: this.sequence,
+        connectionEpoch: this.epoch,
+        authoritative: this.approvalStatus().state === 'ready',
+        approvalStatus: this.approvalStatus(),
+      });
+      check(); signal?.throwIfAborted();
+      const refreshed = this.refreshApprovals();
+      return refreshed ? cancellable(() => refreshed, signal).then(() => { check(); return pending(); }) : pending();
     }
     throw new ForgeError('METHOD_NOT_FOUND', '未知远程聊天方法');
   }

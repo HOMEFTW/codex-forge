@@ -11,6 +11,8 @@ const api8 = require('./forge-api8-contract.cjs');
 const { SLOTS, slotEntries, slotConfig } = require('./forge-slots.cjs');
 function installForge({ ipcMain, dialog, host, threadContext, nativeCall, nativeMessage, open, notify, states, collaboration, nexus, predictions, services = {}, nodePath, executable, safeStorage, onRegistryChange = () => {} }) {
   const config = json(fs.existsSync(path.join(__dirname,'forge.config.json'))?path.join(__dirname,'forge.config.json'):path.join(__dirname,'../forge.config.json'));
+  const installation = process.resourcesPath ? json(path.resolve(process.resourcesPath, '..', '..', 'forge-install.json'), {}) : null;
+  const degradedCapabilities = Array.isArray(installation?.degradedCapabilities) ? installation.degradedCapabilities : [];
   const root = process.env.CODEX_FORGE_HOME || path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'forge');
   const registry = new ForgeRegistry({ root, bundledRoot:fs.existsSync(path.join(__dirname,'plugins'))?path.join(__dirname,'plugins'):path.join(__dirname,'../plugins'), versions: { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion } });
   const modelSources = new (require('./model-sources.cjs').ModelSources)({root,credentials:require('./model-sources.cjs').sourceCredentials()});
@@ -45,7 +47,7 @@ function installForge({ ipcMain, dialog, host, threadContext, nativeCall, native
   function snapshot(event, state) {
     const result = registry.list();
     const context = publicContext(event, state);
-    return { ...result,contextPlugins:result.plugins.filter(require('./forge-api5-contract.cjs').canReadContext).map(plugin=>plugin.id),api5:api5?.uiSnapshot({...context,windowId:state.win.webContents?.id}),marketSources:api5?.market.sources(),backends:api5?[...api5.backends.workers.keys()]:[],prediction: predictions?.snapshot(state), pluginUpdates:Object.fromEntries(pluginPlans), pendingUpdates:pluginUpdates.pendingUpdates(registry), pluginUpdateResults:updateResults, context, dynamic: [...dynamic.values()].filter(x => registry.status(x.pluginId).enabled), settingsPlugin: state.settingsPlugin || null, output: context.threadId ? (output[context.threadId] || []) : [], config: { githubRepository: config.githubRepository, channel: config.channel }, dsh: dsh.snapshot(), slots: { ...slotEntries(registry), config: slotConfig() }, update: currentUpdate };
+    return { ...result,degradedCapabilities,contextPlugins:result.plugins.filter(require('./forge-api5-contract.cjs').canReadContext).map(plugin=>plugin.id),api5:api5?.uiSnapshot({...context,windowId:state.win.webContents?.id}),marketSources:api5?.market.sources(),backends:api5?[...api5.backends.workers.keys()]:[],prediction: predictions?.snapshot(state), pluginUpdates:Object.fromEntries(pluginPlans), pendingUpdates:pluginUpdates.pendingUpdates(registry), pluginUpdateResults:updateResults, context, dynamic: [...dynamic.values()].filter(x => registry.status(x.pluginId).enabled), settingsPlugin: state.settingsPlugin || null, output: context.threadId ? (output[context.threadId] || []) : [], config: { githubRepository: config.githubRepository, channel: config.channel }, dsh: dsh.snapshot(), slots: { ...slotEntries(registry), config: slotConfig() }, update: currentUpdate };
   }
   function panel(id, viewId) {
     const entry = registry.permission(id, 'panels'), view = entry.manifest.contributes?.panels?.find(v => v.id === viewId);

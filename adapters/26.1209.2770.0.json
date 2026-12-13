@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "forgeVersion": "0.10.4",
+  "forgeVersion": "0.10.7",
   "apiVersion": 8,
   "codexVersion": "26.1209.2770.0",
   "codexBuildVersion": "26.1209.22210",
@@ -241,5 +241,69 @@
   "nativeApprovalRouter": {
     "member": ".vite/build/app-server-host-240-bac09b5c385af3c9.js",
     "sha256": "a45455a39dfa554c49fd3ada6d2eb42d994f896567b53c54ba18f3e8b05db6e1"
+  },
+  "patchFeatures": {
+    "core": {
+      "required": true,
+      "description": "核心宿主引导、Preload、网络启动、设置页与原生标签页接入；渲染分块由 rspackModules 锁定",
+      "modules": [
+        ".vite/build/early-bootstrap.js",
+        ".vite/build/preload.js",
+        "package.json",
+        ".vite/build/early-bootstrap-868-c7d409e86af173dd.js",
+        ".vite/build/early-bootstrap-687-a78bb11d9e37aa42.js",
+        ".vite/build/app-server-host.js",
+        "webview.asar",
+        "webview/index.html",
+        "resources/cua_node/bin/node_modules/@oai/cua/dist/lib/js/oai_js_cua/src/tinysky_alt/globals.js"
+      ]
+    },
+    "nativeConnection": {
+      "required": true,
+      "description": "主进程原生连接订阅、活动线程跟踪与通知分发",
+      "modules": [
+        ".vite/build/early-bootstrap-916-5ea20aa309c77d7b.js"
+      ]
+    },
+    "remoteApprovals": {
+      "required": true,
+      "description": "远程网页人工审批桥与审批路由授权守卫",
+      "modules": [
+        ".vite/build/app-server-host.js",
+        ".vite/build/app-server-host-240-bac09b5c385af3c9.js",
+        ".vite/build/early-bootstrap-916-5ea20aa309c77d7b.js"
+      ]
+    },
+    "remoteTitles": {
+      "required": true,
+      "description": "远程新会话自动命名与标题持久化桥",
+      "modules": [
+        ".vite/build/early-bootstrap-868-c7d409e86af173dd.js",
+        ".vite/build/app-server-host.js",
+        ".vite/build/early-bootstrap-916-5ea20aa309c77d7b.js"
+      ]
+    },
+    "modelSources": {
+      "required": true,
+      "description": "多模型来源配置注入与请求重写",
+      "modules": [
+        ".vite/build/early-bootstrap-687-a78bb11d9e37aa42.js",
+        ".vite/build/app-server-host.js"
+      ]
+    },
+    "threadContexts": {
+      "required": true,
+      "description": "原生会话上下文绑定与目录追踪",
+      "modules": [
+        ".vite/build/app-server-host.js"
+      ]
+    },
+    "promptPrediction": {
+      "required": true,
+      "description": "原生预测设置读取与账号 Pro 策略判定",
+      "modules": [
+        ".vite/build/early-bootstrap-916-5ea20aa309c77d7b.js"
+      ]
+    }
   }
 }

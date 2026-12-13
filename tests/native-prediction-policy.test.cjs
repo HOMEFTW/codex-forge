@@ -1,5 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),vm=require('node:vm');
 const {NativePredictionPolicy,KEY}=require('../runtime/native-prediction-policy.cjs');
+const {NativeHostConnection}=require('../runtime/native-host-connection.cjs');
 const {PromptPredictionHost}=require('../runtime/prompt-prediction-host.cjs');
 const tick=()=>new Promise(r=>setImmediate(r));
 function setup(t,{account={type:'chatgpt',planType:'pro'},nativeEnabled=true,requiresOpenaiAuth=true}={}){
@@ -13,8 +14,10 @@ function setup(t,{account={type:'chatgpt',planType:'pro'},nativeEnabled=true,req
  host=new PromptPredictionHost({states:new Map([[1,state]]),settings:()=>({enabled:pluginEnabled,prompt:'下一步',maxChars:320,timeoutSeconds:30}),nativeStatus:()=>policy.snapshot(),notify:(_state,value)=>events.push(value),
   call:async()=>({thread:{id:'A'},model:'gpt-6-astra',modelProvider:'fixture',initialTurnsPage:{data:[{id:host.latest.get('A').turnId,status:'completed',items:[{type:'agentMessage',text:'已完成检查。'}]}]}}),
   sample:options=>new Promise((resolve,reject)=>{calls.push({options,resolve});options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});})});
- policy.attach({settings,connections:registry,hostId:'local'});
- t.after(()=>{policy.dispose();host.stop();});
+ const hostConnection=new NativeHostConnection();
+ hostConnection.attach({connections:registry,hostId:'local'});
+ policy.attach({settings,hostConnection});
+ t.after(()=>{policy.dispose();hostConnection.dispose();host.stop();});
  return {policy,host,state,calls,events,settings,registry,connection,get reads(){return reads;},complete:id=>host.observe(state,'turn/completed',{threadId:'A',turn:{id,status:'completed'}}),snapshot:()=>host.snapshot(state),request:action=>host.request(state,{...host.snapshot(state),action,expectedText:''}),setNative:value=>{nativeEnabled=value;for(const fn of settingsListeners)fn();},setAccount:(value,requires=true)=>{account=value;requiresOpenaiAuth=requires;for(const fn of principals)fn({});},setEnabled:value=>{pluginEnabled=value;host.refresh();},setRead:fn=>{read=fn;},notify:(method,params)=>{for(const fn of notifications)fn({method,params});}};
 }
 for(const planType of ['pro','prolite','promax'])test(`native ${planType} on blocks all samples without DOM decoration, and off restores one observed opportunity`,async t=>{
@@ -82,4 +85,37 @@ for(const nativeEnabled of [true,false])test(`unchanged native preference notifi
 for(const [label,version] of [['nov12','26.1106.6628.0'],['nov16','26.1111.2228.0']])test(label+' policy injects the new trusted settings and connection symbols',async()=>{
  const f=require('./fixtures/native-prediction-policy-'+label+'.json'),a=require('../adapters/'+version+'.json');assert.equal(a.nativePredictionPolicy.sha256,f.moduleSHA256);assert.equal(a.nativePredictionPolicy.member,f.member);
  const source='// '+f.settingSource+' '+f.controllerGuard+'\nthis.disposables.add(this.cumberbatchController);';const spec={...a.nativePredictionPolicy,sha256:crypto.createHash('sha256').update(source).digest('hex')};const {patchNativePredictionPolicy}=await import('../scripts/native-nov09-main.mjs');const patched=patchNativePredictionPolicy(source,source,spec);let received;const settings={},connections={};vm.runInNewContext(patched,{e:{settingsStore:settings},[f.hostSymbol]:{n:'local'},process:{resourcesPath:'fixture'},require:name=>name==='node:path'?require('node:path'):{attachNativePredictionPolicy:value=>{received=value;}},disposables:{add(){}},cumberbatchController:{},appServerConnectionRegistry:connections});assert.equal(received.settings,settings);assert.equal(received.connections,connections);assert.equal(received.hostId,'local');assert.throws(()=>patchNativePredictionPolicy(source+'drift',source,spec),/module changed/);
+});
+
+test('NativeHostConnection delivers connections and notifications independently of NativePredictionPolicy', async t => {
+  const hostConn = new NativeHostConnection();
+  t.after(() => hostConn.dispose());
+  const notifications = new Set(), receivedConn = [], receivedEvents = [];
+  const connection = {
+    sendAppServerRequest: async () => ({ok: true}),
+    registerInternalNotificationHandler: fn => { notifications.add(fn); return () => notifications.delete(fn); },
+    registerInternalAuthenticatedPrincipalChangeHandler: () => () => {},
+    registerInternalConnectionStateHandler: () => () => {},
+  };
+  let regListener;
+  const registry = {
+    getMaybeConnection: () => connection,
+    subscribe: fn => { regListener = fn; return () => {}; },
+  };
+  hostConn.onConnection(c => receivedConn.push(c));
+  hostConn.onNotification(e => receivedEvents.push(e));
+  // One throwing listener must not break other notification observers
+  hostConn.onNotification(() => { throw Error('prediction observer failed'); });
+  const statsEvents = [];
+  hostConn.onNotification(e => statsEvents.push(e.method));
+  // Notice NativePredictionPolicy is NOT attached at all!
+  hostConn.attach({connections: registry, hostId: 'local'});
+  assert.equal(hostConn.connection, connection);
+  assert.equal(receivedConn.at(-1), connection);
+  for (const fn of notifications) fn({method: 'turn/completed', params: {threadId: 'T1'}});
+  assert.equal(receivedEvents.length, 1);
+  assert.deepEqual(statsEvents, ['turn/completed']);
+  regListener({hostId: 'local', type: 'removed', connection});
+  assert.equal(hostConn.connection, null);
+  assert.equal(receivedConn.at(-1), null);
 });

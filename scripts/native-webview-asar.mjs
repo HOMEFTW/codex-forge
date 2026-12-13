@@ -6,7 +6,8 @@ const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 
 // Newer official builds pin the renderer archive separately from app.asar.
 export function patchWebviewAsar(base, adapter, extension, uiFiles) {
-  assert.equal(hash(base), adapter.baseWebviewASARSHA256, 'Webview ASAR digest changed');
+  const label = (member, reason) => `[Codex ${adapter.codexVersion || adapter.patchSet || 'unknown'}] [core.webview] [${member}] ${reason}`;
+  assert.equal(hash(base), adapter.baseWebviewASARSHA256, label(adapter.webviewArchive || 'webview.asar', 'Webview ASAR digest changed'));
   const oldJSON = base.subarray(16, 16 + base.readUInt32LE(12));
   const header = JSON.parse(oldJSON), bodyOffset = 8 + base.readUInt32LE(4);
   const entries = [], buffers = [], modifications = [];
@@ -29,13 +30,22 @@ export function patchWebviewAsar(base, adapter, extension, uiFiles) {
   for (const {member,entry,offset} of entries) {
     const original = base.subarray(bodyOffset+offset,bodyOffset+offset+entry.size);
     let changed = original;
-    if (member === 'webview/index.html') changed=Buffer.from(patchRspackIndex(original.toString()));
-    else if (members.has(member)) changed=Buffer.from(patchRspackMember(original.toString(),member,adapter.rspackModules,extension,adapter.patchSet));
+    try {
+      if (member === 'webview/index.html') changed=Buffer.from(patchRspackIndex(original.toString()));
+      else if (members.has(member)) changed=Buffer.from(patchRspackMember(original.toString(),member,adapter.rspackModules,extension,adapter.patchSet));
+    } catch (error) {
+      throw new Error(label(member, error.message || String(error)), { cause: error });
+    }
     if (!changed.equals(original)) modifications.push({archive:'webview.asar',member,beforeSHA256:hash(original),afterSHA256:hash(changed),sizeBefore:original.length,sizeAfter:changed.length});
     append(member,entry,changed);
   }
-  assert.deepEqual(modifications.map(item=>item.member).sort(),['webview/index.html',...members].sort(),'Webview patch member set changed');
-  assert(header.files.webview?.files && !header.files.webview.files['fast-canvas'],'Unexpected Forge renderer directory');
+  const modified = new Set(modifications.map(item=>item.member));
+  for (const member of new Set(['webview/index.html', ...members])) {
+    assert(modified.has(member), label(member, 'Webview patch member set changed (missing patch)'));
+  }
+  assert.equal(modifications.length, new Set(['webview/index.html', ...members]).size,
+    label(adapter.webviewArchive || 'webview.asar', 'Webview patch member set changed'));
+  assert(header.files.webview?.files && !header.files.webview.files['fast-canvas'], label('webview/fast-canvas', 'Unexpected Forge renderer directory'));
   const ui={files:{}};header.files.webview.files['fast-canvas']=ui;
   for (const {name,bytes} of uiFiles) {
     assert(name && !/[\\/]/.test(name) && name!=='.' && name!=='..','Invalid UI filename');

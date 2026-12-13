@@ -25,7 +25,7 @@ function open({manager, router, assertCurrent, lease}) {
   }
   function snapshot() {
     assertCurrent();
-    const context = manager.getApprovalActionContext(), seen = new Set(), requests = [];
+    const context = manager.getApprovalActionContext(), requests = [];
     for (const [nativeId, admission] of router.requests) {
       if (!APPROVAL_METHODS.includes(admission.method) || !admission.threadId || admission.admission == null) continue;
       const request = context.getConversationRequests(admission.threadId).find(item => item.id === nativeId && item.method === admission.method);
@@ -34,20 +34,28 @@ function open({manager, router, assertCurrent, lease}) {
       if (!record || record.admission !== admission || record.request !== request) {
         record = {id:crypto.randomUUID(),nativeId,admission,request}; records.set(nativeId,record);
       }
-      seen.add(nativeId);
-      try { requests.push(jsonValue({id:record.id,method:request.method,params:request.params,remoteApproval:support(request,context)}, 128 * 1024)); } catch { /* Oversized forms remain on the desktop. */ }
+      const remoteApproval = support(request, context);
+      try {
+        requests.push(jsonValue({id:record.id,method:request.method,params:request.params,remoteApproval,
+          ...(record.outcome && {outcome:{state:record.outcome}})}, 128 * 1024));
+      } catch { /* Oversized or non-serializable forms remain on the desktop. */ }
       if (requests.length >= 256) break;
     }
-    for (const [id, record] of records) if (!seen.has(id) && !record.sending) records.delete(id);
+    for (const [id, record] of records) {
+      if (!record.sending && (router.requests.get(id) !== record.admission || retired.has(record.request))) records.delete(id);
+    }
     return requests;
+  }
+  const snapshotError = error => ({ok:false,error:{code:'SNAPSHOT_FAILED',message:String(error?.message || '审批快照读取失败').slice(0, 500)}});
+  function publish(value) {
+    for (const listener of listeners) Promise.resolve().then(() => listener(value)).catch(() => {});
   }
   function changed() {
     if (scheduled || !listeners.size) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
-      let value; try { value = snapshot(); } catch { value = []; }
-      for (const listener of listeners) Promise.resolve().then(() => listener(value)).catch(() => {});
+      try { publish(snapshot()); } catch (error) { publish(snapshotError(error)); }
     });
   }
   const originalSend = router.sendResponse;
@@ -64,15 +72,28 @@ function open({manager, router, assertCurrent, lease}) {
     subscribe(listener) {
       assertCurrent();
       const subscription = lease.subscribe(listener, notify => {
+        const events = manager.events, cleanups = [];
+        // 26.1209 moved approval and turn listeners to named events.
+        const listen = (name, callback) => {
+          const event = events[name];
+          cleanups.push(typeof event?.subscribe === 'function' ? event.subscribe(callback)
+            : events['add'+name[0].toUpperCase()+name.slice(1)+'Listener'](callback));
+        };
+        const dispose = () => { listeners.delete(notify); for (const unsubscribe of cleanups) unsubscribe(); };
+        try {
+          for (const name of ['approvalRequest','mcpElicitationRequest','userInputRequest','approvalResolved']) listen(name, changed);
+          cleanups.push(events.addConversationRemovedListener(changed));
+          listen('turnCompleted', ({conversationId,turnId}) => {
+            try {
+              for (const request of manager.getApprovalActionContext().getConversationRequests(conversationId)) if (request.params.turnId === turnId) retired.add(request);
+            } catch (error) { publish(snapshotError(error)); return; }
+            changed();
+          });
+          cleanups.push(events.addNotificationCallback('serverRequest/resolved',changed));
+        } catch (error) { dispose(); throw error; }
         listeners.add(notify);
-        const events = manager.events;
-        const cleanups = ['addApprovalRequestListener','addMcpElicitationRequestListener','addUserInputRequestListener','addApprovalResolvedListener','addConversationRemovedListener'].map(name => events[name](changed));
-        cleanups.push(events.addTurnCompletedListener(({conversationId,turnId}) => {
-          for (const request of manager.getApprovalActionContext().getConversationRequests(conversationId)) if (request.params.turnId === turnId) retired.add(request);
-          changed();
-        }), events.addNotificationCallback('serverRequest/resolved',changed));
         changed();
-        return () => { listeners.delete(notify); for (const dispose of cleanups) dispose(); };
+        return dispose;
       });
       return typeof subscription === 'function' ? new lease(subscription) : subscription;
     },
@@ -83,20 +104,28 @@ function open({manager, router, assertCurrent, lease}) {
       snapshot();
       const record = [...records.values()].find(item => item.id === requestId);
       need(record && record.request.params.threadId === threadId && current(record) && !record.sending && !record.admission.sending, '人工请求已过期或与聊天不匹配');
+      need(!record.outcome, '审批已有提交，请在桌面端核对', 'APPROVAL_OUTCOME_UNKNOWN');
       const context = manager.getApprovalActionContext();
       need(context.getConversationRequests(threadId).includes(record.request), '原生审批已被处理');
       const supported = support(record.request,context);
       need(supported.supported,supported.reason,'PERMISSION_DENIED');
       validateResponse(record.request,result,{nativeManager:true});
       record.sending = true;
-      const call = {record, authorize:async () => { need(current(record),'原生审批已过期'); need(await authorize() === true,'调用方授权已撤销','PERMISSION_DENIED'); need(current(record),'原生审批已过期'); return true; }};
+      const check = async () => {
+        need(current(record), '原生审批已过期');
+        need(await authorize() === true, '调用方授权已撤销', 'PERMISSION_DENIED');
+        need(current(record), '原生审批已过期');
+        return true;
+      };
+      let sendAuthorized = false;
+      const call = {record, authorize:async () => { await check(); sendAuthorized = true; return true; }};
       const effects = [], originalContext = manager.getApprovalActionContext;
       const deferredContext = {...context};
       for (const name of ['approvalResolved','removeConversationRequest','applyUserInputResponse','applyMcpServerElicitationResponse','discardMcpServerElicitation','applyPermissionsRequestApprovalResponse']) {
         deferredContext[name] = (...args) => effects.push(() => context[name](...args));
       }
       try {
-        await call.authorize();
+        await check();
         // Public actions synchronously dispatch through router.sendResponse.
         // The native admission guard and authorizer still run at actual send.
         invocation = call;
@@ -119,7 +148,12 @@ function open({manager, router, assertCurrent, lease}) {
         need(call.delivery && await call.delivery === true,'原生连接未接收该回复');
         assertCurrent();
         for (const effect of effects) effect();
+        record.outcome = 'accepted';
         return true;
+      } catch (error) {
+        if (!sendAuthorized) throw error;
+        record.outcome = 'uncertain';
+        throw new ForgeError('APPROVAL_OUTCOME_UNKNOWN', '审批结果待确认，请在桌面端核对');
       } finally { record.sending = false; changed(); }
     },
   };

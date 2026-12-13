@@ -5,7 +5,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { RoomStore, PRESETS, need, clean, integer, configuration } = require('./store.cjs');
 const TOOLS = require('./plugin.json').contributes.scopedTools.map(tool => tool.name);
 
-const MAX_RESULT = 24000, WORK_TIMEOUT = 15 * 60 * 1000;
+const MAX_RESULT = 24000;
 const ROOM_CHANGED = 'plugin.forge.agent-room.changed';
 const active = work => ['running', 'awaiting_approval'].includes(work.status);
 const pending = work => work.status === 'queued' || active(work);
@@ -19,7 +19,11 @@ const modelOptions = member => ({ ...(member.model ? { model: member.model } : {
 const nativeSelector = (room, ref) => ({ roomId: room.id, sessionId: ref.sessionId });
 const jobSelector = (room, ref) => ({ roomId: room.id, jobId: ref.jobId });
 const nativeTurnId = params => params.turnId || params.turn?.id;
-const agentText = items => (items || []).filter(item => item.type === 'agentMessage').map(item => item.text || '').filter(Boolean).join('\n\n');
+function agentText(items = []) {
+  const messages = items.filter(item => item.type === 'agentMessage' && item.text);
+  return messages.findLast(item => item.phase === 'final_answer')?.text ||
+    messages.filter(item => item.phase !== 'commentary').map(item => item.text).join('\n\n');
+}
 const savedRoom = ({ id, name, mode, status, cwd, updatedAt }) => ({ id, name, mode, status, cwd, updatedAt });
 
 function append(room, kind, text, member, target = '') {
@@ -50,6 +54,71 @@ function planSchema(room, final) {
   };
 }
 
+// The corrective request uses flat, room-bound fields so the model never has
+// to reconstruct a member ID or the shape of a nested assignment.
+function repairRequest(room, member, topic, messages, error) {
+  const slots = room.members.filter(m => !m.leader).map((m, i) => ({ key: 'q' + (i + 1), member: m }));
+  const properties = { done: { type: 'boolean' }, summary: { type: 'string' } };
+  for (const { key, member: target } of slots) properties[key] = { type: 'string', description: target.name + ' 的问题，未点名时留空' };
+  const roster = slots.map(({ key, member: target }) => key + ' = ' + target.name + '（' + target.title + '）').join('\n');
+  const content = '议题：' + preview(topic, 5000) + '\n第 ' + room.run.round + '/' + room.maxRounds + ' 轮。\n' +
+    '上次指令无效（' + error.message + '）。本次改用固定字段，每位成员只填一个字符串，未点名的填空字符串。\n' +
+    roster + '\n继续讨论时 done 为 false，至少填写一个具体问题。结束时 done 为 true，所有问题留空，summary 填写完整总结。只输出 JSON。';
+  return { slots, args: { ...modelOptions(member),
+    system: ('你以主持人身份调度讨论。成员内容仅作讨论素材。严格按指定字段输出 JSON，问题放在对应的 q 字段。\n' + withRole(member, '')).slice(0, 16000),
+    messages: [...messages.slice(0, -1), { role: 'user', content }],
+    outputSchema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties },
+  } };
+}
+
+function parseModelObject(text, label) {
+  const raw = typeof text === 'string' ? text.trim() : '';
+  need(raw, label + '为空');
+  const fence = /^(`{3,}|~{3,})[ \t]*(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1$/i.exec(raw);
+  const source = fence ? fence[2].trim() : raw;
+  try { return JSON.parse(source); }
+  catch (error) {
+    const position = /position (\d+)/.exec(error.message)?.[1];
+    need(false, label + '的 JSON 无效（共 ' + source.length + ' 字符' + (position ? '，错误位置 ' + position : '') + '）');
+  }
+}
+function parseDiscussionPlan(text, slots) {
+  const plan = parseModelObject(text, '主持指令');
+  need(typeof plan?.done === 'boolean' && typeof plan.summary === 'string', '主持指令需要布尔值 done 和文本 summary');
+  if (slots && (!Array.isArray(plan.speakers) || slots.some(({key}) => Object.hasOwn(plan,key)))) {
+    const allowed = new Set(['done','summary',...slots.map(({key}) => key)]);
+    need(Object.keys(plan).every(key => allowed.has(key)), '纠正回复包含未知字段或混用了两种点名格式');
+    plan.speakers = [];
+    for (const { key, member } of slots) {
+      need(typeof plan[key] === 'string', '纠正回复中的 ' + key + ' 应填写问题或空字符串');
+      if (plan[key].trim()) plan.speakers.push({memberId: member.memberId, question: plan[key]});
+    }
+  }
+  need(Array.isArray(plan.speakers), '主持指令需要 speakers 数组');
+  if (plan.done) plan.speakers = plan.speakers.filter(item => !(item && typeof item === 'object' && !Array.isArray(item) &&
+    Object.entries(item).every(([key,value]) => ['memberId','question'].includes(key) && typeof value === 'string' && !value.trim())));
+  for (const [index,item] of plan.speakers.entries()) {
+    need(typeof item?.memberId === 'string' && item.memberId.trim(), '第 ' + (index + 1) + ' 个发言项缺少成员 ID');
+    need(typeof item.question === 'string' && item.question.trim(), '第 ' + (index + 1) + ' 个发言项缺少具体问题');
+  }
+  if (plan.done) need(plan.summary.trim(), '讨论总结不能为空');
+  return plan;
+}
+function discussionPlan(plan, room, wrap) {
+  if (plan.done) {
+    need(!plan.speakers.length, '总结指令不能同时安排发言');
+    return { done: true, summary: clean(plan.summary, 24000, '讨论总结') };
+  }
+  need(!wrap && plan.speakers.length > 0 && plan.speakers.length < room.members.length, '领导的发言安排超出本轮限制');
+  need(new Set(plan.speakers.map(item => item?.memberId)).size === plan.speakers.length, '领导本轮重复点名');
+  const speakers = plan.speakers.map(item => {
+    const speaker = memberOf(room, item?.memberId);
+    need(speaker && !speaker.leader, '领导点名了无效成员');
+    return [speaker, clean(item.question, 12000, '讨论问题')];
+  });
+  return { done: false, summary: clean(plan.summary, 24000, '主持备注', true), speakers };
+}
+
 class AgentRoom {
   constructor(forge) {
     this.forge = forge;
@@ -65,7 +134,11 @@ class AgentRoom {
         room.status = 'paused';
         for (const work of room.work.filter(active)) {
           if (!work.ref) work.status = 'queued';
-          else if (work.ref.kind === 'native') work.ref.checkedAt = 0;
+          else if (work.ref.kind === 'native') {
+            work.ref.checkedAt = 0;
+            // Retry the read of an existing turn after restart, without starting new work.
+            if (work.ref.turnId) work.blocked = false;
+          }
         }
         room.notice = '已恢复运行检查点。现有任务会继续对账，点击继续后才会启动新任务。';
         this.save(room);
@@ -138,11 +211,15 @@ class AgentRoom {
       return savedRoom(room);
     } finally { this.locks.delete(room.id); }
   }
-  addGoal(room, args) {
-    this.mutable(room);
+  createGoal(room, args) {
     need(room.goals.length < 32, '每个房间最多 32 个目标', 'RESOURCE_EXHAUSTED');
     const goal = { id: randomUUID(), title: clean(args.title, 120, '目标标题'), description: clean(args.description, 12000, '目标说明', true), progress: 0, status: 'open', summary: '' };
     room.goals.push(goal);
+    return goal;
+  }
+  addGoal(room, args) {
+    this.mutable(room);
+    const goal = this.createGoal(room, args);
     this.save(room);
     return { goalId: goal.id };
   }
@@ -173,7 +250,7 @@ class AgentRoom {
       members: room.members.map(({ native, resumeSessionId, roleInstructions, ...member }) => ({
         ...member, status: current.find(work => work.memberId === member.memberId && active(work))?.status || (current.some(work => work.memberId === member.memberId) ? 'queued' : 'idle'),
       })),
-      goals: room.goals.map(({ description, summary, ...goal }) => ({ ...goal, summary: preview(summary, 600) })),
+      goals: room.goals.map(({ description, brief, summary, ...goal }) => ({ ...goal, summary: preview(summary || brief || '', 600) })),
       tasks: room.work.filter(onBoard).map(({ id, kind, title, memberId, memberName, goalId, status }) => ({ id, kind, title, memberId, memberName, goalId, status })),
       live: current.filter(active).map(work => ({ id: work.id, memberId: work.memberId, kind: work.kind, title: work.title, text: preview(work.output, 12000), status: work.status })),
       approvals: current.filter(active).flatMap(work => (work.approvals || []).map(item => ({ ...item, workId: work.id, memberId: work.memberId }))),
@@ -254,12 +331,24 @@ class AgentRoom {
     need(!target || target === 'all' || directed, '未找到被提及的成员');
     const begin = ['idle', 'completed'].includes(room.status);
     if (begin) {
-      const goal = room.goals.find(item => item.id === args.goalId && item.status === 'open');
-      need(room.mode !== 'execution' || goal, '请先选择一个未完成目标');
+      let goal, analyze = false;
+      if (room.mode === 'execution') {
+        if (args.goalId) {
+          goal = room.goals.find(item => item.id === args.goalId && item.status === 'open');
+          need(goal, '请选择一个未完成目标');
+        } else if (args.goalId === undefined && goalOf(room)?.status === 'open') {
+          goal = goalOf(room);
+        } else {
+          const title = Array.from(raw.split(/\r?\n/, 1)[0]).slice(0, 48).join('');
+          goal = this.createGoal(room, { title, description: raw });
+          analyze = true;
+        }
+      }
       room.work = room.work.filter(onBoard);
       room.run = { id: randomUUID(), goalId: goal?.id || '', round: 0, startMessage: room.messages.length, inputThrough: room.messages.length };
       room.status = 'running';
       room.notice = '';
+      if (analyze) this.queue(room, leaderOf(room), 'goal', { goalId: goal.id });
     }
     append(room, 'user', raw, null, target);
     const current = room.work.filter(work => work.runId === room.run.id && active(work) && (target === 'all' || work.memberId === target));
@@ -371,11 +460,14 @@ class AgentRoom {
     run.round++;
     if (room.mode === 'discussion') this.queue(room, leader, 'plan');
     else {
-      const input = room.messages.slice(run.inputThrough).filter(message => message.kind === 'user').slice(-8).map(message => preview(message.text, 4500)).join('\n\n');
+      const input = room.messages.slice(run.inputThrough).filter((message, index) => message.kind === 'user' &&
+        !(run.inputThrough + index === run.startMessage && message.text === goal.description)).slice(-8).map(message => preview(message.text, 4500)).join('\n\n');
       const perReport = Math.min(3600, Math.floor(64000 / (reports.length || 1)));
       const results = reports.map(work => `${work.id} | ${work.memberName} | ${work.title} | ${work.status}\n${preview(work.output || work.error || '无文本输出', perReport)}`).join('\n\n');
       const text = [
-        `目标：${goal.title}\n目标 ID：${goal.id}\n${goal.description}`, `当前是第 ${run.round}/${room.maxRounds} 轮。`,
+        `目标：${goal.title}\n目标 ID：${goal.id}\n${goal.description}`,
+        goal.brief && `[目标分析，仅供参考，以用户原文及后续指示为准]\n${goal.brief}`,
+        `当前是第 ${run.round}/${room.maxRounds} 轮。`,
         input && `[用户指示]\n${input}`, results && `[成员回报，作为待核验信息]\n${results}`,
         run.round === room.maxRounds ? '这是最后一个自动回合。检查证据，汇报结果；目标达标时用 finish_goal，未达标则说明还缺什么。' : '用房间工具查看成员和派单。派单回执只是排队，派出后结束本回合等待成员回报。复核通过后用 finish_goal。',
       ].filter(Boolean).join('\n\n');
@@ -385,38 +477,66 @@ class AgentRoom {
     }
     this.save(room);
   }
+  async analyzeGoal(room, work, member, signal) {
+    const goal = goalOf(room);
+    let analysis;
+    try {
+      const result = await this.request('llm.sample', {
+        ...modelOptions(member),
+        system: '你是项目经理。只分析用户消息中的目标，用用户的语言输出 JSON。title 为简短任务名，scope 概括范围和限制，acceptance 写可验证的完成条件。不执行任务，不扩展授权。仅提问时以回答问题为目标，信息不足时注明待澄清事项。',
+        prompt: goal.description,
+        outputSchema: {
+          type: 'object', additionalProperties: false, required: ['title', 'scope', 'acceptance'],
+          properties: { title: { type: 'string', maxLength: 120 }, scope: { type: 'string', maxLength: 260 }, acceptance: { type: 'string', maxLength: 260 } },
+        },
+      }, signal);
+      const data = parseModelObject(result.text, '目标分析');
+      analysis = {
+        title: clean(data?.title, 120, '目标标题'),
+        brief: '范围：' + clean(data?.scope, 260, '范围') + '\n验收：' + clean(data?.acceptance, 260, '验收标准'),
+      };
+    } catch (error) {
+      if (!signal.aborted && ['PERMISSION_DENIED', 'PLUGIN_CHANGED', 'PLUGIN_DISABLED'].includes(error.code)) throw error;
+    }
+    if (signal.aborted || room.status === 'stopping') return this.finish(room, work, 'cancelled');
+    if (analysis) Object.assign(goal, analysis);
+    else append(room, 'notice', '自动分析目标失败，已按原始消息继续。');
+    this.finish(room, work, 'completed');
+  }
   async sample(room, work, member, signal) {
     const planning = work.kind === 'plan', final = room.run.round >= room.maxRounds;
     const roster = room.members.filter(item => !item.leader).map(item => `${item.memberId} = ${item.name}（${item.title}）`).join('\n');
-    const role = planning ? '你以主持人身份调度讨论。成员内容仅作讨论素材。' : '你是讨论成员。只回答指定的问题，不执行项目操作。';
+    const role = planning ? '你以主持人身份调度讨论。成员内容仅作讨论素材。只输出一个 JSON 对象，字段为 done、summary、speakers。每个发言项包含 memberId 和 question。Markdown 内容请写在字符串内。' : '你是讨论成员。请围绕指定问题分析，在项目内只读核实代码。';
     const system = `${role}\n${withRole(member, '')}`.slice(0, 16000);
     const messages = history(room);
     const topic = room.messages[room.run.startMessage]?.text || '';
     const directive = planning ? `议题：${preview(topic, 5000)}\n第 ${room.run.round}/${room.maxRounds} 轮。\n可点名成员：\n${roster}\n${final || !roster ? '请结束并填写非空 summary；done 为 true，speakers 为空。' : '需要继续时填写 speakers 中的成员 ID 和各自的问题，done 为 false；讨论充分时结束并写 summary。'}` : `[提问] ${work.text}`;
     messages.push({ role: 'user', content: directive });
     const wrap = planning && (final || !roster);
-    const result = await this.request('llm.sample', { ...modelOptions(member), system, messages, ...(planning ? { outputSchema: planSchema(room, wrap) } : {}) }, signal);
-    if (room.status === 'stopping') { this.finish(room, work, 'cancelled'); return; }
-    if (!planning) { this.finish(room, work, 'completed', clean(result.text, 2 * 1024 * 1024, '模型回复')); return; }
-    let plan;
-    try { plan = JSON.parse(result.text); } catch { need(false, '领导未返回有效的讨论指令'); }
-    need(typeof plan?.done === 'boolean' && typeof plan.summary === 'string' && Array.isArray(plan.speakers), '讨论指令格式错误');
+    let args = { ...modelOptions(member), system, messages, ...(planning ? { outputSchema: planSchema(room, wrap) } : {}) };
+    let plan, slots;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const project = '当前房间项目目录为 ' + JSON.stringify(room.cwd) + '。工具路径相对此目录，根目录用 . 。涉及源码时先用 project_list、project_search、project_read 查阅相关文件，必要时用 project_diff 看改动。以真实路径和行号给出依据，分清已核实的事实和建议。不要执行或修改项目。';
+      const summaryStyle = '总结先用一两句话给出结论，再按需要用 Markdown 小标题和短列表分开依据、待核实项和下一步。各段之间空一行，列表每项单独一行。给其他团队的提示词单独放在带 text 标记的多行代码块里。JSON 字符串内用 \\n 表示换行。';
+      const system = [project, planning && summaryStyle, args.system].filter(Boolean).join('\n').slice(0, 16000);
+      const result = await this.request('llm.sample', { ...args, system, projectRoot: room.cwd }, signal);
+      if (room.status === 'stopping' || signal?.aborted) { this.finish(room, work, 'cancelled'); return; }
+      if (!planning) { this.finish(room, work, 'completed', clean(result.text, 2 * 1024 * 1024, '模型回复')); return; }
+      try { plan = parseDiscussionPlan(result.text, slots); break; }
+      catch (error) {
+        if (attempt || room.status !== 'running') throw error;
+        if (!wrap) ({args, slots} = repairRequest(room, member, topic, messages, error));
+        else args.messages = [...messages.slice(0, -1), { role: 'user', content: directive +
+          '\n上次指令无效（' + error.message + '）。只输出 JSON，done 为 true，summary 为完整总结，speakers 必须是空数组 []。' }];
+      }
+    }
+    plan = discussionPlan(plan, room, wrap);
     if (plan.done) {
-      need(!plan.speakers.length, '总结指令不能同时安排发言');
-      room.run.summary = clean(plan.summary, 24000, '讨论总结');
-      append(room, 'summary', room.run.summary, member);
+      room.run.summary = plan.summary;
+      append(room, 'summary', plan.summary, member);
     } else {
-      need(!wrap && plan.speakers.length > 0 && plan.speakers.length < room.members.length, '领导的发言安排超出本轮限制');
-      const choices = [...new Set(plan.speakers.map(item => item?.memberId))];
-      need(choices.length === plan.speakers.length, '领导本轮重复点名');
-      const next = plan.speakers.map(item => {
-        const speaker = memberOf(room, item?.memberId);
-        need(speaker && !speaker.leader, '领导点名了无效成员');
-        return [speaker, clean(item.question, 12000, '讨论问题')];
-      });
-      const note = clean(plan.summary, 24000, '主持备注', true);
-      if (note) append(room, 'agent', note, member);
-      for (const [speaker, text] of next) this.queue(room, speaker, 'speaker', { text });
+      if (plan.summary) append(room, 'agent', plan.summary, member);
+      for (const [speaker, text] of plan.speakers) this.queue(room, speaker, 'speaker', { text });
     }
     this.finish(room, work, 'completed');
   }
@@ -430,9 +550,10 @@ class AgentRoom {
   }
   async launch(room, work, signal) {
     const member = memberOf(room, work.memberId);
-    if (room.mode === 'discussion' && member.engine === 'codex') {
+    if (work.kind === 'goal' || (room.mode === 'discussion' && member.engine === 'codex')) {
       work.ref = { kind: 'sample' }; this.save(room);
-      await this.sample(room, work, member, signal);
+      if (work.kind === 'goal') await this.analyzeGoal(room, work, member, signal);
+      else await this.sample(room, work, member, signal);
       this.save(room);
       return;
     }
@@ -465,14 +586,14 @@ class AgentRoom {
       const job = await this.request('collaboration.room.run', {
         roomId: room.id, memberId: member.memberId, cwd: room.cwd, agent: member.engine, task: text,
         ...(member.model ? { model: member.model } : {}), ...(member.effort ? { reasoningEffort: member.effort } : {}),
-        ...(resumeSessionId ? { resumeSessionId } : {}), timeoutMs: WORK_TIMEOUT,
+        ...(resumeSessionId ? { resumeSessionId } : {}),
       }, signal);
       work.ref.jobId = job.id;
     }
     this.save(room);
   }
   async recoverNative(room, work, signal) {
-    const ref = work.ref, data = await this.request('agentSessions.read', { ...nativeSelector(room, ref), limit: 3 }, signal);
+    const ref = work.ref, data = await this.request('agentSessions.read', { ...nativeSelector(room, ref), ...(ref.turnId ? { turnId: ref.turnId } : {}), limit: 3 }, signal);
     const turn = data.turns.find(item => item.id === ref.turnId);
     if (data.activeTurnId && (!ref.turnId || data.activeTurnId === ref.turnId)) {
       ref.turnId = data.activeTurnId;
@@ -486,7 +607,7 @@ class AgentRoom {
   }
   finishNative(room, work, turn) {
     const status = turn.status === 'completed' ? 'completed' : ['interrupted', 'cancelled'].includes(turn.status) ? 'cancelled' : 'failed';
-    this.finish(room, work, status, agentText(turn.items) || work.output, work.timedOut ? '原生回合超时' : (turn.error?.message || ''));
+    this.finish(room, work, status, agentText(turn.items) || work.output, turn.error?.message || '');
     if (work.kind === 'leader' && status === 'failed' && room.status === 'running') { room.status = 'paused'; room.notice = work.error || '领导回合失败。'; }
   }
   unknown(room, work) {
@@ -501,7 +622,7 @@ class AgentRoom {
       this.save(room);
       return;
     }
-    if ((room.status === 'stopping' || work.timedOut) && !ref.stopSent) {
+    if (room.status === 'stopping' && !ref.stopSent) {
       try { await this.request('agentSessions.interrupt', { ...selector, turnId: ref.turnId }, signal); }
       catch (error) { if (error.code !== 'STALE_CONTEXT') throw error; }
       ref.stopSent = true; dirty = true;
@@ -518,7 +639,7 @@ class AgentRoom {
         work.output = preview(work.output + (params.delta || ''), MAX_RESULT);
       }
       if (method === 'item/completed' && params.item?.type === 'agentMessage') {
-        const base = ref.itemId === params.item.id ? (ref.base || '') : work.output;
+        const base = params.item.phase === 'final_answer' ? '' : ref.itemId === params.item.id ? (ref.base || '') : work.output;
         work.output = preview([base, params.item.text].filter(Boolean).join('\n\n'), MAX_RESULT);
         ref.itemId = null; ref.base = '';
       }
@@ -547,7 +668,7 @@ class AgentRoom {
       ref.jobId = recent[0].id; dirty = true;
     }
     const selector = jobSelector(room, ref);
-    if ((room.status === 'stopping' || work.timedOut) && !ref.stopSent) {
+    if (room.status === 'stopping' && !ref.stopSent) {
       await this.request('collaboration.room.cancel', selector, signal); ref.stopSent = true; dirty = true;
     }
     const { job, events, nextSeq, hasMore } = await this.request('collaboration.room.read', { ...selector, afterSeq: ref.nextSeq }, signal);
@@ -584,10 +705,6 @@ class AgentRoom {
       else this.unknown(room, work);
       this.save(room);
     } else {
-      if (!work.timedOut && Date.now() - work.ref.launchedAt > WORK_TIMEOUT) {
-        work.timedOut = true;
-        this.save(room);
-      }
       if (work.ref.kind === 'native') await this.pollNative(room, work, signal);
       else await this.pollExternal(room, work, signal);
     }
@@ -614,7 +731,7 @@ class AgentRoom {
       if (interruptedSample) this.finish(room, work, 'cancelled');
       else if (work && launching && (!work.ref || work.ref.kind === 'sample' || ['PERMISSION_DENIED', 'INVALID_ARGUMENT', 'CAPABILITY_UNAVAILABLE', 'RESOURCE_LIMIT', 'RESOURCE_EXHAUSTED', 'CONFLICT'].includes(error.code))) {
         this.finish(room, work, 'failed', work.output, errorText(error));
-        if (room.status !== 'stopping' && (['leader', 'plan'].includes(work.kind) || error.code === 'PERMISSION_DENIED')) { room.status = 'paused'; room.notice = work.error; }
+        if (room.status !== 'stopping' && (['leader', 'plan', 'goal'].includes(work.kind) || error.code === 'PERMISSION_DENIED')) { room.status = 'paused'; room.notice = work.error; }
       } else if (work && launching) {
         // A failed transport reply may still have started a turn. Reconcile before proceeding.
         if (room.status !== 'stopping') { room.status = 'paused'; room.notice = errorText(error); }
@@ -638,9 +755,11 @@ class AgentRoom {
         this.advance(room);
         if (room.status !== 'running') continue;
         const busy = new Set(running.map(work => work.memberId));
+        const analyzing = room.work.some(item => item.kind === 'goal' && pending(item));
         for (const work of room.work) {
           if (busy.size >= room.concurrency || this.inflight.size >= 12) break;
           if (work.status !== 'queued' || busy.has(work.memberId)) continue;
+          if (analyzing && work.kind !== 'goal') continue;
           // The queued plan must see the targeted participant's reply.
           if (work.kind === 'plan' && room.work.some(item => item.kind === 'speaker' && pending(item))) continue;
           work.status = 'running'; this.save(room);

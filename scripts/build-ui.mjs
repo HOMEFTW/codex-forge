@@ -9,6 +9,14 @@ fs.rmSync(destination, { recursive: true, force: true });
 fs.mkdirSync(path.join(destination, 'ui'), { recursive: true });
 for (const name of fs.readdirSync(path.join(root, 'runtime'))) fs.copyFileSync(path.join(root, 'runtime', name), path.join(destination, name));
 fs.cpSync(path.join(root, 'plugins'), path.join(destination,'plugins'), {recursive:true});
+// Both sandboxed room views load the same self-contained document.
+const roomPanel = path.join(destination, 'plugins/forge.agent-room/panel.html');
+const roomMarkdown = await build({
+  stdin: { contents: "import MarkdownIt from 'markdown-it'; window.roomMarkdown = new MarkdownIt({html:false, linkify:true, breaks:true}).disable('image');", resolveDir: root },
+  bundle: true, platform: 'browser', format: 'iife', minify: true, write: false, metafile: true, legalComments: 'inline',
+});
+const parser = roomMarkdown.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+fs.writeFileSync(roomPanel, fs.readFileSync(roomPanel, 'utf8').replace('</head>', () => '<script>' + parser + '</script></head>'));
 fs.copyFileSync(path.join(root,'assets','codex-forge.ico'),path.join(destination,'codex-forge.ico'));
 fs.copyFileSync(path.join(root,'forge.config.json'),path.join(destination,'forge.config.json'));
 fs.cpSync(path.join(root,'marketplace'),path.join(destination,'marketplace'),{recursive:true});
@@ -18,7 +26,7 @@ const result = await build({ entryPoints: [path.join(root, 'ui', 'app.jsx')], bu
 const dshResult = await build({ entryPoints: [path.join(root, 'ui', 'dsh-client.jsx')], bundle: true, minify: true, metafile: true, outfile: path.join(destination, 'ui', 'dsh-client.js'), format: 'iife', target: ['chrome140'], jsx: 'automatic', alias: { clsx: path.join(root, 'ui', 'dsh-classnames.js') }, define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'linked' });
 fs.copyFileSync(path.join(root, 'ui', 'index.html'), path.join(destination, 'ui', 'index.html'));
 const dependencies = new Set();
-for (const input of new Set([...Object.keys(result.metafile.inputs), ...Object.keys(dshResult.metafile.inputs), ...Object.keys(nexusResult.metafile.inputs)])) {
+for (const input of new Set([...Object.keys(result.metafile.inputs), ...Object.keys(dshResult.metafile.inputs), ...Object.keys(nexusResult.metafile.inputs), ...Object.keys(roomMarkdown.metafile.inputs)])) {
   const absolute = path.resolve(input), marker = path.sep + 'node_modules' + path.sep, at = absolute.lastIndexOf(marker);
   if (at < 0) continue;
   const parts = absolute.slice(at + marker.length).split(path.sep), count = parts[0].startsWith('@') ? 2 : 1;

@@ -86,3 +86,49 @@ test('approval subscription resync preserves naming of a first web turn already 
   f.service.reset({preserveTitles:true});release({title:'启动期间生成的标题'});await f.settle();
   assert.equal(f.threads.get(id).name,'启动期间生成的标题');assert.equal(f.writes.length,1);
 });
+
+test('title service initializes independently and keeps working when approval bridge fails', async t => {
+  const threads = new Map(), cached = new Map(); let seq = 0;
+  const native = createNativeConnection({
+    request: async (method, params) => {
+      if (method === 'thread/start') { const thread = {id: 'thread-' + ++seq, name: null, cwd: process.cwd(), ephemeral: false}; threads.set(thread.id, thread); return {thread}; }
+      if (method === 'turn/start') return {turn: {id: 'turn', status: 'inProgress'}};
+      if (method === 'thread/name/set') { threads.get(params.threadId).name = params.name; return {}; }
+      if (method === 'config/read') return {config: {}};
+      return {};
+    },
+  });
+  const manager = {
+    threadStore: {hydrateActiveThread: async id => { cached.set(id, {title: threads.get(id).name, cwd: threads.get(id).cwd}); }},
+    getCachedConversationMetadata: id => cached.get(id),
+    setThreadTitle: async (id, title, options) => {
+      const metadata = cached.get(id);
+      if (options.onlyIfUntitled && metadata.title || Object.hasOwn(options, 'expectedTitle') && metadata.title !== options.expectedTitle) return false;
+      metadata.title = title;
+      if (options.persist !== false) await native.connection.sendAppServerRequest('thread/name/set', {threadId: id, name: title});
+      return true;
+    },
+  };
+  const titleBridge = require('../runtime/remote-titles-native.cjs').open({manager, assertCurrent() {}});
+  const instance = {
+    resource: {
+      control: {
+        openForgeRemoteTitles: async () => titleBridge,
+        openForgeRemoteApprovals: async () => { throw Error('approval bridge unavailable'); },
+      },
+    },
+  };
+  const managers = {getCurrent: () => instance, subscribe: (_id, fn) => { fn(instance); return () => {}; }};
+  const service = new RemoteChat(); t.after(() => service.dispose());
+  service.bind(native.connection);
+  service.attachTitleService(managers, {generateTitle: async () => ({title: '独立标题服务测试'})});
+  service.attachApprovals(managers);
+  await tick(); await tick();
+  const boot = await service.bootstrap();
+  assert.equal(boot.approvalStatus.state, 'unavailable');
+  assert.equal(boot.titleStatus.state, 'ready');
+  const id = (await service.request({method: 'thread/start', params: {}})).thread.id;
+  await service.request({method: 'turn/start', params: {threadId: id, input: [{type: 'text', text: '测试自动命名'}]}} );
+  for (let i = 0; i < 30 && service.titleTasks.size; i++) await tick();
+  assert.equal(threads.get(id).name, '独立标题服务测试');
+});

@@ -167,6 +167,15 @@ svg { display: block; width: 16px; height: 16px; flex: none; fill: none; stroke:
 .live-label[data-status="awaiting_approval"] { color: var(--amber); }
 .md { min-width: 0; font-size: 13px; line-height: 1.62; }
 .md > * + * { margin-top: 7px; }
+.md { overflow-wrap: anywhere; }
+.md-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; }
+.md table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.md th, .md td { text-align: start; min-width: 4em; padding: 6px 8px; vertical-align: top; }
+.md th { white-space: nowrap; }
+.md th { background: var(--soft); font-weight: 600; }
+.md tbody tr { border-top: 1px solid var(--border); }
+.md li + li, .md li > :is(ol,ul) { margin-top: 3px; }
+.md .md-link { display: inline; padding: 0; min-height: 0; color: light-dark(#145ba5,#8bc0ff); text-decoration: underline; text-underline-offset: 2px; text-align: inherit; white-space: normal; overflow-wrap: anywhere; font: inherit; }
 .md p { white-space: pre-wrap; }
 .md h3, .md h4, .md h5, .md h6 { margin-bottom: 0; font-weight: 650; }
 .md h3 { font-size: 16px; }
@@ -178,6 +187,12 @@ svg { display: block; width: 16px; height: 16px; flex: none; fill: none; stroke:
 .md-code { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
 .md-code-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px 3px 10px; color: var(--muted); background: color-mix(in srgb, var(--fg) 2%, var(--soft)); }
 .md-code-header > span { font: 11px var(--mono); }
+.message-card[data-variant="summary"] .md { line-height: 1.75; font-size: 14px; max-width: 76ch; }
+.message-card[data-variant="summary"] .md > :is(h3,h4,h5,h6):not(:first-child) { margin-top: 18px; }
+.message-card[data-variant="summary"] .md > h4 { font-size: 15px; }
+.message-card[data-variant="summary"] .md > :is(p,ul,ol) { margin-block: 8px; }
+.message-card[data-variant="summary"] .md li + li { margin-top: 7px; }
+.message-card[data-variant="summary"] .md-code.prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; line-height: 1.7; font-size: 13px; }
 .copy-button { min-width: 69px; min-height: 24px; padding: 2px 5px; gap: 4px; color: var(--muted); font-size: 11px; }
 .copy-button svg { width: 13px; height: 13px; }
 pre { font: 11.5px/1.55 var(--mono); }
@@ -201,8 +216,8 @@ pre { font: 11.5px/1.55 var(--mono); }
 .picker select:disabled { cursor: default; }
 .picker [data-icon="chevron-down"] { grid-column: 3; grid-row: 1; }
 .shortcut { color: var(--muted); font-size: 10px; white-space: nowrap; }
-#send { border-radius: 8px; min-height: 32px; padding-inline: 9px; font-size: 12px; white-space: nowrap; }
-#send svg { width: 14px; height: 14px; }
+.composer-submit .primary { border-radius: 8px; min-height: 32px; padding-inline: 9px; font-size: 12px; white-space: nowrap; }
+.composer-submit .primary svg { width: 14px; height: 14px; }
 .segments { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 2px; padding: 3px; border-radius: 8px; background: var(--soft); }
 .segments button { min-height: 28px; border-radius: 6px; padding: 3px 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .segments button[aria-pressed="true"] { color: var(--fg); background: var(--bg); border-color: color-mix(in srgb, var(--border) 43%, transparent); box-shadow: 0 1px 2px #0000000b; font-weight: 620; }
@@ -376,13 +391,20 @@ pre { font: 11.5px/1.55 var(--mono); }
   :root[data-environment="web"] .segments button,
   :root[data-environment="web"] .room-item,
   :root[data-environment="web"] .new-room,
-  :root[data-environment="web"] #send { min-height: 44px; }
+  :root[data-environment="web"] .composer-submit .primary { min-height: 44px; }
   :root[data-environment="web"] .picker select { height: 44px; font-size: 16px; }
   :root[data-environment="web"] .modal input:not([type="radio"]),
   :root[data-environment="web"] .modal select,
   :root[data-environment="web"] .modal textarea { min-height: 40px; font-size: 16px; }
   :root[data-environment="web"] .approval-card .approval-disclosure { width: 38px; height: 38px; }
   :root[data-environment="web"] #draft { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .composer-pickers:has(#goal-picker:not([hidden])) { flex: 1; }
+  .composer-pickers:has(#goal-picker:not([hidden])) .picker { flex: 1; grid-template-columns: minmax(0, 1fr) 12px; }
+  .composer-pickers:has(#goal-picker:not([hidden])) .picker > :first-child { display: none; }
+  .composer-pickers:has(#goal-picker:not([hidden])) .picker select { grid-column: 1; margin: 0 -19px 0 -7px; padding: 0 21px 0 9px; max-width: none; }
+  .composer-pickers:has(#goal-picker:not([hidden])) .picker [data-icon="chevron-down"] { grid-column: 2; }
 }
 @media (max-width: 405px) {
   .room-head { flex-wrap: wrap; }
@@ -489,7 +511,10 @@ pre { font: 11.5px/1.55 var(--mono); }
                   <div class="picker"><span data-icon="at"></span><select id="mention" aria-label="提及成员"></select><span data-icon="chevron-down"></span></div>
                   <div class="picker" id="goal-picker" hidden><span data-icon="target"></span><select id="active-goal" aria-label="关联目标"></select><span data-icon="chevron-down"></span></div>
                 </div>
-                <div class="composer-submit"><span class="shortcut" aria-hidden="true">Enter 发送 · Shift+Enter 换行</span><button type="button" class="primary" id="send"><span data-icon="arrow-up"></span>发送</button></div>
+                <div class="composer-submit">
+                  <span class="shortcut" aria-hidden="true">Enter 发送 · Shift+Enter 换行</span>
+                  <button type="button" class="primary" id="send"><span data-icon="arrow-up"></span>发送</button>
+                </div>
               </div>
             </form>
           </div>
@@ -524,7 +549,7 @@ pre { font: 11.5px/1.55 var(--mono); }
       <div class="modal-body">
         <div class="room-fields"><label>房间名称<input id="name" maxlength="100" required></label><label>工作目录<input id="cwd" spellcheck="false" maxlength="4096" required></label></div>
         <fieldset class="mode-field"><legend>协作模式</legend><div class="mode-options">
-          <label class="mode-option"><input class="sr-only" type="radio" name="mode" value="discussion"><span class="mode-icon" data-icon="chat"></span><span><strong>讨论分析</strong><small>多角色交换观点，整理结论。</small></span><span class="mode-check" data-icon="check"></span></label>
+          <label class="mode-option"><input class="sr-only" type="radio" name="mode" value="discussion"><span class="mode-icon" data-icon="chat"></span><span><strong>讨论分析</strong><small>项目只读与网页搜索。所选模型可接收查阅的代码片段。</small></span><span class="mode-check" data-icon="check"></span></label>
           <label class="mode-option"><input class="sr-only" type="radio" name="mode" value="execution"><span class="mode-icon" data-icon="target"></span><span><strong>任务协作</strong><small>围绕项目目标分派、执行和验收。</small></span><span class="mode-check" data-icon="check"></span></label>
         </div></fieldset>
         <div class="limit-fields"><label>最多自动轮次<input id="max-rounds" type="number" min="1" max="30" required></label><label>同时执行上限<input id="concurrency" type="number" min="1" max="4" required></label></div>
@@ -744,6 +769,7 @@ async function copyCode(trigger, code) {
 }
 function codeBlock(text, language) {
   const wrap = node('div', 'md-code'), bar = node('div', 'md-code-header');
+  if (['text','plaintext','提示词'].includes(language)) wrap.classList.add('prompt');
   const pre = node('pre'), code = node('code', '', text);
   const copy = button('复制', 'copy-button', 'copy'); copy.title = '复制代码';
   copy.onclick = () => void copyCode(copy, code);
@@ -755,7 +781,51 @@ const headingLine = /^ {0,3}(#{1,6})[ \t]+(.+)$/;
 const listLine = /^ {0,3}(?:(\d{1,9})[.)]|[-+*])[ \t]+(.*)$/;
 const quoteLine = /^ {0,3}>[ \t]?/;
 const ruleLine = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+function richMessage(text) {
+  const wrap = node('div', 'md');
+  const stack = [wrap];
+  function render(tokens) {
+    for (const token of tokens) {
+      if (token.hidden) continue;
+      const current = stack.at(-1);
+      if (token.type === 'inline') { render(token.children); continue; }
+      if (token.nesting < 0) { stack.pop(); continue; }
+      if (token.nesting > 0) {
+        const tag = token.type === 'heading_open' ? 'h' + Math.min(6, Number(token.tag.slice(1)) + 2) : token.tag;
+        const el = node(tag === 'a' ? 'button' : tag);
+        if (tag === 'a') {
+          const href = token.attrGet('href') || '';
+          el.type = 'button'; el.className = 'md-link';
+          const external = webMode && /^https?:\/\//i.test(href);
+          el.title = (external ? '查看链接 ' : '复制地址 ') + href;
+          el.onclick = () => {
+            if (external) parent.postMessage({ type: 'forge-room-link', href }, '*');
+            else {
+              const address = node('code', '', href), copy = button('复制', 'copy-button', 'copy');
+              copy.onclick = () => void copyCode(copy, address);
+              el.after(address, copy); el.disabled = true;
+              void copyCode(copy, address);
+            }
+          };
+        }
+        if (tag === 'ol' && token.attrGet('start')) el.start = Number(token.attrGet('start'));
+        const align = token.attrGet('style')?.match(/^text-align:(center|right|left)$/)?.[1];
+        if (align) el.style.textAlign = align;
+        const container = tag === 'table' ? current.appendChild(node('div', 'md-table')) : current;
+        container.append(el); stack.push(el);
+      } else if (token.type === 'fence' || token.type === 'code_block') {
+        current.append(codeBlock(token.content.replace(/\n$/, ''), token.info.trim().split(/\s+/)[0]));
+      } else if (token.type === 'code_inline') current.append(node('code', '', token.content));
+      else if (token.type === 'hardbreak' || token.type === 'softbreak') current.append(node('br'));
+      else if (token.type === 'hr') current.append(node('hr'));
+      else current.append(token.content);
+    }
+  }
+  render(window.roomMarkdown.parse(text, {}));
+  return wrap;
+}
 function markdown(text, depth = 0) {
+  if (window.roomMarkdown) return richMessage(String(text || ''));
   const wrap = node('div', 'md');
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length;) {
@@ -793,6 +863,25 @@ function markdown(text, depth = 0) {
   }
   return wrap;
 }
+// Older summaries arrived as a single line. Add visual breaks only at explicit
+// section labels; keep the original transcript and Markdown code unchanged.
+function summaryBody(text) {
+  if (text.includes('\n') || text.length < 160 || !text.includes('**')) return markdown(text);
+  const prompt = /提示词\*\*[^『\n]{0,80}『([\s\S]+)』\s*$/.exec(text);
+  const main = prompt ? text.slice(0, text.indexOf('『',prompt.index)) : text;
+  const formatted = main.replace(/(^|\s+)\*\*((?:[一二三四五六七八九十]+、)?[^*\n]{1,54})\*\*[：:]\s*/g,
+    (full, gap, title, index) => {
+      if (index === 0 || /^[一二三四五六七八九十]+、/.test(title)) return '\n\n## ' + title + '\n\n';
+      if (/^\d+[.、]\s/.test(title)) return '\n\n### ' + title + '\n\n';
+      return full;
+    }).replace(/\s+(\d+[.、]\s*\*\*)/g,'\n$1').replace(/：(\d+\. \*\*)/g,'：\n$1');
+  const body = markdown(formatted);
+  if (prompt) {
+    const value = prompt[1].replace(/\s+(第[一二三四五六七八九十]+步)/g,'\n\n$1').replace(/([。；：])\s*(?=[（(]\d+[)）])/g,'$1\n');
+    body.append(codeBlock(value, '提示词'));
+  }
+  return body;
+}
 function leaderBadge() { return node('span', 'leader-badge', '领导'); }
 function messageEntry(message, live) {
   const article = node('article', 'message'); article.dataset.kind = message.kind;
@@ -815,7 +904,7 @@ function messageEntry(message, live) {
     const progress = node('div', 'live-label'); progress.dataset.status = live.status;
     const text = live.status === 'awaiting_approval'
       ? webApprovals && member?.engine === 'codex' ? '等待审批…' : '等待桌面审批…'
-      : message.text ? '正在回复…' : '正在思考…';
+      : live.kind === 'goal' ? '正在分析目标…' : message.text ? '正在回复…' : '正在思考…';
     progress.append(node('span', 'dot'), node('span', '', text)); body.append(progress);
   } else if (['progress', 'summary'].includes(message.kind)) {
     const progress = message.kind === 'progress';
@@ -824,7 +913,7 @@ function messageEntry(message, live) {
     header.append(icon(message.kind), node('span', '', progress ? '进度更新' : room.mode === 'discussion' ? '最终结论' : '阶段总结'));
     body.append(header);
   }
-  if (message.text) body.append(markdown(message.text));
+  if (message.text) body.append(message.kind === 'summary' ? summaryBody(message.text) : markdown(message.text));
   main.append(head, body); article.append(main);
   return article;
 }
@@ -904,7 +993,8 @@ function controls() {
   $('composer-wrap').hidden = archived;
   $('draft').disabled = stopping; $('mention').disabled = stopping;
   $('active-goal').disabled = stateBusy(status);
-  setDisabled($('send'), archived || stopping || !($('draft').value.trim()) || (mode === 'execution' && !$('active-goal').value));
+  $('goal-picker').hidden = mode !== 'execution';
+  setDisabled($('send'), archived || stopping || !$('draft').value.trim());
   setDisabled($('add-goal'), archived || stopping);
   setDisabled($('save-goal'), archived || stopping);
   setDisabled($('authorize'), webMode || archived || stopping || !!room.live.length);
@@ -1041,11 +1131,11 @@ function paint(snapshot, messages) {
     options($('mention'), [['', '提及成员'], ['all', '@全体'], ...room.members.map(member => [member.memberId, `@${member.name} · ${member.title}`])]);
   }
   const busy = stateBusy(room.status);
-  $('goal-picker').hidden = room.mode !== 'execution';
   if (changed('select-goal', [busy, room.goalId, room.goals.map(({ id, title, status }) => [id, title, status])])) {
     const goals = room.goals.filter(goal => busy ? goal.id === room.goalId : goal.status === 'open');
     const picker = $('active-goal');
-    options(picker, [['', '关联目标'], ...goals.map(goal => [goal.id, goal.title])], busy ? room.goalId : picker.value);
+    const current = busy || !picker.options.length ? room.goalId : picker.value;
+    options(picker, [['', '自动新建'], ...goals.map(goal => [goal.id, goal.title])], current);
   }
   $('messages').append(...messages.map(message => messageEntry(message)));
   if (changed('live', room.live)) $('live').replaceChildren(...room.live.map(item => messageEntry({ kind: 'agent', memberId: item.memberId, text: item.text }, item)));
@@ -1338,8 +1428,17 @@ $('add-goal').onclick = () => {
   $('goal-form').reset(); alertAt('goal-error'); $('goal-dialog').showModal(); $('goal-title').focus({ preventScroll: true });
 };
 const saveGoal = action(async () => {
-  await roomCall('addGoal', { title: $('goal-title').value, description: $('goal-description').value });
+  const id = selected, title = $('goal-title').value.trim();
+  const { goalId } = await roomCall('addGoal', { title, description: $('goal-description').value });
   $('goal-dialog').close();
+  if (room?.id === id && room.mode === 'execution' && !stateBusy(room.status) && room.status !== 'archived') {
+    const picker = $('active-goal');
+    // The room event can arrive before or after the save reply.
+    if (![...picker.options].some(option => option.value === goalId)) picker.add(new Option(title, goalId));
+    picker.value = goalId;
+    setView('chat');
+    $('draft').focus({ preventScroll: true });
+  }
 }, $('save-goal'), 'goal-error');
 bindSave($('goal-form'), $('save-goal'), saveGoal);
 $('authorize').onclick = action(() => roomCall('authorize', {}, { timeoutMs: 600000 }), $('authorize'));
@@ -1353,7 +1452,10 @@ $('send').onclick = sendDraft;
 $('composer').onsubmit = event => event.preventDefault();
 $('draft').oninput = controls; $('active-goal').onchange = controls;
 $('draft').onkeydown = event => {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendDraft(); }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    void sendDraft();
+  }
 };
 $('timeline').onscroll = () => { if ($('timeline').clientHeight) followTimeline = nearBottom($('timeline')); };
 $('older').onclick = action(async () => {

@@ -96,7 +96,9 @@ async function pull(id) {
   finally { operation.pulling = false; }
 }
 async function cancel(id) {
-  const operation = calls.get(id); if (!operation) return;
+  const operation = calls.get(id);
+  // The result may already be in transit when the host asks us to cancel.
+  if (!operation) return send({ type: 'cancelled', id });
   calls.delete(id); operation.controller.abort();
   try { if (operation.iterator) await operation.iterator.return?.(); else await operation.execution; } catch { /* The parent owns cancellation and process teardown. */ }
   send({ type: 'cancelled', id });

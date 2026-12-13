@@ -1,6 +1,7 @@
 // Runs in the original sandboxed preload. All untrusted output uses textContent.
 ;(() => {
   const { ipcRenderer } = require('electron');
+  const canvasIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v8a1 1 0 0 0 1 1H14M10 6h7a1 1 0 0 1 1 1v8"/></svg>';
   const collabIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m7.5 7.5 4.5-3 4.5 3M6 10v6l6 4 6-4v-6M8.5 8.8l3.5 2.7 3.5-2.7M12 12v5"/><circle cx="6" cy="8" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="12" cy="20" r="2.2"/></svg>';
   const todoIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 6 2 2 4-4M12 6h9M12 12h9M12 18h9"/><rect x="3" y="11" width="5" height="5" rx="1"/></svg>';
   const statsIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>';
@@ -122,21 +123,20 @@
     paintComposerPopup();
   }
   function controls() {
-    let previous = document.getElementById('fast-canvas-entry'); if (!previous?.parentElement) return;
-    const compact = previous.querySelector('span')?.style.display === 'none';
-    for (const [page, label, icon] of [['collaboration', '智能体协作', collabIcon], ['todos', '待办清单', todoIcon], ['information-stats', '信息统计', statsIcon], ['codex-memory', '记忆管理', memoryIcon]]) {
-      let button = document.getElementById(`fast-${page}-entry`);
-      if(overview.forgePlugins?.some(p=>p.id==='forge.'+page&&!p.enabled)){button?.remove();continue;}
+    const mount = globalThis.__forgeSidebarMount;
+    if (!mount?.mountEntry) return;
+    const entries = [['canvas', '无限画布', canvasIcon], ['collaboration', '智能体协作', collabIcon], ['todos', '待办清单', todoIcon], ['information-stats', '信息统计', statsIcon], ['codex-memory', '记忆管理', memoryIcon]];
+    entries.forEach(([page, label, icon], index) => {
+      const existing = [...document.querySelectorAll(`#fast-${page}-entry`)];
+      for (let i = 1; i < existing.length; i++) existing[i].remove();
+      let button = existing[0] || null;
+      if (overview.forgePlugins?.some(p => p.id === 'forge.' + page && !p.enabled)) { button?.remove(); return; }
       if (!button) {
-        button = document.createElement('button'); button.id = `fast-${page}-entry`; button.type = 'button'; button.setAttribute('data-sidebar-cycle-item', 'true');
+        button = document.createElement('button'); button.id = `fast-${page}-entry`; button.type = 'button';
         button.setAttribute('aria-label', label); button.title = label; button.innerHTML = icon + `<span>${label}</span>`; button.addEventListener('click', () => open(page));
       }
-      button.className = previous.className + ' fast-workspace-entry'; button.style.cssText = previous.style.cssText;
-      if (button.style.position === 'fixed') button.style.top = `${54 + 43 * (page === 'collaboration' ? 1 : page === 'todos' ? 2 : page === 'information-stats' ? 3 : page === 'codex-memory' ? 4 : 5)}px`;
-      button.querySelector('span').style.display = compact ? 'none' : '';
-      if (previous.nextElementSibling !== button) previous.after(button);
-      previous = button;
-    }
+      mount.mountEntry(button, { fixedIndex: index, extraClass: 'fast-workspace-entry' });
+    });
   }
   function informationCard() {
     if (!document.createElement || !document.body) return;
@@ -150,10 +150,8 @@
     };
     let sidebar=[...document.querySelectorAll('[data-sidebar-navigation-root]')].find(visibleSidebar);
     if(!sidebar) {
-      for (let element=document.getElementById('fast-canvas-entry')?.parentElement; element&&element!==document.body; element=element.parentElement) {
-        if(visibleSidebar(element)) sidebar=element;
-        else if(sidebar) break;
-      }
+      const located = globalThis.__forgeSidebarMount?.locateSidebar?.();
+      if (located && visibleSidebar(located)) sidebar = located;
     }
     sidebar||=[...document.querySelectorAll('nav,[role="navigation"],aside,[role="complementary"]')].filter(visibleSidebar).sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left||b.getBoundingClientRect().width-a.getBoundingClientRect().width)[0];
     if(!sidebar) { card?.remove(); return; }
@@ -312,7 +310,7 @@
     new MutationObserver(records => { if (records.some(record => record.type === 'childList' && !record.target.closest?.('#fast-information-summary,#fast-collaboration-transcript,.fast-agent-summary'))) queue(); }).observe(document.body, { childList: true, subtree: true });
     setInterval(refresh, 1800); refresh();
   }, { once: true });
-  window.addEventListener('resize', () => { positionComposerPopup(); informationCard(); });
+  window.addEventListener('resize', () => { positionComposerPopup(); queue(); });
   // Do not let an Enter/click outrun the acknowledged target selection.
   const guardPendingTarget = event => {
     if (!composerSaving || !event.target.closest?.('[data-codex-composer-root]')) return;

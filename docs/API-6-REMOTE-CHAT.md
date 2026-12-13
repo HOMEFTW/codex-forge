@@ -89,7 +89,7 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 }
 ```
 
-after 是宿主事件序号，默认 0；waitMs 为 0–20000。每次回复至多约 480 KiB，cursor 指向本次实际交付的末项。插件应保存 cursor 与 connectionEpoch，并连续轮询。事件缓存上限 2048 项 / 4 MiB；缓存溢出、单事件超限、游标超前、连接或账户切换时返回 `reset:true` 和新的 cursor。此时重读 bootstrap、历史及 pending，再继续订阅。启动页面也应先读 pending。审批 manager 初始化完成同样会更新 epoch 并唤醒重同步，随后从原生快照恢复已有请求；页面据新的 bootstrap 清除初始化期间的 unavailable 提示。
+after 是宿主事件序号，默认 0。waitMs 为 0–20000。每次回复至多约 480 KiB，cursor 指向本次实际交付的末项。插件应保存 cursor 与 connectionEpoch，并连续轮询。事件缓存上限 2048 项 / 4 MiB。缓存溢出、单事件超限、游标超前、连接或账户切换时返回 `reset:true` 和新的 cursor。此时重读 bootstrap、历史及 pending，再继续订阅。epoch 变化时丢弃旧审批和回执。审批订阅就绪或快照恢复时，宿主通过 `approval/status` 通知页面读取 pending，聊天请求继续执行。`bootstrap.titleStatus` 独立报告标题服务状态。
 
 通知只从已有本机主连接订阅一次，覆盖后台未选中的聊天；不从多个 renderer 汇总，因此不会重复计入多窗口转发，同样文本的连续 delta 会保留。只转发原生连接实际收到的 thread/turn/item/hook/model/error 通知，不另启 app-server，也不修改初始化时的通知订阅策略。断开或账户变化会清空缓存及 pending；用户消息取消等待不会撤销已经发送的回合，停止回合须显式 `turn/interrupt`。
 
@@ -101,7 +101,14 @@ after 是宿主事件序号，默认 0；waitMs 为 0–20000。每次回复至�
 {"sequence":125,"method":"server/request","params":{"id":"opaque-request-token","method":"item/tool/requestUserInput","params":{"threadId":"A","turnId":"T","questions":[{"id":"choice","question":"选择方案"}]},"remoteApproval":{"supported":true,"reason":null}}}
 ```
 
-`forge.request('remoteChat.pending', {})` 返回 `{requests:[{id,method,params,remoteApproval}],cursor,connectionEpoch}`。id 是宿主不透明 token；刷新、重新启用插件时重新读取 manager 的真实待处理请求。`remoteApproval.supported:false` 表示整条请求须在桌面处理，网页展示 reason 并隐藏所有响应按钮。
+`forge.request('remoteChat.pending', {})` 返回 `{requests:[{id,method,params,remoteApproval,outcome?}],cursor,connectionEpoch,authoritative,approvalStatus}`。id 是当前 epoch 内的宿主不透明 token。刷新、重新启用插件时重新读取 manager 的待处理请求。`remoteApproval.supported:false` 表示整条请求须在桌面处理，网页展示 reason 并隐藏所有响应按钮。
+
+| 宿主结果 | 网页行为 |
+| --- | --- |
+| `authoritative:true` 且 `requests:[]` | 清空待审批列表 |
+| `authoritative:false` 或快照调用失败 | 保留同一 epoch 内已有卡片并锁定操作。`degraded` 表示快照暂不可用，`unavailable` 表示通道未就绪 |
+| `respond` 返回 `{accepted:true}` 或卡片带有 `outcome.state:'accepted'` | 显示宿主已受理并锁定重复提交。最终审批结果以桌面端为准 |
+| `APPROVAL_OUTCOME_UNKNOWN`、提交后断线或超时、`outcome.state:'uncertain'` | 提示核对桌面端结果，锁定卡片，重连后也不自动重发 |
 
 ```js
 await forge.request('remoteChat.respond', {
@@ -117,7 +124,7 @@ await forge.request('remoteChat.respond', {
 - 普通 MCP form：`{action:'accept'|'decline'|'cancel',content?:...}`。接受前验证 requestedSchema；`codex_apps` 经原生公共审批方法执行原有绑定检查。接受时仅可在 `_meta.persist` 中使用宿主通过 `remoteApproval.persist` 列出的 `session` 或 `always`。缺少该列表时只提交单次确认。
 - Windows Computer Use 的 `requestComputerUseApproval` 经可信 `node_repl.createElicitation` 转成 MCP 表单，按上述表单规则处理。操作系统权限、`openai/userVerification`、浏览器账户/OTP、URL 授权和复杂专用表单继续在桌面处理；已进入 manager 的此类请求以 supported:false 提示。
 
-响应调用 manager 的公共审批方法，经原有 router、admission、`handleClientResponse` / `sendThreadResponse` 发送；最终发送前再次检查远端授权及原生账户/连接绑定。仅发送成功后应用原生审批界面完成状态；发送失败保留可处理的请求。桌面/远端并发不会重复交付。错误 threadId、过期、连接切换、停用或撤权会拒绝。
+响应调用 manager 的公共审批方法，经原有 router、admission、`handleClientResponse` / `sendThreadResponse` 发送。最终发送前再次检查远端授权及原生账户和连接绑定。仅发送成功后应用原生审批界面完成状态。发送前明确拒绝的表单可由用户修正后重新确认。桌面和远端并发时仅交付一次。错误 threadId、过期、连接切换、停用或撤权会拒绝。
 
 `approvalStatus.state:'unavailable'` 时显示 reason；旧构建可能只有 `approvalMethods:[]`，也应提示到桌面处理。缺少 remoteApproval 的旧协议仍保留原有限制，特别是 codex_apps 接受只允许桌面处理。
 

@@ -13,9 +13,22 @@ const fixtureSource = String.raw`
   async function emit(){
     if(mode==='hang'||mode==='pool'&&threadNumber===2)return;
     if(mode==='tool-started'){out(notification('item/started',{item:{type:'commandExecution',id:'dangerous'}}));return;}
+    if(mode==='file-change'){out(notification('item/started',{item:{type:'fileChange',id:'edit'}}));return;}
+    if(mode==='unknown-rpc'){out({id:998,method:'item/tool/call',params:{threadId:thread,turnId:turn,tool:'unknown',arguments:{}}});return;}
+    if(mode==='raw-plan'){
+      out(notification('rawResponseItem/completed',{item:{type:'function_call',name:'update_plan'}}));
+      out(notification('item/started',{item:{type:'plan'}}));
+      out(notification('item/completed',{item:{type:'plan'}}));
+      out(notification('rawResponseItem/completed',{item:{type:'function_call_output'}}));
+    }
     if(mode==='approval'){out({id:999,method:'item/commandExecution/requestApproval',params:{threadId:thread,turnId:turn}});return;}
     if(mode==='exit'){out(notification('item/agentMessage/delta',{delta:'partial'}));setTimeout(()=>process.exit(9),10);return;}
-    if(mode==='large'){
+    if(mode==='phases'){
+      out(notification('item/agentMessage/delta',{itemId:'a',delta:'Working'}));
+      out(notification('item/completed',{item:{type:'agentMessage',id:'a',phase:'commentary',text:'Working'}}));
+      out(notification('item/agentMessage/delta',{itemId:'b',delta:'{"done":tru'}));
+      out(notification('item/completed',{item:{type:'agentMessage',id:'b',phase:'final_answer',text:'{"done":true}'}}));
+    } else if(mode==='large'){
       for(let i=0;i<6;i++){out(notification('item/agentMessage/delta',{delta:'x'.repeat(400000)}));await delay(10);}
     } else {
       out(notification('item/agentMessage/delta',{delta:'A'}));await delay(25);
@@ -37,8 +50,9 @@ const fixtureSource = String.raw`
       if(mode==='noise'){
         process.stdout.write(JSON.stringify({id:message.id,result:{turn:{id:turn}}})+'\n'+JSON.stringify(notification('item/agentMessage/delta',{turnId:'other-turn',delta:'FOREIGN'}))+'\n');
       }else out({id:message.id,result:{turn:{id:turn}}});
-      setTimeout(()=>void emit(),10);
-    }
+      if(mode==='quiet')out(notification('thread/tokenUsage/updated',{tokenUsage:{}}));
+      else setTimeout(()=>void emit(),10);
+    }else if(message.method==='fixture/finish')void emit();
   });
 `;
 function setup(t, mode = 'normal') {
@@ -91,6 +105,57 @@ test('API5 native sampling isolates notifications from another turn in the same 
 test('API5 native sampling validates the actual model returned by the backend', async t => {
   const f = setup(t, 'wrong-model');
   await assert.rejects(f.models.sample({ prompt: 'fixture', timeoutMs: 2000 }, f.context), /模型|采样上下文/); clean(f);
+});
+test('room discussion accepts plan notifications without allowing regular sampling to use tools',async t=>{
+  const f=setup(t,'raw-plan');
+  await assert.rejects(f.models.sample({prompt:'plain'},f.context),{code:'PERMISSION_DENIED'});
+  const result=await f.models.sample({prompt:'room'},f.context,{api8:true,project:{root:__dirname,check(){}}});
+  assert.equal(result.text,'AB');
+});
+test('room discussion can finish after a day of silence and still supports manual stop', { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(t, 'quiet'), project = { root: __dirname, check() {} };
+  for (const stop of [false, true]) {
+    const controller = new AbortController();
+    const stream = f.models.stream({ prompt: 'room' }, f.context, { api8: true, collect: true, project, signal: controller.signal });
+    assert.equal((await stream.next()).value.type, 'usage');
+    const pending = stream.next();
+    t.mock.timers.tick(24 * 60 * 60 * 1000);
+    if (stop) {
+      controller.abort();
+      await assert.rejects(pending, { code: 'CANCELLED' });
+      clean(f);
+    } else {
+      f.processes[0].stdin.write('{"method":"fixture/finish"}\n');
+      assert.equal((await pending).value.type, 'usage');
+      assert.deepEqual((await stream.next()).value, { type: 'text', text: 'AB' });
+      assert.equal((await stream.next()).done, true);
+    }
+  }
+});
+test('regular API 8 sampling keeps its default timeout', { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(t, 'quiet');
+  const stream = f.models.stream({ prompt: 'regular' }, f.context, { api8: true, collect: true });
+  assert.equal((await stream.next()).value.type, 'usage');
+  const pending = stream.next();
+  t.mock.timers.tick(120000);
+  await assert.rejects(pending, { code: 'TIMEOUT' });
+  clean(f);
+});
+test('room discussion still denies commands, edits, approval requests and unknown tool RPCs',async t=>{
+  for(const mode of ['tool-started','file-change','approval','unknown-rpc']){
+    const f=setup(t,mode);
+    await assert.rejects(f.models.sample({prompt:'room',timeoutMs:2000},f.context,{api8:true,project:{root:__dirname,check(){}}}),{code:'PERMISSION_DENIED'});
+    clean(f);
+  }
+});
+test('native sampling prefers the complete final answer over commentary and partial deltas',async t=>{
+  const f=setup(t,'phases');
+  assert.equal((await f.models.sample({prompt:'fixture'},f.context)).text,'{"done":true}');
+  const live=[];
+  for await(const item of f.models.stream({prompt:'fixture'},f.context)) if(item.type==='text')live.push(item.text);
+  assert.deepEqual(live,['Working','{"done":tru']);
 });
 test('API5 native sampling cancellation returns a stable error and removes its process and files', async t => {
   const f = setup(t, 'hang'), controller = new AbortController();

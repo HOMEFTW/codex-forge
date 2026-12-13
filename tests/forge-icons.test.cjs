@@ -4,23 +4,76 @@ test('contribution icon accepts only bounded path data and a fixed viewport',()=
   assert.deepEqual(validateIcon({viewBox:'0 0 24 24',paths:['M2 3L4 5z']}),{viewBox:'0 0 24 24',paths:['M2 3L4 5z']});
   for(const icon of [{viewBox:'1 1 8 8',paths:['M0 0']},{viewBox:'0 0 24 24',paths:['<script/>']},{viewBox:'0 0 24 24',paths:['url(https://example.com)']},{viewBox:'0 0 24 24',paths:[]},{viewBox:'0 0 24 24',paths:['M0 0'],onclick:'bad'},{viewBox:'0 0 24 24',paths:Array(17).fill('M0 0')}])assert.throws(()=>validateIcon(icon),/图标/);
 });
-for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'external plugin'} sidebar renders once, follows layout and disappears on disable`,async()=>{
-  const all=[],calls=[];
-  function element(tag){const attrs={};const el={tagName:tag,children:[],dataset:{},style:{cssText:''},className:'',parentElement:null,getAttribute:n=>attrs[n],setAttribute(n,v){attrs[n]=v;},append(...children){for(const child of children){child.remove();child.parentElement=this;this.children.push(child);}},remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);this.parentElement=null;},querySelector(q){return this.children.find(x=>q==='span'&&x.tagName==='span');}};Object.defineProperty(el,'textContent',{get(){return this.text||this.children.map(x=>x.textContent).join('');},set(v){this.text=v;this.children=[];}});all.push(el);return el;}
-  const left=element('nav'),menu=element('menu'),body=element('body'),canvas=element('button'),label=element('span');canvas.className='native-sidebar fast-canvas-entry';canvas.style.cssText='width: 240px; height: 32px; visibility: hidden;';canvas.append(label);left.append(canvas);
+for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'external plugin'} follows the actual host sidebar without reinitializing on rerender`,async()=>{
+  const calls=[],listeners=new Map(),animation=[];
+  function element(tag,left=0,width=0,height=0){
+    const attrs=new Map();
+    return {tagName:tag,children:[],dataset:{},style:{cssText:''},className:'',parentElement:null,
+      get isConnected(){return this.tagName==='body'||!!this.parentElement?.isConnected;},
+      hasAttribute:key=>attrs.has(key),getAttribute:key=>attrs.get(key),setAttribute(key,value){attrs.set(key,value);},
+      getBoundingClientRect:()=>({left,width,height,top:32}),
+      set textContent(value){this.text=value;for(const child of [...this.children])child.remove();},
+      set innerHTML(value){const label=element('span');label.textContent=value.match(/<span>(.*?)<\/span>/)?.[1];this.append(label);},
+      append(...children){for(const child of children){child.remove();child.parentElement=this;this.children.push(child);}},
+      appendChild(child){this.append(child);return child;},
+      remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);this.parentElement=null;},
+      addEventListener(name,fn){if(name==='click')this.onclick=fn;},
+      querySelectorAll(selector){
+        const matches=node=>selector.split(',').some(part=>{
+          const nativeOnly=part.endsWith(':not([data-forge-sidebar-entry])');
+          if(nativeOnly&&node.hasAttribute('data-forge-sidebar-entry'))return false;
+          if(nativeOnly)part=part.split(':not(')[0];
+          if(part[0]==='.')return node.className.split(' ').includes(part.slice(1));
+          if(part[0]==='#')return node.id===part.slice(1);
+          if(part==='[data-forge-contribution]')return !!node.dataset.forgeContribution;
+          return node.tagName===part;
+        });
+        return this.children.flatMap(node=>[...(matches(node)?[node]:[]),...node.querySelectorAll(selector)]);
+      },
+      querySelector(selector){return this.querySelectorAll(selector)[0]||null;},
+    };
+  }
+  const body=element('body'),head=element('head');
+  function nativeSidebar(compact){
+    const navigation=element(compact?'nav':'aside',0,compact?52:256,700),target=element('div',0,compact?52:256,180);
+    navigation.append(target);body.append(navigation);
+    for(let i=0;i<2;i++){const native=element('button',0,compact?36:256,32);native.className='sidebar-item';target.append(native);}
+    return {navigation,target};
+  }
+  const first=nativeSidebar(false);
   const icon={viewBox:'0 0 24 24',paths:['M12 2L14 10L22 12L14 14L12 22L10 14L2 12L10 10z']};
-  const plugin={id:'test.icon',name:'Icon',enabled:true,builtin,permissions:['sidebar'],contributes:{panels:[{id:'main',entry:'panel.html'}],sidebar:[{id:'open',title:'星枢',panel:'main',icon}]}};
-  const legacy={id:'forge.canvas',enabled:true,builtin:true,contributes:{panels:[{id:'main',builtinPage:'canvas'}],sidebar:[{id:'open',title:'无限画布',panel:'main'}]}};
+  const plugin={id:'test.icon',name:'Icon',enabled:true,builtin,apiVersion:5,entry:'index.js',permissions:['sidebar','panels'],contributes:{panels:[{id:'main',entry:'panel.html'}],sidebar:[{id:'open',title:'星枢',panel:'main',icon}]}};
+  const legacy={id:'forge.canvas',enabled:false,builtin:true,contributes:{panels:[{id:'main',builtinPage:'canvas'}],sidebar:[{id:'open',title:'无限画布',panel:'main'}]}};
   const snapshot={plugins:[plugin,legacy],dynamic:[],output:[],context:{},slots:{entries:[]}};
-  const document={body,createElement:element,createElementNS:(_ns,tag)=>element(tag),getElementById:id=>id==='fast-canvas-entry'?canvas:null,querySelector:q=>q==='[role="menubar"]'?menu:null,querySelectorAll:q=>q==='[data-forge-contribution]'?all.filter(e=>e.parentElement&&e.dataset.forgeContribution):[]};
-  const ipc={sendSync:()=>({}),on(){},async invoke(_channel,request){calls.push(request);return request.method==='snapshot'?snapshot:true;}};
-  const sandbox={document,window:{addEventListener(){}},require:()=>({ipcRenderer:ipc,contextBridge:{exposeInMainWorld(){}}}),console,setTimeout,clearTimeout};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../runtime/forge-preload.cjs'),'utf8'),sandbox);
-  await sandbox.__forgeBridge.refresh();const button=left.children.find(x=>x!==canvas);assert(button);assert.equal(menu.children.length,0);assert.equal(button.children[0].tagName,'svg');assert.equal(button.children[0].children[0].getAttribute('d'),icon.paths[0]);assert.equal(button.getAttribute('aria-label'),'星枢');
-  assert.equal(button.className,canvas.className);assert.equal(button.style.cssText,'width: 240px; height: 32px; ');
-  await button.onclick();assert(calls.some(x=>x.method==='openPanel'&&x.args.id==='test.icon'));
-  await sandbox.__forgeBridge.refresh();assert.equal(left.children.length,2,'legacy native entry is not duplicated');
-  canvas.style.cssText='width: 36px; height: 36px;';label.style.display='none';await sandbox.__forgeBridge.refresh();assert.equal(button.querySelector('span').style.display,'none');assert.equal(button.style.cssText,canvas.style.cssText);
-  const replacement=element('nav');replacement.append(canvas);await sandbox.__forgeBridge.refresh();assert.equal(button.parentElement,replacement);
-  plugin.enabled=false;await sandbox.__forgeBridge.refresh();assert.equal(button.parentElement,null);
+  const document={body,head,createElement:element,createElementNS:(_ns,tag)=>element(tag),getElementById:id=>body.querySelector('#'+id),querySelector:body.querySelector.bind(body),querySelectorAll:body.querySelectorAll.bind(body)};
+  const ipc={sendSync:()=>({}),on(){},async invoke(channel,request){
+    calls.push({channel,...request});
+    if(request?.method==='snapshot')return snapshot;
+    if(channel==='fast-ext:overview')return {threads:[],jobs:[],forgePlugins:snapshot.plugins};
+    if(channel==='fast-ext:host-ready')return null;
+    return true;
+  }};
+  const sandbox=vm.createContext({document,innerWidth:1200,innerHeight:800,window:{addEventListener(name,fn){listeners.set(name,[...(listeners.get(name)||[]),fn]);}},require:()=>({ipcRenderer:ipc,contextBridge:{exposeInMainWorld(){}}}),console,setTimeout,clearTimeout,setInterval(){},requestAnimationFrame:fn=>animation.push(fn),MutationObserver:class{observe(){}}});
+  for(const file of ['forge-preload.cjs','host-preload.cjs','host-workspace.cjs'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../runtime',file),'utf8'),sandbox);
+  const refresh=()=>sandbox.__forgeBridge.refresh();
+  const sidebarButtons=()=>body.querySelectorAll('[data-forge-contribution]');
+  for(const ready of listeners.get('DOMContentLoaded').slice(1))ready();
+  await refresh();
+  const button=sidebarButtons()[0];assert.equal(button.parentElement,first.target);assert.equal(button.getAttribute('aria-label'),'星枢');
+  assert.equal(button.children[0].tagName,'svg');assert.equal(button.children[0].children[0].getAttribute('d'),icon.paths[0]);
+  assert(button.hasAttribute('data-forge-sidebar-entry'));assert.match(button.style.cssText,/width:100%/);
+  assert.equal(document.getElementById('fast-canvas-entry'),null,'disabled canvas is not an anchor');
+  assert.equal(document.getElementById('fast-todos-entry').parentElement,first.target);
+  await button.onclick();assert(calls.some(x=>x.method==='openPanel'&&x.args.id==='test.icon'&&x.args.view==='main'));
+  const duplicate=element('button');duplicate.dataset.forgeContribution=button.dataset.forgeContribution;first.target.append(duplicate);
+  sandbox.__forgeBridge.layout();assert.deepEqual(sidebarButtons(),[button]);
+  const next=nativeSidebar(true);first.navigation.remove();
+  for(const resize of listeners.get('resize'))resize();
+  for(const paint of animation.splice(0))paint();
+  await refresh();
+  const replacement=sidebarButtons()[0];assert.equal(sidebarButtons().length,1);assert.equal(replacement.parentElement,next.target);
+  assert.equal(replacement.querySelector('span').style.display,'none');assert.match(replacement.style.cssText,/width:36px/);
+  assert.equal(document.getElementById('fast-todos-entry').querySelector('span').style.display,'none');
+  assert.equal(calls.filter(x=>x.channel==='forge:frame').length,builtin?0:1);
+  plugin.enabled=false;await refresh();assert.deepEqual(sidebarButtons(),[]);
 });

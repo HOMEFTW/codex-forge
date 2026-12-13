@@ -2,6 +2,7 @@
 const {test} = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm');
 const {RemoteChat} = require('../runtime/remote-chat.cjs');
 const {NativePredictionPolicy} = require('../runtime/native-prediction-policy.cjs');
+const {NativeHostConnection} = require('../runtime/native-host-connection.cjs');
 const upstream = require('./fixtures/remote-chat-native-261120.json');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 test('API6 adapter exercises actual 26.1120 host request/notification/response methods, including guard timing', async t => {
@@ -33,8 +34,13 @@ test('API6 adapter exercises actual 26.1120 host request/notification/response m
 test('API6 policy injection binds/replaces/releases only the existing registry connection',async t=>{
   const seen=[],notifications=new Set(),accounts=new Set(),states=new Set(),add=set=>fn=>{set.add(fn);return()=>set.delete(fn);};let registryChanged;
   const connection={getAccount:async()=>({requiresOpenaiAuth:false}),registerInternalNotificationHandler:add(notifications),registerInternalAuthenticatedPrincipalChangeHandler:add(accounts),registerInternalConnectionStateHandler:add(states)};
-  const policy=new NativePredictionPolicy(()=>{},()=>{},value=>seen.push(value));t.after(()=>policy.dispose());
-  policy.attach({settings:{getEffective:()=>false,onDidChange:()=>()=>{}},connections:{subscribe:fn=>{registryChanged=fn;return()=>{};},getMaybeConnection:()=>connection},hostId:'local'});
+  const source=new NativeHostConnection(),policy=new NativePredictionPolicy(()=>{},{hostConnection:source});
+  t.after(()=>{policy.dispose();source.dispose();});
+  source.onConnection(value=>seen.push(value));
+  source.attach({connections:{subscribe:fn=>{registryChanged=fn;return()=>{};},getMaybeConnection:()=>connection},hostId:'local'});
+  policy.attach({settings:{getEffective:()=>false,onDidChange:()=>()=>{}}});
   assert.equal(seen.at(-1),connection);registryChanged({hostId:'other',type:'added',connection:{}});assert.equal(seen.at(-1),connection);
+  policy.dispose();
+  assert.equal(source.connection,connection);
   registryChanged({hostId:'local',type:'removed',connection});assert.equal(seen.at(-1),null);assert.equal(notifications.size,0);
 });

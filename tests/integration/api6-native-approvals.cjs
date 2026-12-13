@@ -127,7 +127,10 @@ test('native control initialization replaces unavailable bootstrap and restores 
   const initial=await service.bootstrap();assert.equal(initial.approvalStatus.state,'unavailable');
   const waiting=service.events({after:initial.cursor,connectionEpoch:initial.connectionEpoch,waitMs:1000});
   release();
-  assert.equal((await waiting).reset,true);
+  const update=await waiting;
+  assert.equal(update.reset,false);
+  assert.equal(update.connectionEpoch,initial.connectionEpoch);
+  assert(update.events.some(event=>event.method==='approval/status'));
   for(let i=0;i<30&&(!service.approvalsAvailable||!service.pending.size);i++)await tick();
   assert.equal((await service.bootstrap()).approvalStatus.state,'ready');
   const request=(await service.dispatch('remoteChat.pending',{})).requests[0];assert.equal(request.params.threadId,'background');
