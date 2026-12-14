@@ -3878,14 +3878,54 @@ var { AsyncResource } = require("node:async_hooks");
 var { WebSocket } = require_ws();
 var { readAttachment } = require_attachments();
 var { createTransfers, capability } = require_transfers();
-var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/resume", "thread/fork", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
-var errorValue = (error) => ({ code: String(error.code || "REQUEST_FAILED"), message: String(error.message || error).slice(0, 1500) });
+var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/resume", "thread/fork", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
+var errorValue = (error) => ({ code: String(error?.code || "REQUEST_FAILED"), message: String(error?.message || error).slice(0, 1500) });
+var definiteApprovalError = /* @__PURE__ */ new Set(["INVALID_ARGUMENT", "PERMISSION_DENIED", "STALE_REQUEST", "APPROVAL_SNAPSHOT_UNAVAILABLE", "METHOD_NOT_FOUND", "CAPABILITY_UNAVAILABLE"]);
+var unknownApproval = () => ({ error: { code: "APPROVAL_OUTCOME_UNKNOWN", message: "\u5BA1\u6279\u7ED3\u679C\u5F85\u786E\u8BA4\uFF0C\u8BF7\u5728\u684C\u9762\u7AEF\u6838\u5BF9", uncertain: true } });
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), ".codex", "forge-web", "connection.json");
   const transfers = createTransfers(path.join(path.dirname(connectionFile), "transfers"));
+  const detachedFile = path.join(path.dirname(connectionFile), "project-detached.json");
+  let detached;
+  function removals() {
+    if (!detached) detached = new Set(fs.existsSync(detachedFile) ? JSON.parse(fs.readFileSync(detachedFile, "utf8")) : []);
+    return detached;
+  }
+  function membership(thread) {
+    return thread && !thread.projectId && removals().has(thread.id) ? { ...thread, projectDetached: true } : thread;
+  }
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
   const completed = /* @__PURE__ */ new Map(), predictionViews = /* @__PURE__ */ new Set(), pluginClients = /* @__PURE__ */ new Set();
   let attempts = 0;
+  let approvalAttempts = /* @__PURE__ */ new Map();
+  function setEpoch(next) {
+    if (epoch !== next) {
+      completed.clear();
+      approvalAttempts = /* @__PURE__ */ new Map();
+    }
+    epoch = next;
+  }
+  function respond(params, signature) {
+    const id = params?.requestId;
+    if (typeof id !== "string" || !id || id.length > 200) {
+      return Promise.resolve({ error: { code: "INVALID_ARGUMENT", message: "\u5BA1\u6279\u8BF7\u6C42 ID \u65E0\u6548" } });
+    }
+    const attemptsById = approvalAttempts;
+    const previous = attemptsById.get(id);
+    if (previous) return previous.signature === signature ? previous.promise : Promise.resolve(unknownApproval());
+    const promise = dispatch("respond", params).then(
+      (result) => attemptsById === approvalAttempts && result?.accepted === true ? { result } : unknownApproval(),
+      (cause) => {
+        if (attemptsById !== approvalAttempts) return unknownApproval();
+        const error = errorValue(cause);
+        if (definiteApprovalError.has(error.code)) attemptsById.delete(id);
+        else error.uncertain = true;
+        return { error };
+      }
+    );
+    attemptsById.set(id, { signature, promise });
+    return promise;
+  }
   const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || "", error: failure, apiVersion: 7 });
   const send = (value) => {
     if (socket?.readyState === WebSocket.OPEN) {
@@ -3953,7 +3993,21 @@ function createConnector(forge, options = {}) {
         return { type: "localImage", path: file };
       }) };
     }
-    return forge.request("remoteChat.request", { method, params });
+    const result = await forge.request("remoteChat.request", { method, params });
+    if (method === "thread/metadata/update") {
+      const { threadId, projectId } = params;
+      if (result?.thread?.id !== threadId || (result.thread.projectId ?? "") !== projectId) throw Error("\u9879\u76EE\u5F52\u5C5E\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0\u804A\u5929\u5217\u8868");
+      const ids = new Set(removals());
+      if (projectId) ids.delete(threadId);
+      else ids.add(threadId);
+      const temp = detachedFile + "." + crypto.randomUUID() + ".tmp";
+      fs.writeFileSync(temp, JSON.stringify([...ids]), { mode: 384, flag: "wx" });
+      fs.renameSync(temp, detachedFile);
+      detached = ids;
+    }
+    if (method === "thread/list") return { ...result, data: result.data.map(membership) };
+    if (["thread/resume", "thread/read", "thread/metadata/update"].includes(method) && result.thread) return { ...result, thread: membership(result.thread) };
+    return result;
   }
   async function events(signal) {
     try {
@@ -3961,8 +4015,8 @@ function createConnector(forge, options = {}) {
         const page = await forge.request("remoteChat.events", { after: cursor, connectionEpoch: epoch, waitMs: 2e4 }, { signal });
         if (signal.aborted) break;
         cursor = page.cursor;
-        epoch = page.connectionEpoch;
-        if (page.reset) send({ type: "reset" });
+        setEpoch(page.connectionEpoch);
+        if (page.reset) send({ type: "reset", connectionEpoch: epoch });
         for (const event of page.events) {
           if (["promptPrediction/update", "webPlugins/event", "webPlugins/invalidated"].includes(event.method)) {
             if (predictionViews.has(event.params?.clientId) || pluginClients.has(event.params?.clientId)) send({ type: "event", event, clientId: event.params.clientId });
@@ -3990,7 +4044,7 @@ function createConnector(forge, options = {}) {
       const boot = await forge.request("remoteChat.bootstrap", {});
       if (!boot.connected) throw Error("\u672C\u673A Codex \u8FDE\u63A5\u5C1A\u672A\u5C31\u7EEA");
       cursor = boot.cursor;
-      epoch = boot.connectionEpoch;
+      setEpoch(boot.connectionEpoch);
       const url = config.url.replace(/^http/, "ws") + "/ws/device";
       const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${config.token}` }, maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15e3 });
       socket = ws;
@@ -4019,13 +4073,18 @@ function createConnector(forge, options = {}) {
         const signature = crypto.createHash("sha256").update(JSON.stringify({ method, params, clientId })).digest("hex");
         const previous = completed.get(requestId);
         if (previous && previous.signature !== signature) return send({ type: "reply", id, error: { code: "REQUEST_ID_CONFLICT", message: "\u91CD\u590D\u8BF7\u6C42\u5185\u5BB9\u4E0D\u4E00\u81F4" } });
-        const promise = previous?.promise || dispatch(method, params, clientId).then((result) => ({ result }), (error) => ({ error: errorValue(error) }));
+        const promise = previous?.promise || (method === "respond" ? respond(params, signature) : dispatch(method, params, clientId).then((result) => ({ result }), (error) => ({ error: errorValue(error) })));
         if (!previous) {
           completed.set(requestId, { signature, promise });
           if (completed.size > 256) completed.delete(completed.keys().next().value);
         }
+        const approvalEpoch = epoch;
         promise.then((value) => {
-          if (socket === ws) send({ type: "reply", id, ...value });
+          if (socket !== ws) return;
+          if (approvalEpoch !== epoch) {
+            value = method === "respond" ? unknownApproval() : { error: { code: "STALE_CONNECTION", message: "\u5BBF\u4E3B\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u540C\u6B65" } };
+          }
+          send({ type: "reply", id, ...value });
         });
       });
       ws.on("error", (error) => {

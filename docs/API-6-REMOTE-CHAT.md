@@ -39,6 +39,9 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 | --- | --- |
 | `model/list` | cursor、limit、includeHidden |
 | `project/list` | cursor、limit、sortDirection、sortKey |
+| `project/create` | idempotencyKey、name、roots，网页传入一个已有本机文件夹的绝对路径 |
+| `project/delete` | projectId，移除项目并保留文件和聊天记录 |
+| `thread/metadata/update` | threadId、projectId，空字符串表示移出项目，工作目录保持不变 |
 | `thread/list` | cursor、limit、archived、cwd、projectId、searchTerm、sortDirection、sortKey、modelProviders、sourceKinds、currentAccountOnly；0.9.0 宿主另支持 ancestorThreadId、parentThreadId（非 null 时互斥） |
 | `thread/read` | threadId、includeTurns |
 | `thread/turns/list` | threadId、cursor、limit、sortDirection、itemsView |
@@ -107,7 +110,7 @@ after 是宿主事件序号，默认 0。waitMs 为 0–20000。每次回复至�
 | --- | --- |
 | `authoritative:true` 且 `requests:[]` | 清空待审批列表 |
 | `authoritative:false` 或快照调用失败 | 保留同一 epoch 内已有卡片并锁定操作。`degraded` 表示快照暂不可用，`unavailable` 表示通道未就绪 |
-| `respond` 返回 `{accepted:true}` 或卡片带有 `outcome.state:'accepted'` | 显示宿主已受理并锁定重复提交。最终审批结果以桌面端为准 |
+| `respond` 返回 `{accepted:true}` 或卡片带有 `outcome.state:'accepted'` | 等待同步时锁定重复提交，收到解决事件或权威快照确认请求已移除后收起卡片 |
 | `APPROVAL_OUTCOME_UNKNOWN`、提交后断线或超时、`outcome.state:'uncertain'` | 提示核对桌面端结果，锁定卡片，重连后也不自动重发 |
 
 ```js

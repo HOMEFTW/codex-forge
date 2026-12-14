@@ -119,3 +119,36 @@ test('official Codex catalog detects Ultra for Sol and Astra',{skip:!process.env
   assert.equal(model.multiAgentVersion,'v2');assert.equal(model.multiAgentEffort,'xhigh');
  }
 });
+
+test('Fast repairs a refreshed name-only Astra cache for settings and startup without losing visibility or per-key limits',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-picker-refresh-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const cache=path.join(root,'models_cache.json');
+ const placeholder={slug:astra63,display_name:astra63,visibility:'list',supported_in_api:true,priority:50,context_window:272000,max_context_window:272000,
+  input_modalities:['text'],supports_reasoning_effort_updates:false,supported_reasoning_levels:[{effort:'none'}],default_reasoning_level:'none',service_tiers:[]};
+ const stale={models:[{slug:sol,visibility:'list'},placeholder]};
+ const settings={enableTerra:false,hiddenModels:[sol]};
+ const registry={root,status:()=>({enabled:true}),settings:()=>settings};
+ const source={id:'f'.repeat(24),enabled:true,name:'Extra',models:[astra63],contextWindows:{[astra63]:128000},detectedReasoningLevels:{[astra63]:['none']},detectedServiceTiers:{[astra63]:[]}};
+ const load=()=>JSON.parse(fs.readFileSync(applyFastModelSettings({registry,codexHome:root,env:{},sources:[source]}).path)).models;
+ fs.writeFileSync(cache,JSON.stringify(stale));
+ assert.deepEqual(modelOptions({codexHome:root,settings}).find(m=>m.id===astra63),{id:astra63,name:'GPT-6.3-Astra',fast:true,ultrafast:false});
+ const list=load(),base=list.find(m=>m.slug===astra63),alias=list.find(m=>m.slug===encodeModel(source.id,astra63));
+ assert.equal(list.filter(m=>m.slug===astra63).length,1);assert.equal(base.visibility,'list');assert.equal(base.priority,50);
+ assert.deepEqual(base.supported_reasoning_levels.map(row=>row.effort),[...efforts,'persistent']);assert.equal(base.default_reasoning_level,'low');
+ assert.equal(base.supports_reasoning_effort_updates,true);assert.deepEqual(base.service_tiers.map(row=>row.id),['priority']);
+ assert.equal(base.max_context_window,872000);assert(base.input_modalities.includes('image'));assert.equal(base.multi_agent_version,'v2');
+ assert.equal(list.find(m=>m.slug===sol).visibility,'hide');assert.deepEqual(alias.supported_reasoning_levels.map(row=>row.effort),['none']);
+ assert.deepEqual(alias.service_tiers,[]);assert.equal(alias.context_window,128000);
+ settings.hiddenModels=[astra63];assert.equal(load().find(m=>m.slug===astra63).visibility,'hide');
+ settings.hiddenModels=[];assert.equal(load().find(m=>m.slug===astra63).visibility,'list');
+ assert.deepEqual(JSON.parse(fs.readFileSync(cache)),stale);
+ for(const patch of [{visibility:'hide'},{supported_in_api:false},{max_context_window:192000,context_window:192000},{display_name:'Restricted Astra'}]){
+  fs.writeFileSync(cache,JSON.stringify({models:[{...placeholder,...patch}]}));
+  const model=load()[0];
+  if(patch.visibility||patch.supported_in_api===false){assert.equal(model.visibility,'hide');assert(!modelOptions({codexHome:root}).some(m=>m.id===astra63));}
+  else assert.equal(model.default_reasoning_level,'none');
+ }
+ fs.writeFileSync(cache,JSON.stringify(stale));fs.writeFileSync(path.join(root,'config.toml'),'model_catalog_json = "models_cache.json"\n');
+ assert.equal(load().find(m=>m.slug===astra63).default_reasoning_level,'none');
+ assert.equal(modelOptions({codexHome:root}).find(m=>m.id===astra63).fast,false);
+});

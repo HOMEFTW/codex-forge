@@ -1,5 +1,5 @@
 import type {JsonObject, JsonValue, RequestOptions} from './api5.js';
-export type RemoteChatMethod = 'model/list'|'project/list'|'thread/list'|'thread/read'|'thread/turns/list'|'thread/items/list'|'thread/items/read'|'thread/start'|'thread/resume'|'thread/fork'|'thread/name/set'|'thread/archive'|'thread/unarchive'|'turn/start'|'turn/steer'|'turn/interrupt';
+export type RemoteChatMethod = 'model/list'|'project/list'|'project/create'|'project/delete'|'thread/metadata/update'|'thread/list'|'thread/read'|'thread/turns/list'|'thread/items/list'|'thread/items/read'|'thread/start'|'thread/resume'|'thread/fork'|'thread/name/set'|'thread/archive'|'thread/unarchive'|'turn/start'|'turn/steer'|'turn/interrupt';
 export interface RemoteChatEvent {sequence:number;method:string;params:JsonObject}
 export interface RemoteApprovalStatus {state:'ready'|'degraded'|'unavailable';reason:string|null}
 /** The host token is opaque and scoped to the current connection epoch. */

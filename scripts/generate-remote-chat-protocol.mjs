@@ -7,6 +7,9 @@ if (!source) throw Error('Usage: node scripts/generate-remote-chat-protocol.mjs 
 const definitions = {
   'model/list': ['ModelListParams', 'cursor limit includeHidden'],
   'project/list': ['ProjectListParams', 'cursor limit sortDirection sortKey'],
+  'project/create': ['ProjectCreateParams', 'idempotencyKey name roots'],
+  'project/delete': ['ProjectDeleteParams', 'projectId'],
+  'thread/metadata/update': ['ThreadMetadataUpdateParams', 'threadId projectId'],
   'thread/list': ['ThreadListParams', 'cursor limit archived cwd projectId searchTerm sortDirection sortKey modelProviders sourceKinds currentAccountOnly ancestorThreadId parentThreadId'],
   'thread/read': ['ThreadReadParams', 'threadId includeTurns'],
   'thread/turns/list': ['ThreadTurnsListParams', 'threadId cursor limit sortDirection itemsView'],
@@ -49,6 +52,6 @@ function load(name, fields, folder = 'v2') {
   const schema = clean(selected); schema.additionalProperties = false;
   return {schema, definitions: picked};
 }
-const result = {source: 'Codex 26.1120.5083.0 app-server JSON schema', requests: Object.fromEntries(Object.entries(definitions).map(([method, [name, fields]]) => [method, load(name, fields)])), responses: Object.fromEntries(Object.entries(approvals).map(([method, name]) => [method, load(name, null, '')]))};
+const result = {source: 'Codex 26.1209.4107.0 app-server JSON schema', requests: Object.fromEntries(Object.entries(definitions).map(([method, [name, fields]]) => [method, load(name, fields)])), responses: Object.fromEntries(Object.entries(approvals).map(([method, name]) => [method, load(name, null, '')]))};
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 fs.writeFileSync(path.join(root, 'runtime/remote-chat-protocol.json'), JSON.stringify(result, null, 2) + '\n');

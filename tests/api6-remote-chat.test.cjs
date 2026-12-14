@@ -166,3 +166,31 @@ test('native remote approvals distinguish session command decisions from adverti
   assert.throws(()=>validateResponse(form,{action:'accept',content:{},_meta:{persist:'always',other:true}},{nativeManager:true}),/持久确认/);
   assert.throws(()=>validateResponse(form,{action:'accept',content:{},_meta:{persist:'always'}}),/持久确认/);
 });
+
+test('remote projects allow local folders and project membership only', async t => {
+  const f = fixture(t);
+  const create = {name:'Workbench',idempotencyKey:'key-1',roots:[{path:f.cwd}]};
+  for (const [method,params] of [
+    ['project/create',create],['thread/metadata/update',{threadId:'chat-1',projectId:'work-1'}],
+    ['thread/metadata/update',{threadId:'chat-1',projectId:''}],['project/delete',{projectId:'work-1'}],
+  ]) {
+    await request(f,method,params);
+    assert.deepEqual(f.calls.at(-1),{method,params});
+  }
+  const count = f.calls.length;
+  for (const [method,params] of [
+    ['project/create',{...create,roots:[]}],['project/create',{...create,name:'  '}],
+    ['project/create',{...create,roots:[{path:'relative'}]}],
+    ['project/create',{...create,roots:[{path:__filename}]}],
+    ['project/create',{...create,roots:[{path:f.cwd,extra:1}]}],
+    ['project/delete',{projectId:''}],['project/delete',{projectId:'p',deleteFiles:true}],
+    ['thread/metadata/update',{threadId:'chat-1'}],['thread/metadata/update',{threadId:'chat-1',projectId:null}],
+    ['thread/metadata/update',{threadId:'chat-1',projectId:'work-1',gitInfo:{branch:'other'}}],
+    ['thread/metadata/update',{threadId:'chat-1',projectId:'work-1',daybreakEnabled:true}],
+  ]) await assert.rejects(request(f,method,params),{code:'INVALID_ARGUMENT'});
+  assert.equal(f.calls.length,count);
+  const after=f.service.sequence;
+  f.notify('project/changed',{changeType:'created',projectId:'work-1'});
+  f.notify('thread/project/updated',{threadId:'chat-1',projectId:'work-1'});
+  assert.deepEqual((await f.service.events({after})).events.map(e=>e.method),['project/changed','thread/project/updated']);
+});

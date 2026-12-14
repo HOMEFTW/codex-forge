@@ -74,8 +74,8 @@ function readModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.h
   return { source, catalog, fromCache: !catalogPath };
 }
 
-function configuredModels(catalog, { enableTerra = true, enable62Models = true, ultrafastModels = [] } = {}, picker) {
-  const models = catalog.models.map(model => ({ ...model }));
+function configuredModels({ catalog, fromCache }, { enableTerra = true, enable62Models = true, ultrafastModels = [] } = {}, picker) {
+  const models = catalog.models.map(model => ({ ...(picker && fromCache ? picker.refreshCachedModel(model) : model) }));
   // Derive Terra before applying Sol's per-model context override.
   const terra = enableTerra ? terraDescriptor(models) : null;
   const gpt62 = enable62Models ? gpt62Descriptors(models) : [];
@@ -111,14 +111,13 @@ function configuredModels(catalog, { enableTerra = true, enable62Models = true, 
   for (const model of models) if (ultrafastModels.includes(model.slug) && picker?.allowUltrafastOverride(model.slug) !== false && !model.service_tiers?.some(tier => tier.id === 'ultrafast')) {
     model.service_tiers = [...(model.service_tiers || []), { ...ULTRA_TIER }];
   }
+  if (picker) for (const model of models) picker.configure(model,model.slug,{original:catalog.models.find(m=>m.slug===model.slug)});
   return { models, target, derived };
 }
 
 function modelOptions({ settings = {}, ...options } = {}) {
-  const { catalog } = readModelCatalog(options);
-  const picker=fastPicker();
-  const { models } = configuredModels(catalog, settings, picker);
-  return models.filter(model => model.visibility !== 'hide' && picker.reference(model.slug)).map(model => ({
+  const { models } = configuredModels(readModelCatalog(options), settings, fastPicker());
+  return models.filter(model => model.visibility !== 'hide').map(model => ({
     id: model.slug, name: model.display_name || model.slug,
     fast: !!model.service_tiers?.some(tier => tier.id === 'priority'),
     ultrafast: !!model.service_tiers?.some(tier => tier.id === 'ultrafast'),
@@ -134,9 +133,7 @@ function validateModelSelection(settings, options = {}) {
 // Build a Forge-owned overlay, never change the user's config or model cache.
 function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root = path.join(codexHome, 'forge'), catalogPath, settings = {}, sources=[], reviewCurrentModel=false, picker } = {}) {
   const { source, catalog, fromCache } = readModelCatalog({ codexHome, catalogPath });
-  const base = picker && fromCache ? { ...catalog, models: catalog.models.map(picker.refreshCachedWindow) } : catalog;
-  const { models, target, derived } = configuredModels(base, settings, picker);
-  if(picker)for(const model of models)picker.configure(model,model.slug,{original:catalog.models.find(m=>m.slug===model.slug)});
+  const { models, target, derived } = configuredModels({catalog, fromCache}, settings, picker);
   const hidden = new Set(settings.hiddenModels || []), selectable = models.filter(model => model.visibility !== 'hide');
   // A refreshed catalog can remove the user's last visible model. Keep the picker
   // usable in that case; settings stay intact so the user can revise the selection.

@@ -12,12 +12,24 @@ function project(m){return {id:m.slug,default:m.default_reasoning_level,efforts:
 
 // The desktop supplies its own binary. The checked-in projection of model/list
 // is for standalone Forge tooling, which has no Electron resources directory.
-function readOfficial(executable){
-  if(!executable)return snapshot.models;
+function readBundled(executable){
   const raw=execFileSync(executable,['debug','models','--bundled'],{encoding:'utf8',windowsHide:true,maxBuffer:16*1024*1024,timeout:10000});
-  return JSON.parse(raw).models.filter(m=>m.visibility==='list'&&m.supported_in_api).map(project);
+  return JSON.parse(raw).models.filter(m=>m.visibility==='list'&&m.supported_in_api);
 }
+function readOfficial(executable){return executable?readBundled(executable).map(project):snapshot.models;}
 let official,persistent;
+function descriptors(){
+  if(!official){
+    const bin=executable();
+    official=new Map((bin?readBundled(bin):[]).map(model=>[model.slug,model]));
+    if(!official.has(astra63.slug)){
+      const fallback=structuredClone(astra63);
+      if(!supportsPersistent())fallback.supported_reasoning_levels=fallback.supported_reasoning_levels.filter(row=>row.effort!=='persistent');
+      official.set(astra63.slug,fallback);
+    }
+  }
+  return official;
+}
 function supportsPersistent(){
   const bin=executable();if(!bin)return true;
   if(persistent===undefined){
@@ -27,20 +39,27 @@ function supportsPersistent(){
   return persistent;
 }
 function reference(id){
-  official??=new Map(readOfficial(process.resourcesPath&&path.join(process.resourcesPath,'codex.exe')).map(m=>[m.id,m]));
-  return official.get(id)??(id===astra63.slug?project(astra63):undefined);
+  const model=descriptors().get(id);
+  if(model)return project(model);
+  if(!executable())return snapshot.models.find(row=>row.id===id);
 }
 function addMissingModel(models){
   if(models.some(model=>model.slug===astra63.slug)||!models.some(model=>['gpt-6.2-astra','gpt-6-astra'].includes(model.slug)))return;
-  // Pinned OpenAI Codex rust-v0.177.3 descriptor, including native Persistent instructions.
-  const model=structuredClone(astra63);
-  if(!supportsPersistent())model.supported_reasoning_levels=model.supported_reasoning_levels.filter(row=>row.effort!=='persistent');
-  models.push(model);
+  models.push(structuredClone(descriptors().get(astra63.slug)));
 }
 const tierInfo={priority:{id:'priority',name:'Fast',description:'Priority processing'},ultrafast:{id:'ultrafast',name:'Ultrafast',description:'Ultrafast processing'}};
 function allowUltrafastOverride(id,source){return id!==astra63.slug||!!source&&!Object.hasOwn(source.detectedServiceTiers||{},id);}
-function refreshCachedWindow(model){
-  // Replace only the legacy Astra entry and the old name-only Sol placeholder.
+function refreshCachedModel(model){
+  // A provider refresh can return a generic, text-only row for a known model.
+  // Restore the matching bundled descriptor, keeping the provider's list policy.
+  const placeholder=model.display_name===model.slug&&model.supported_in_api!==false&&
+    model.supports_reasoning_effort_updates===false&&model.supported_reasoning_levels?.length===1&&
+    model.supported_reasoning_levels[0].effort==='none'&&!model.service_tiers?.length&&
+    model.input_modalities?.length===1&&model.input_modalities[0]==='text'&&
+    model.context_window===272_000&&model.max_context_window===272_000;
+  const native=placeholder&&descriptors().get(model.slug);
+  if(native)return {...structuredClone(native),visibility:model.visibility??native.visibility,priority:model.priority??native.priority};
+
   const legacyAstra=model.slug==='gpt-6-astra'&&model.context_window===1_050_000&&model.max_context_window===1_050_000;
   const placeholderSol=model.slug==='gpt-6.2-sol'&&model.context_window===272_000&&model.max_context_window===272_000&&
     model.supports_reasoning_effort_updates===false&&model.supported_reasoning_levels?.length===1&&model.supported_reasoning_levels[0]?.effort==='none';
@@ -70,7 +89,7 @@ function discovered(payload,models){
 }
 function configure(model,id,{source,original}={}){
   const ref=reference(id);
-  if(!source&&!ref)model.visibility='hide';
+  if(!source&&(!ref||model.supported_in_api===false))model.visibility='hide';
   const tiers=Array.isArray(model.service_tiers)?[...model.service_tiers]:[];
   if(source&&Object.hasOwn(source.detectedServiceTiers||{},id)){
     model.service_tiers=source.detectedServiceTiers[id].map(tier=>tiers.find(value=>value.id===tier)||tierInfo[tier]);
@@ -100,4 +119,4 @@ function configure(model,id,{source,original}={}){
     model.multi_agent_reasoning_effort??=ref.multiAgentEffort;
   }
 }
-module.exports={readOfficial,reference,addMissingModel,allowUltrafastOverride,refreshCachedWindow,configure,discovered};
+module.exports={readOfficial,reference,addMissingModel,allowUltrafastOverride,refreshCachedModel,configure,discovered};

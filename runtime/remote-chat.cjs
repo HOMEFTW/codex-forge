@@ -39,6 +39,15 @@ function validateRequest(method, params) {
   need(object(params), 'params 必须为对象');
   validateValue(requests[method], params, method);
   for (const name of ['threadId', 'turnId', 'expectedTurnId', 'ancestorThreadId', 'parentThreadId']) if (params[name] !== undefined && params[name] !== null) need(typeof params[name] === 'string' && /^[\w-]{1,200}$/.test(params[name]), name + ' 无效');
+  if (method === 'project/create') {
+    need(params.name.trim() && params.idempotencyKey.trim(), '项目名称和请求标识不能为空');
+    need(params.roots.length === 1 && Object.keys(params.roots[0]).length === 1, '请选择一个项目文件夹');
+    localPath(params.roots[0].path, true);
+  }
+  if (method === 'project/delete' || method === 'thread/metadata/update') {
+    need((method === 'thread/metadata/update' && params.projectId === '') ||
+      (typeof params.projectId === 'string' && /^[\w-]{1,200}$/.test(params.projectId)), '项目 ID 无效');
+  }
   if (method === 'thread/list') need(params.ancestorThreadId == null || params.parentThreadId == null, 'ancestorThreadId 与 parentThreadId 互斥');
   if (params.limit !== undefined && params.limit !== null) need(params.limit >= 1 && params.limit <= 100, '分页 limit 必须为 1–100');
   if (method === 'thread/items/read') need(params.itemIds.length >= 1 && params.itemIds.length <= 100 && params.itemIds.every(id => id.length > 0), 'itemIds 需要 1–100 个非空 ID');
@@ -401,7 +410,7 @@ class RemoteChat {
       ...(record.remoteApproval && {remoteApproval:record.remoteApproval}), ...(outcome && {outcome})};
   }
   observe({method, params = {}}) {
-    if (!/^(?:thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
+    if (!/^(?:project\/changed$|thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
     if (/^thread\/(?:closed|deleted|archived)$/.test(method) || method === 'thread/name/updated' && this.titleTasks.get(params.threadId)?.state !== 'writing') this.titleTasks.delete(params.threadId);
     if (method === 'serverRequest/resolved') {
       const record = [...this.pending.values()].find(item => item.nativeId === params.requestId);
