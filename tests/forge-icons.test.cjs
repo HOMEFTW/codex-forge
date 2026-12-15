@@ -84,3 +84,10 @@ for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'externa
   assert.equal(calls.filter(x=>x.channel==='forge:frame').length,builtin?0:1);
   plugin.enabled=false;await refresh();assert.deepEqual(sidebarButtons(),[]);
 });
+
+test('expanded plugin management keeps the sidebar launcher and popover available',()=>{
+  const preload=fs.readFileSync(path.join(__dirname,'../runtime/host-preload.cjs'),'utf8');
+  const rule=preload.split('\n').find(line=>line.includes('body:has([data-fast-native-mode="expanded"]'));
+  assert.match(rule,/data-floating-chat-surface/);
+  assert.doesNotMatch(rule,/data-forge-sidebar-entry|forge-sidebar-launcher|forge-sidebar-menu|fast-information-summary/);
+});

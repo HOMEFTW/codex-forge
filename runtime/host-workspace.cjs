@@ -144,21 +144,24 @@
     let card = document.getElementById('fast-information-summary');
     if (!enabled || !overview.threadId) { card?.remove(); return; }
     // Follow the actual sidebar entry rather than mistaking a nested nav for its full width.
-    const visibleSidebar = element => {
+    const visibleSidebar = (element, native=false) => {
       const rect=element.getBoundingClientRect();
-      return rect.left>=0&&rect.left<100&&rect.width>=40&&rect.width<460&&rect.right<=innerWidth&&rect.height>innerHeight*.55&&rect.bottom>0;
+      return rect.left>=0&&rect.left<100&&rect.width>=40&&(native||rect.width<460)&&rect.right<=innerWidth+1&&rect.height>innerHeight*.55&&rect.bottom>0;
     };
-    let sidebar=[...document.querySelectorAll('[data-sidebar-navigation-root]')].find(visibleSidebar);
+    let sidebar=[...document.querySelectorAll('[data-sidebar-navigation-root]')].find(element=>visibleSidebar(element,true));
     if(!sidebar) {
       const located = globalThis.__forgeSidebarMount?.locateSidebar?.();
       if (located && visibleSidebar(located)) sidebar = located;
     }
-    sidebar||=[...document.querySelectorAll('nav,[role="navigation"],aside,[role="complementary"]')].filter(visibleSidebar).sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left||b.getBoundingClientRect().width-a.getBoundingClientRect().width)[0];
+    sidebar||=[...document.querySelectorAll('nav,[role="navigation"],aside,[role="complementary"]')].filter(element=>visibleSidebar(element)).sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left||b.getBoundingClientRect().width-a.getBoundingClientRect().width)[0];
     if(!sidebar) { card?.remove(); return; }
     const rect=sidebar.getBoundingClientRect(), compact=rect.width<150;
-    // The native footer's ResizeObserver reserves its measured height for the thread list.
-    const dock=sidebar.querySelector('[class~="absolute"][class~="inset-x-0"][class~="bottom-0"]')||sidebar.querySelector('footer')
-      || (sidebar.matches?.('[data-sidebar-navigation-root].sidebar-navigation.flex-col') ? sidebar : null);
+    // The native flex sidebar places the settings/account row after its scroll area.
+    // Insert a sibling above it so neither that row nor the conversation list clips the card.
+    const flexSidebar=sidebar.matches?.('[data-sidebar-navigation-root].sidebar-navigation.flex-col');
+    const settingsRow=flexSidebar && sidebar.querySelector(':scope > .relative.z-20.shrink-0, :scope > footer, :scope > [role="navigation"] + .shrink-0');
+    const dock=flexSidebar ? sidebar :
+      sidebar.querySelector('[class~="absolute"][class~="inset-x-0"][class~="bottom-0"]')||sidebar.querySelector('footer');
     const footer=[...sidebar.querySelectorAll('button,[role="button"]')].filter(element=>!element.closest('#fast-information-summary')).map(element=>element.getBoundingClientRect())
       .filter(item=>item.width>16&&item.height>=24&&item.top>=rect.bottom-72&&item.top<rect.bottom);
     const bottom=footer.length?Math.min(...footer.map(item=>item.top))-8:rect.bottom-62;
@@ -168,7 +171,11 @@
       card.addEventListener('click',()=>open('information-stats'));
     }
     const parent=dock||document.body;
-    if(card.parentElement!==parent) { if(dock && dock!==sidebar) dock.prepend(card); else parent.appendChild(card); }
+    if(settingsRow){
+      if(card.parentElement!==sidebar||card.nextElementSibling!==settingsRow)sidebar.insertBefore(card,settingsRow);
+    } else if(card.parentElement!==parent) {
+      if(dock && dock!==sidebar)dock.prepend(card);else parent.appendChild(card);
+    }
     const speed=card.querySelector('[data-fast-info-speed]'), fingerprint=card.querySelector('[data-fast-info-fingerprint]');
     const value=infoSummary?.threadId===overview.threadId?infoSummary:null;
     text(speed,value?.speed==null?'—':Number(value.speed).toFixed(1));

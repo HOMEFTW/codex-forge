@@ -104,6 +104,22 @@ test('disabled plugin and missing conversation remove the card',()=>{
   h.host.initialize(h.overview(null));assert.equal(h.card(),undefined);
 });
 
+test('the summary sits above settings and tracks a replaced footer without duplicate inserts',()=>{
+  const h=harness();h.sidebar.native=true;
+  h.sidebar.rect={left:0,width:485,top:32,height:768,right:485,bottom:800};
+  h.sidebar.matches=selector=>selector.includes('.sidebar-navigation.flex-col');
+  let settings={},inserts=0;
+  h.sidebar.querySelector=selector=>selector.includes(':scope > .relative.z-20.shrink-0')?settings:null;
+  h.sidebar.insertBefore=(node,anchor)=>{
+    assert.equal(anchor,settings);node.parentElement=h.sidebar;node.nextElementSibling=anchor;
+    h.elements.set(node.id,node);inserts++;
+  };
+  const card=h.card();assert.equal(card.parentElement,h.sidebar);assert.equal(card.nextElementSibling,settings);
+  assert.equal(h.card(),card);assert.equal(inserts,1);
+  settings={};assert.equal(h.card(),card);assert.equal(card.nextElementSibling,settings);assert.equal(inserts,2);
+  h.host.initialize(h.overview(null));assert.equal(h.card(),undefined);
+});
+
 test('a footerless native sidebar reserves space after the scrollable list',()=>{
   const h=harness();
   h.sidebar.native=true;

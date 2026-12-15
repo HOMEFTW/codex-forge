@@ -226,8 +226,8 @@
       #forge-sidebar-menu button:focus-visible{outline:0;background:rgba(127,127,127,.16)}
     `;
     // Quick Chat draws its background and resize handles alongside the chat surface.
-    // Hide their shared frame only while the foreground Forge tab is expanded.
-    style.textContent += 'body:has([data-fast-native-mode="expanded"][data-fast-native-active="true"][data-fast-native-visible="true"]) :is([data-forge-sidebar-entry],#forge-sidebar-menu,#fast-information-summary,section:has(> div > [data-floating-chat-surface]),[data-floating-chat-surface]){display:none!important}';
+    // Keep the sidebar launcher and its popover usable while an expanded plugin tab is active.
+    style.textContent += 'body:has([data-fast-native-mode="expanded"][data-fast-native-active="true"][data-fast-native-visible="true"]) :is(section:has(> div > [data-floating-chat-surface]),[data-floating-chat-surface]){display:none!important}';
     document.head.appendChild(style);
     new MutationObserver(refresh).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-fast-native-mode', 'data-fast-native-page','data-forge-settings-plugin'] });
     refresh(); ipcRenderer.invoke('fast-ext:host-ready').then(show).catch(() => {});
