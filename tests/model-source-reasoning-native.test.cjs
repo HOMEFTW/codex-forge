@@ -92,6 +92,11 @@ test('official CLI lists saved extra-source models and sends their selections to
  assert.equal(requests.length,2);
  assert.deepEqual(requests.map(request=>request.body.reasoning?.effort),['medium','high']);
  for(const request of requests){assert.equal(request.url,'/vendor/responses');assert.equal(request.body.model,'vendor-model');assert.equal(request.authorization,'Bearer fixture-only-vendor-key');}
+ for(const request of requests){
+  const tools=request.body.tools||[];
+  assert(tools.some(tool=>tool.type==='function'&&tool.name==='exec_command'),'ordinary vendor turns must expose the terminal directly');
+  assert(!request.body.input.some(item=>item.type==='additional_tools'&&item.tools.some(tool=>tool.name==='functions')));
+ }
  const probeCwd=path.join(root,'probe');fs.mkdirSync(probeCwd);
  const samples=await probeWithRpc({threadId:started.thread.id,model,provider:'fixture',effort:'high',probeCwd,call,
   subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener);}});

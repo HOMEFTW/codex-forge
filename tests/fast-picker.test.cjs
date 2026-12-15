@@ -5,6 +5,29 @@ const {ModelSources,encodeModel}=require('../runtime/model-sources.cjs');
 const {readOfficial}=require('../plugins/forge.fast/picker.cjs');
 const sol='gpt-6.2-sol', astra='gpt-6.2-astra', efforts=['low','medium','high','xhigh','max','ultra'];
 const astra63='gpt-6.3-astra';
+test('Fast uses direct Responses tools for third-party sources without changing native GPT or the cache',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-direct-tools-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const gemini='gemini-4-neon', other='vendor/other-model', gpt='openai/gpt-6.3-astra';
+ const native={slug:sol,visibility:'list',tool_mode:'code_mode_only',use_responses_lite:true,shell_type:'unified_exec'};
+ const catalog={models:[native,{...native,slug:gemini}]};
+ const cache=path.join(root,'models_cache.json');fs.writeFileSync(cache,JSON.stringify(catalog));
+ const key={id:'c'.repeat(24),name:'Fixture',enabled:true,models:[gemini,other,sol,gpt],
+  reasoningLevels:{[gemini]:['high','xhigh']},contextWindows:{[gemini]:300000}};
+ const registry={root,status:()=>({enabled:true}),settings:()=>({enableTerra:false})};
+ const file=applyFastModelSettings({registry,codexHome:root,env:{},sources:[key]}).path;
+ const models=JSON.parse(fs.readFileSync(file)).models;
+ const alias=id=>models.find(m=>m.slug===encodeModel(key.id,id));
+ const mode=m=>[m.tool_mode,m.use_responses_lite];
+ for(const id of [gemini,other]){
+  assert.deepEqual(mode(alias(id)),['direct',false]);
+  assert.equal(alias(id).shell_type,'unified_exec');
+  assert.equal(alias(id).auto_review_model_override,alias(id).slug);
+ }
+ for(const m of [models[0],models[1],alias(sol),alias(gpt)])assert.deepEqual(mode(m),mode(native));
+ assert.deepEqual(alias(gemini).supported_reasoning_levels.map(row=>row.effort),['high','xhigh']);
+ assert.equal(alias(gemini).context_window,300000);
+ assert.deepEqual(JSON.parse(fs.readFileSync(cache)),catalog);
+});
 test('Fast adds GPT-6.3 Astra to stale catalogs and keeps extra key settings independent',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-astra63-picker-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const cache=path.join(root,'models_cache.json');

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "apiVersion": 7,
-  "version": "0.10.9",
+  "version": "0.10.10",
   "compatibility": {
     "codex": [
       "26.1106.6628.0",
@@ -23,7 +23,7 @@
       "26.1212.2500.0"
     ],
     "forge": [
-      "0.10.9"
+      "0.10.10"
     ]
   },
   "permissions": [

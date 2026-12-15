@@ -89,6 +89,12 @@ function discovered(payload,models){
 }
 function configure(model,id,{source,original}={}){
   const ref=reference(id);
+  // Extra models inherit a GPT template. Responses gateways need standalone
+  // functions in tools, not a Code Mode namespace inside additional_tools.
+  if(source&&!ref&&!/(?:^|\/)gpt(?:[-.]|\d|$)/i.test(id)){
+    model.tool_mode='direct';
+    model.use_responses_lite=false;
+  }
   if(!source&&(!ref||model.supported_in_api===false))model.visibility='hide';
   const tiers=Array.isArray(model.service_tiers)?[...model.service_tiers]:[];
   if(source&&Object.hasOwn(source.detectedServiceTiers||{},id)){
