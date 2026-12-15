@@ -177,12 +177,14 @@ function prepareModelCatalog({ codexHome = process.env.CODEX_HOME || path.join(o
 function applyFastModelSettings({ registry, codexHome, env = process.env, sources=[] }) {
   // Never inherit a stale overlay or Fast flag when settings cannot be read.
   delete env.CODEX_FORGE_MODEL_CATALOG;
+  delete env.CODEX_FORGE_VIDEO;
   env.CODEX_FORGE_FAST = '0';
   env.CODEX_FORGE_SPEED = 'native';
   try {
     const enabled = registry.status('forge.fast').enabled;
     const settings = enabled ? registry.settings('forge.fast') : { defaultSpeed: 'native', enableTerra: false, enable62Models: false, hiddenModels: [] };
     env.CODEX_FORGE_FAST = enabled ? '1' : '0';
+    if (enabled && settings.videoMode !== 'off') env.CODEX_FORGE_VIDEO = settings.videoMode === 'server' ? 'server' : 'client';
     env.CODEX_FORGE_SPEED = settings.defaultSpeed;
     const result = prepareModelCatalog({ codexHome, root: registry.root, settings, sources:enabled?sources:[], reviewCurrentModel:enabled, picker:enabled?fastPicker():null });
     env.CODEX_FORGE_MODEL_CATALOG = result.path;

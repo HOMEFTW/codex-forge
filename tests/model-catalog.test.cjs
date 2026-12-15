@@ -163,7 +163,7 @@ test('the Fast plugin owns Terra, visibility and speed settings across disable a
   const config = require('../forge.config.json');
   const options = { root: path.join(home, 'forge'), codexHome: home, bundledRoot: path.join(__dirname, '../plugins'), versions: { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion } };
   const registry = new ForgeRegistry(options), env = {};
-  assert.deepEqual(registry.settings('forge.fast'), { defaultSpeed: 'fast', enableTerra: true, hiddenModels: [], ultrafastModels: [] });
+  assert.deepEqual(registry.settings('forge.fast'), { defaultSpeed: 'fast', videoMode: 'client', enableTerra: true, hiddenModels: [], ultrafastModels: [] });
   registry.settings('forge.fast', { defaultSpeed: 'native', enableTerra: true, hiddenModels: ['gpt-6-sol'] });
   let result = applyFastModelSettings({ registry, codexHome: home, env });
   let models = JSON.parse(fs.readFileSync(result.path)).models;
@@ -171,7 +171,7 @@ test('the Fast plugin owns Terra, visibility and speed settings across disable a
   assert(models.some(m => m.slug === 'gpt-6.1-terra'));
   assert(models.some(m => m.slug === 'gpt-6.2-sol'));
   assert(models.some(m => m.slug === 'gpt-6.2-astra'));
-  assert.equal(env.CODEX_FORGE_FAST, '1'); assert.equal(env.CODEX_FORGE_SPEED, 'native');
+  assert.equal(env.CODEX_FORGE_FAST, '1'); assert.equal(env.CODEX_FORGE_SPEED, 'native'); assert.equal(env.CODEX_FORGE_VIDEO,'client');
   assert.equal(env.CODEX_FORGE_MODEL_CATALOG, result.path);
   assert.throws(() => registry.settings('forge.fast', { hiddenModels: models.map(m => m.slug) }), /至少保留/);
   assert.deepEqual(registry.settings('forge.fast').hiddenModels, ['gpt-6-sol']);

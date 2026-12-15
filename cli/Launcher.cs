@@ -8,7 +8,7 @@ using System.Reflection;
 [assembly: AssemblyTitle("Codex Forge")]
 [assembly: AssemblyProduct("Codex Forge")]
 [assembly: AssemblyDescription("Codex Forge plugin host launcher")]
-[assembly: AssemblyVersion("0.10.8.0")]
+[assembly: AssemblyVersion("0.10.9.0")]
 internal static class Launcher {
     static string Quote(string value) { return "\""+value.Replace("\"", "\\\"")+"\""; }
     // 同版本修订也可能更新客户端或插件内容；不能只比较 Forge 版本号。
@@ -39,6 +39,18 @@ internal static class Launcher {
         } catch { return true; }
     }
     [STAThread] static int Main(string[] args) {
+        if(args.Length==3 && args[0]=="--choose-video") {
+            using(var picker=new OpenFileDialog()) {
+                picker.Title=(args[1]=="server"?"上传整段视频到 ":"按模型要求发送画面和音频到 ")+args[2];
+                picker.Filter="视频文件|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi";
+                picker.CheckFileExists=true;
+                if(picker.ShowDialog()==DialogResult.OK) {
+                    byte[] data=System.Text.Encoding.UTF8.GetBytes(picker.FileName);
+                    using(var stream=Console.OpenStandardOutput()) stream.Write(data,0,data.Length);
+                }
+            }
+            return 0;
+        }
         Application.EnableVisualStyles();
         try {
             string root=AppDomain.CurrentDomain.BaseDirectory;

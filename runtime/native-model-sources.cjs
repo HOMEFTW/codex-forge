@@ -18,7 +18,7 @@ function wrap(connection,original,{sources,router,enabled=()=>process.env.CODEX_
     prepared={...prepared,params:{...prepared.params,config:{...prepared.params?.config,'features.guardianv2.enabled':false}}};
     if(!sources)({sources,router}=instance(connection));
     const selected=decodeModel(prepared.params?.model);if(selected)sources.resolve(selected.id,selected.model);
-    if(!sources.list().some(x=>x.enabled))return prepared;
+    if(!router?.videoMode&&!sources.list().some(x=>x.enabled))return prepared;
     const check=connection.captureRequestLifetime?.();
     const p=prepared.params||{},reply=await native('config/read',{includeLayers:false,...(p.cwd?{cwd:p.cwd}:{})}),config=reply.config||{};
     // Preserve request/project defaults and all native permissions. No auth file
@@ -44,7 +44,7 @@ function wrap(connection,original,{sources,router,enabled=()=>process.env.CODEX_
 function instance(connection){
   let value=instances.get(connection);if(value)return value;
   const root=process.env.CODEX_FORGE_HOME||path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'forge');
-  const sources=new ModelSources({root,credentials:sourceCredentials()}),router=new ModelSourceRouter({sources});
+  const sources=new ModelSources({root,credentials:sourceCredentials()}),router=new ModelSourceRouter({sources,videoMode:process.env.CODEX_FORGE_VIDEO});
   value={sources,router};instances.set(connection,value);return value;
 }
 // Short-lived sampling processes do not load the desktop host. Give them the

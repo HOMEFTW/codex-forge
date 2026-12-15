@@ -51,10 +51,17 @@ const { applyFastModelSettings } = require('./model-catalog.cjs');
 const defaultTarget = () => ({ agent: 'codex', model: '', reasoningEffort: '' });
 function install() {
   const { app, BrowserWindow, ipcMain, Menu, MenuItem, dialog, shell } = require('electron');
+  ipcMain.on('forge:video-drop',(event,file)=>{
+    const frame=event.senderFrame,main=event.sender.mainFrame;
+    if(!frame||!main||frame.routingId!==main.routingId||frame.processId!==main.processId||!event.sender.getURL().startsWith('app://-/')||!process.env.CODEX_FORGE_VIDEO){event.returnValue=null;return;}
+    let marker=null;
+    try{marker=require('./video-attachment.cjs').stage(file);}catch{ /* The editor reports a rejected file. */ }
+    event.returnValue=marker;
+  });
   ipcMain.on('forge:startup-flags', event => {
     const frame = event.senderFrame, main = event.sender.mainFrame;
     const trusted = frame && main && frame.routingId === main.routingId && frame.processId === main.processId && event.sender.getURL().startsWith('app://-/');
-    event.returnValue = { fastEnabled: !!trusted && process.env.CODEX_FORGE_FAST === '1', browserEnabled: !!trusted && process.env.CODEX_FAST_IAB === '1', externalBrowserEnabled: !!trusted && process.env.CODEX_FORGE_EXTERNAL_BROWSER === '1', computerUseEnabled: !!trusted && process.env.CODEX_FORGE_COMPUTER_USE === '1' };
+    event.returnValue = { videoEnabled: !!trusted && !!process.env.CODEX_FORGE_VIDEO, fastEnabled: !!trusted && process.env.CODEX_FORGE_FAST === '1', browserEnabled: !!trusted && process.env.CODEX_FAST_IAB === '1', externalBrowserEnabled: !!trusted && process.env.CODEX_FORGE_EXTERNAL_BROWSER === '1', computerUseEnabled: !!trusted && process.env.CODEX_FORGE_COMPUTER_USE === '1' };
   });
   app.setName?.('Codex Forge');
   app.setAppUserModelId?.('HOMEFTW.CodexForge');

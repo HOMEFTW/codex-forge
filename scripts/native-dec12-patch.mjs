@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {rewriteExtension} from './native-tabs-patch.mjs';
+import {patchNov09Factory} from './native-nov09-patch.mjs';
+
+function replace(source,from,to){
+  assert.equal(source.split(from).length,2,'Dec12 native anchor changed: '+from);
+  return source.replace(from,()=>to);
+}
+const title='Codex Forge 插件设置';
+export function patchDec12Factory(source,id,extension){
+  switch(id){
+    case 'EpL9': {
+      assert(source.startsWith('EpL9:(function(e,t,n){')&&source.endsWith('})')&&source.includes('let s=new Map;function o(e){return s.get(e)}')&&source.includes('v:function(e,t,n){'));
+      const symbols={registryMap:'s',register:'t.v',controller:'n("ZU27").I',routeUnavailable:'n("tSEg").R',fullWidth:'n("QcW8").k',
+        react:'n("AVZA")',openPanel:'n("XXJV").y',layout:'((scope,target,options)=>n("WwnD").x(scope,target.tab,options))',
+        routeScope:'n("fo2r").g(n("tSEg").G)',fullWidthRead:'n("fo2r").y(n("QcW8").k)'};
+      return source.slice(0,-2)+'\n/* FAST_NATIVE_WORKSPACE_TABS */\n'+rewriteExtension(extension,symbols)
+        +'\nn.d(t,{__forgeRememberScope:()=>fastWorkspaceRememberScope});fastWorkspaceRegisterTabs();\n})';
+    }
+    case 'kuTU':
+      source=replace(source,'kuTU:(function(e,t,n){','kuTU:(function(e,t,n){const __forgeNativeRequire=n;');
+      return replace(source,'e2=o.g(d.G),e5=k.d()','e2=o.g(d.G),e5=(__forgeNativeRequire("EpL9").__forgeRememberScope(e2),k.d())');
+    case 'QIlL':
+      source=replace(source,'nM=n_.flatMap(eg);','nM=[...n_.flatMap(eg),{slug:"codex-forge"}];');
+      return replace(source,'let nk=n_.find(eA);','let nk=n_.find(eA)||((eS??eH)==="codex-forge"?{section:{slug:"codex-forge"},visible:true,pending:false,error:false}:void 0);');
+    case 'Wlfu':
+      source=replace(source,'sections:eP.filter(t=>"billing"!==t||null==e)','sections:eP.filter(t=>"codex-forge"!==t&&("billing"!==t||null==e))');
+      source=replace(source,'slugs:["plugins-settings","file-type-handlers"','slugs:["plugins-settings","codex-forge","file-type-handlers"');
+      source=replace(source,'eF=e=>{if("codex-micro"','eF=e=>{if(e==="codex-forge")return '+JSON.stringify(title)+';if("codex-micro"');
+      source=replace(source,'eL.y(e.slug,X)','eL.y(e.slug==="codex-forge"?"plugins-settings":e.slug,X)');
+      source=replace(source,'eL.y("section"===e.kind?e.panelSlug:e.sectionSlug,_)','eL.y(e.panelSlug==="codex-forge"?"plugins-settings":"section"===e.kind?e.panelSlug:e.sectionSlug,_)');
+      return replace(source,'if(eP.O(t).catch','if(t==="codex-forge")return;if(eP.O(t).catch');
+    case 'nPOj':
+      return replace(source,'shouldRenderRouteContent:c}=r;if(o){','shouldRenderRouteContent:c}=r;if(l==="codex-forge")return(0,s.jsx)("div",{"data-forge-settings-mount":"true","data-forge-settings-plugin":new URLSearchParams(i.search).get("plugin")||"",style:{width:"100%",height:"100%",minHeight:500,display:"flex"}});if(o){');
+    case 'UTF2':
+      source=replace(source,'let t=_.G(e.slug),','let t=e.slug==="codex-forge"?{id:"codexForge.settings",defaultMessage:'+JSON.stringify(title)+'}:_.G(e.slug),');
+      return replace(source,'i=w.y(e.slug,S),','i=w.y(e.slug==="codex-forge"?"plugins-settings":e.slug,S),');
+    case 'HHvo': {
+      source=replace(source,'D?.get("enable_i18n",!1)','!0');
+      const extra=JSON.parse(fs.readFileSync(new URL('../runtime/zh-cn-extra.json',import.meta.url),'utf8'));
+      return replace(source,'let t=await _.d(W);','let t=await _.d(W);if(j==="zh-CN")t={...t,...'+JSON.stringify(extra)+'};');
+    }
+    case 'XADK': {
+      const gate=source.match(/e\([Lz]\.\$,"72216192"\)\?\.get\("enable_i18n",!0\)/);
+      assert(gate,'Dec12 locale gate changed');
+      return replace(source,gate[0],'!0');
+    }
+    case 'ipV4': {
+      // Preserve the native access policy, loading status and retry callback.
+      const method=source.match(/(\w+)\?\.authMethod;/)?.[1];
+      assert(method);
+      source=replace(source,'"amazonBedrock"===e}', '"amazonBedrock"===e||globalThis.__codexForgeStartup?.fastEnabled===true&&e==="apikey"}');
+      const normalized='('+method+'?.authMethod??(globalThis.__codexForgeStartup?.fastEnabled===true&&'+method+'?.requiresAuth===false?"apikey":null))';
+      assert.equal(source.split(method+'?.authMethod').length,3);
+      return source.replaceAll(method+'?.authMethod',()=>normalized);
+    }
+    case 'G4w3':return patchNov09Factory(source,'PAzX',extension);
+    case 'IIEq':return replace(source,'h.Z("1506311413")','h.Z("1506311413")||globalThis.__codexForgeStartup?.computerUseEnabled===true');
+    case 'jWaO':return replace(source,'u.Z("410065390")','u.Z("410065390")||globalThis.__codexForgeStartup?.externalBrowserEnabled===true');
+    case 'yrds':return replace(source,'d.Z("410262010")','d.Z("410262010")||globalThis.__codexForgeStartup?.browserEnabled===true');
+    default:throw Error('Unexpected Dec12 module '+id);
+  }
+}

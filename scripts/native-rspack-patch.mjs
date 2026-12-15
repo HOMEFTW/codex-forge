@@ -1,3 +1,4 @@
+import {patchDec12Factory} from './native-dec12-patch.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { rewriteExtension } from './native-tabs-patch.mjs';
@@ -96,8 +97,8 @@ export function patchRspackMember(source, member, modules, extension, version = 
     assert(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= limit, 'Invalid Rspack module range');
     const original = source.slice(start, end);
     assert.equal(crypto.createHash('sha256').update(original).digest('hex'), sha256, 'Rspack module digest changed: ' + member + ':' + id);
-    assert(original.startsWith(id + '(') || ['nov23', 'nov25', 'dec03', 'dec08', 'dec09'].includes(version) && original.startsWith(id + ':(function('), 'Rspack module ID changed');
-    result = result.slice(0, start) + (version === 'dec09' ? patchDec09Factory(original, id, extension, entry) : version === 'dec08' ? patchDec08Factory(original, id, extension) : version === 'dec03' ? patchDec03Factory(original, id, extension) : version === 'nov25' ? patchNov25Factory(original, id, extension) : version === 'nov23' ? patchNov23Factory(original, id, extension) : version === 'nov16' ? patchNov16Factory(original, id, extension) : version === 'nov12' ? patchNov12Factory(original, id, extension) : version === 'nov09' ? patchNov09Factory(original, id, extension) : patchRspackFactory(original, id, extension)) + result.slice(end);
+    assert(original.startsWith(id + '(') || ['nov23', 'nov25', 'dec03', 'dec08', 'dec09', 'dec12'].includes(version) && original.startsWith(id + ':(function('), 'Rspack module ID changed');
+    result = result.slice(0, start) + (version === 'dec12' ? patchDec12Factory(original, id, extension) : version === 'dec09' ? patchDec09Factory(original, id, extension, entry) : version === 'dec08' ? patchDec08Factory(original, id, extension) : version === 'dec03' ? patchDec03Factory(original, id, extension) : version === 'nov25' ? patchNov25Factory(original, id, extension) : version === 'nov23' ? patchNov23Factory(original, id, extension) : version === 'nov16' ? patchNov16Factory(original, id, extension) : version === 'nov12' ? patchNov12Factory(original, id, extension) : version === 'nov09' ? patchNov09Factory(original, id, extension) : patchRspackFactory(original, id, extension)) + result.slice(end);
     limit = start;
   }
   return result;

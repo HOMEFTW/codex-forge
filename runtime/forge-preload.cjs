@@ -6,7 +6,37 @@
   let snapshot = null, serial = 0, refreshing = false, rerun = false, nativeRequest;
   // Main-process argv is not inherited by sandboxed renderer processes. Expose
   // an immutable startup value before native React code evaluates its gate.
-  contextBridge.exposeInMainWorld('__codexForgeStartup', ipcRenderer.sendSync('forge:startup-flags'));
+  const startupFlags=ipcRenderer.sendSync('forge:startup-flags');
+  contextBridge.exposeInMainWorld('__codexForgeStartup',startupFlags);
+  if(startupFlags?.videoEnabled){
+    const {webUtils}=require('electron');
+    function attachVideo(event){
+      if(!event.isTrusted||!event.target?.closest?.('[data-codex-composer-root]'))return;
+      const files=Array.from((event.clipboardData||event.dataTransfer)?.files||[]);
+      if(!files.some(file=>/\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(file.name)))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(files.length!==1){window.alert('请每次发送一个视频。');return;}
+      const input=event.target.closest('[data-codex-composer-root]').querySelector('[contenteditable="true"],textarea');
+      if(!input)return;
+      const value=input.tagName==='TEXTAREA'?input.value:input.innerText;
+      if(value.includes('【视频 ')){window.alert('请先发送或移除当前视频。');return;}
+      const token=ipcRenderer.sendSync('forge:video-drop',webUtils.getPathForFile(files[0]));
+      if(!token){window.alert('无法添加视频，请从本机文件夹选择文件。');return;}
+      input.focus();
+      const text=token+' ';
+      if(input.tagName==='TEXTAREA'){
+        input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      }else {
+        const selection=getSelection();
+        if(!selection.rangeCount||!input.contains(selection.anchorNode))selection.selectAllChildren(input);
+        selection.collapseToEnd();
+        if(!document.execCommand('insertText',false,text))window.alert('当前输入框拒绝插入附件，请用 #视频 加问题发送。');
+      }
+    }
+    window.addEventListener('paste',attachVideo,true);
+    window.addEventListener('drop',attachVideo,true);
+  }
   const invoke = (method, args = {}) => ipcRenderer.invoke('forge:manage', {method,args});
   const post = (frame, name, value, metadata) => frame.contentWindow?.postMessage({forgePluginEvent:{name,value,metadata}}, '*');
   const escapeScript = s => s.replace(/<\/script/gi, '<\\/script');

@@ -46,7 +46,7 @@ class ForgeAppServer {
     });
   }
   async initialize(signal,{humanApproval=false}={}){
-    await this.call('initialize',{clientInfo:{name:'codex_forge',version:'0.10.8'},capabilities:{experimentalApi:true,...(humanApproval?{requiredHumanApproval:true}:{})}},{signal});
+    await this.call('initialize',{clientInfo:{name:'codex_forge',version:'0.10.9'},capabilities:{experimentalApi:true,...(humanApproval?{requiredHumanApproval:true}:{})}},{signal});
     this.write({method:'initialized'});
   }
   reply(id,result){this.write({id,result});}

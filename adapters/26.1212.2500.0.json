@@ -1,0 +1,266 @@
+{
+  "schemaVersion": 1,
+  "forgeVersion": "0.10.9",
+  "apiVersion": 8,
+  "codexVersion": "26.1212.2500.0",
+  "codexBuildVersion": "26.1212.21740",
+  "architecture": "x64",
+  "packageIdentity": "OpenAI.Codex",
+  "publisher": "CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B",
+  "downloadUrl": "https://persistent.oaistatic.com/codex-app-prod/releases/26.1212.2500.0/ChatGPT-x64.msix",
+  "packageBytes": 776081764,
+  "packageSHA256": "acf98c4b5fa75cecbb9ff401aaba4aa614f68a4e3051180e232f4e411c91e198",
+  "baseASARSHA256": "1624e6648e2c1101286bb260797bcf1c6f7253da3313234d5b221474b0e01608",
+  "baseExecutableSHA256": "03813c47c06889ad011d1f388a33dc16aa9b1013230a440cba0f3258e1575bd9",
+  "members": {
+    "desktopFeatures": ".vite/build/early-bootstrap-868-32ea3ed15a4c6576.js",
+    "metadataGeneration": ".vite/build/early-bootstrap-868-32ea3ed15a4c6576.js",
+    "network": ".vite/build/early-bootstrap-200-d38b3a9b9da641da.js",
+    "networkHost": ".vite/build/app-server-host.js"
+  },
+  "patchSet": "dec12",
+  "nativeSymbols": {
+    "requestQueue": "uW",
+    "predictionSetting": "ei1",
+    "managerService": "Ti",
+    "metadataService": "eND"
+  },
+  "rspackModules": [
+    {
+      "id": "UTF2",
+      "member": "webview/assets/async/109399.d04240cb7f.js",
+      "start": 699,
+      "end": 3423,
+      "sha256": "f6e5d1491d554d4d1a67f1710413fcf8867962df1d47b4240b585b468b9d77a3"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/121293.fa058cd048.js",
+      "start": 3336,
+      "end": 3625,
+      "sha256": "8ce1eb7f2ffab6b868bb162d0009d6bfa2a94f229f2352a83d61fdf3dd19a2cf"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/153300.be72ce6b10.js",
+      "start": 1635,
+      "end": 1924,
+      "sha256": "1c8e09fcbdcfe2bc2b302f69f02606b61f05178ad7b50fb9adce258bcf3d0afc"
+    },
+    {
+      "id": "kuTU",
+      "member": "webview/assets/async/185431.2bd6f67ffa.js",
+      "start": 14852,
+      "end": 120676,
+      "sha256": "d7e5faa8c4c2b0cd8075474895d01f800faf0ae46644f439e5359813fa1858de"
+    },
+    {
+      "id": "Wlfu",
+      "member": "webview/assets/async/199405.8640bfefd7.js",
+      "start": 14352,
+      "end": 61251,
+      "sha256": "1f9282dad4123bf34ede0f20a2b533271f87bfd4fda7c4ea9918dfb980905eaf"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/248810.60471c7895.js",
+      "start": 41146,
+      "end": 42045,
+      "sha256": "356d077dd4f5307f7680a4087d62874b2b3414afbfd52297c7de9f770b09088a"
+    },
+    {
+      "id": "nPOj",
+      "member": "webview/assets/async/276681.cf506cebf2.js",
+      "start": 94494,
+      "end": 514317,
+      "sha256": "59aae4f6ea304cc6fd10cc3aec84b7f14ccc1f479d4d0410372ae728bb671072"
+    },
+    {
+      "id": "XADK",
+      "member": "webview/assets/async/323384.49f633db22.js",
+      "start": 12451,
+      "end": 24446,
+      "sha256": "0d9e7ea30d5cb95f0246ee940f34a2e212d4419f21542aec8502fc886fe3b9e1"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/355487.49568e6c2d.js",
+      "start": 59632,
+      "end": 60531,
+      "sha256": "7d35b3e189623ab51cb549e07589d6b95a033e86934eb5f542bf83688d774fa7"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/405615.e14dd0a72a.js",
+      "start": 22735,
+      "end": 23024,
+      "sha256": "07967be3a80f29e5a9283d68c75037a1159a2b6a3aeb6bb7137078bb3c087090"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/4635.ff18bc4fdd.js",
+      "start": 30936,
+      "end": 31835,
+      "sha256": "c5ddefd8cdee76bbeee67e004fad115bb6a7bd4353cab6310b8cb780fbd6f05e"
+    },
+    {
+      "id": "XADK",
+      "member": "webview/assets/async/526419.e8b9b408ba.js",
+      "start": 48725,
+      "end": 60720,
+      "sha256": "d56445b699ee40b90a0f772b56bc0ffbdc2fbc5cbbc560e1d2f4017d80651f21"
+    },
+    {
+      "id": "QIlL",
+      "member": "webview/assets/async/563437.cac4737687.js",
+      "start": 77718,
+      "end": 91215,
+      "sha256": "08509c0c42d776cb166c35bca8fa20884c91091fa91667615382123a28aa4868"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/64255.fa20f50039.js",
+      "start": 122733,
+      "end": 123632,
+      "sha256": "8cc938218e30dc9f133ad333aa836fceb0632a92ffedc0ec81e660ae29ae3f94"
+    },
+    {
+      "id": "G4w3",
+      "member": "webview/assets/async/674917.25b8457c2a.js",
+      "start": 1967,
+      "end": 2267,
+      "sha256": "44b574088ab46fbc9df249b4043e7a8578bfc4ca2de1c6456486db56d13eabfe"
+    },
+    {
+      "id": "EpL9",
+      "member": "webview/assets/async/785732.4ce485c45f.js",
+      "start": 2932602,
+      "end": 2934549,
+      "sha256": "c727c9e61836dbb547eb7e671b5653aa63d5691fa301d5607ec7f6c38a30d300"
+    },
+    {
+      "id": "IIEq",
+      "member": "webview/assets/async/785732.4ce485c45f.js",
+      "start": 5534943,
+      "end": 5537959,
+      "sha256": "dcac5fbc8133ecff7ccd576e08cea1893c8217c59e8a387be23c4d54f2b3b6af"
+    },
+    {
+      "id": "jWaO",
+      "member": "webview/assets/async/785732.4ce485c45f.js",
+      "start": 5537960,
+      "end": 5539673,
+      "sha256": "725f6c86958c9ea07e358a88187d913b1439428bdc2e4b89b9764027f69d6516"
+    },
+    {
+      "id": "yrds",
+      "member": "webview/assets/async/785732.4ce485c45f.js",
+      "start": 5539771,
+      "end": 5541536,
+      "sha256": "6a60c6d3a9c8c8eaa2631f7bc5f854306e2a5b50023f5d2548af889c77768afb"
+    },
+    {
+      "id": "HHvo",
+      "member": "webview/assets/async/785732.4ce485c45f.js",
+      "start": 5558623,
+      "end": 5561022,
+      "sha256": "9fdefca7361ceb1b0b54a5c993ab616069be43b75a81a0d96bd319cc500607e9"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/839916.12a57022aa.js",
+      "start": 75721,
+      "end": 76620,
+      "sha256": "1754df1a47207da9c1a4d75f3e6064c37ae7ff45f8773e9b57f3641491a7c9a0"
+    },
+    {
+      "id": "ipV4",
+      "member": "webview/assets/async/847549.73a9e8b43b.js",
+      "start": 30749,
+      "end": 31648,
+      "sha256": "941151fa9b01bcf392f1456292b772d614e68188305eeefe6f2e1e860a0b81a6"
+    },
+    {
+      "id": "XADK",
+      "member": "webview/assets/async/905476.19bdc15329.js",
+      "start": 216221,
+      "end": 228216,
+      "sha256": "241c5b241bf0d548c524fb9857ae8db18509fd73cb4408e0acd8c4b4af0ea648"
+    }
+  ],
+  "webviewArchive": "webview.asar",
+  "baseWebviewASARSHA256": "825a89cdfadfcff02b55afcb20c02e34811df5fae83bcd4024f3335b729c9b13",
+  "cuaGlobalsSHA256": "b7366796dc767d4ce738426fa23ac365ae238800e36e0dea1bda291294e959b8",
+  "nativePredictionPolicy": {
+    "member": ".vite/build/early-bootstrap-916-bfeb7a0114e5adf2.js",
+    "sha256": "1dda620142557ea46f5581f005ab0d4479eb61a2468f81bee6900d270bc102c1"
+  },
+  "nativeApprovalRouter": {
+    "member": ".vite/build/app-server-host-80-1b1690fb6979e180.js",
+    "sha256": "a15e67a71bbe4b5b16f41e52d8ff22ad8a65df2833a1bc3371f7226df3374923"
+  },
+  "patchFeatures": {
+    "core": {
+      "required": true,
+      "description": "核心宿主引导、Preload、网络启动、设置页与原生标签页接入；渲染分块由 rspackModules 锁定",
+      "modules": [
+        ".vite/build/early-bootstrap.js",
+        ".vite/build/preload.js",
+        "package.json",
+        ".vite/build/early-bootstrap-868-32ea3ed15a4c6576.js",
+        ".vite/build/early-bootstrap-200-d38b3a9b9da641da.js",
+        ".vite/build/app-server-host.js",
+        "webview.asar",
+        "webview/index.html",
+        "resources/cua_node/bin/node_modules/@oai/cua/dist/lib/js/oai_js_cua/src/tinysky_alt/globals.js"
+      ]
+    },
+    "nativeConnection": {
+      "required": true,
+      "description": "主进程原生连接订阅、活动线程跟踪与通知分发",
+      "modules": [
+        ".vite/build/early-bootstrap-916-bfeb7a0114e5adf2.js"
+      ]
+    },
+    "remoteApprovals": {
+      "required": true,
+      "description": "远程网页人工审批桥与审批路由授权守卫",
+      "modules": [
+        ".vite/build/app-server-host.js",
+        ".vite/build/app-server-host-80-1b1690fb6979e180.js",
+        ".vite/build/early-bootstrap-916-bfeb7a0114e5adf2.js"
+      ]
+    },
+    "remoteTitles": {
+      "required": true,
+      "description": "远程新会话自动命名与标题持久化桥",
+      "modules": [
+        ".vite/build/early-bootstrap-868-32ea3ed15a4c6576.js",
+        ".vite/build/app-server-host.js",
+        ".vite/build/early-bootstrap-916-bfeb7a0114e5adf2.js"
+      ]
+    },
+    "modelSources": {
+      "required": true,
+      "description": "多模型来源配置注入与请求重写",
+      "modules": [
+        ".vite/build/early-bootstrap-200-d38b3a9b9da641da.js",
+        ".vite/build/app-server-host.js"
+      ]
+    },
+    "threadContexts": {
+      "required": true,
+      "description": "原生会话上下文绑定与目录追踪",
+      "modules": [
+        ".vite/build/app-server-host.js"
+      ]
+    },
+    "promptPrediction": {
+      "required": true,
+      "description": "原生预测设置读取与账号 Pro 策略判定",
+      "modules": [
+        ".vite/build/early-bootstrap-916-bfeb7a0114e5adf2.js"
+      ]
+    }
+  }
+}
