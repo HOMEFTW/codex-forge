@@ -39,6 +39,14 @@ internal static class Launcher {
         } catch { return true; }
     }
     [STAThread] static int Main(string[] args) {
+        if(args.Length==4 && args[0]=="--confirm-video") {
+            string question=(args[1]=="server"?"将整个视频上传到 ":"允许按需将视频画面和音频发送到 ")+args[2]+"？\r\n\r\n"+args[3];
+            if(MessageBox.Show(question,"Codex Forge · 确认视频附件",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
+                byte[] answer=System.Text.Encoding.ASCII.GetBytes("yes");
+                using(var stream=Console.OpenStandardOutput()) stream.Write(answer,0,answer.Length);
+            }
+            return 0;
+        }
         if(args.Length==3 && args[0]=="--choose-video") {
             using(var picker=new OpenFileDialog()) {
                 picker.Title=(args[1]=="server"?"上传整段视频到 ":"按模型要求发送画面和音频到 ")+args[2];

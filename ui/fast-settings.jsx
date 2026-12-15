@@ -29,7 +29,7 @@ export default function FastModelSettings({plugin,call}) {
       <p className="forge-muted">补齐 Terra 模型和 Fast 档位。Fast 的实际可用性与计费由模型服务决定。</p>
       <p className="forge-muted">GPT-6.2-Sol 默认使用 500K 上下文，无需开启；若服务商声明更低的最大窗口，则遵循该上限。</p>
       <label>原生视频理解<select value={value.videoMode||"client"} disabled={saving} onChange={e=>change({videoMode:e.target.value})}><option value="off">关闭</option><option value="client">按需读取画面与音频（本地 FFmpeg）</option><option value="server">上传整段视频（需要 Files API）</option></select></label>
-      {value.videoMode&&value.videoMode!=="off"&&<p className="forge-muted">使用 GPT-6.3 Astra，将视频拖入或粘贴到会话输入框，写下问题并发送。也可发送「#视频 总结这段视频」再选文件。{value.videoMode==="server"?"视频将上传到当前来源，完成后尝试删除。":"模型可按需读取所选视频的画面和声音。"}来源需支持 video_read，可能产生多轮费用。</p>}
+      {value.videoMode&&value.videoMode!=="off"&&<p className="forge-muted">使用 GPT-6.3 Astra，在输入框拖入、粘贴或添加单个视频，也可发送「#视频 总结这段视频」再选文件。{value.videoMode==="server"?"视频将上传到当前来源，完成后尝试删除。":"模型可按需读取所选视频的画面和声音。"}来源明确拒绝 video_read 时，Forge 会尝试用普通工具和本机 FFmpeg 分段读取。回复注明实际模式，可能产生多轮费用。</p>}
       <label>额外启用 Ultrafast 的模型（每行一个模型 ID）<textarea value={ultrafastText} disabled={saving} onChange={e=>{setUltrafastText(e.target.value);setNotice('');setError('');}}/></label>
       <p className="forge-muted">模型目录自带的 Ultrafast 会自动显示。若自定义服务支持该档位，可在此补充模型 ID；发送独立的 ultrafast 参数，服务不支持时可能拒绝请求。</p>
       <div className="forge-model-heading"><h3>默认来源在对话中显示的模型</h3><span>{models?`${visible} / ${models.length} 个显示`:''}</span></div>

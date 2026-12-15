@@ -4,7 +4,11 @@ Codex Forge 是面向 Windows Codex 客户端的第三方插件宿主，将模�
 
 当前源码版本 **0.10.9 / Forge API 8**，适配官方客户端 **26.1212.2500.0（Windows x64，MSIX 身份版本）**。Fast 插件提供 [GPT-6.3 Astra 模型与档位](docs/MODELS-6.3.md)。本项目提供第三方插件 API，与 OpenAI 官方客户端独立维护。
 
-Fast 默认开启原生视频按需读取。选择支持 `video_read` 的 GPT-6.3 Astra 来源，将单个视频拖入或粘贴到桌面输入框，写下问题后发送。也可用 `#视频 总结内容` 打开本机选文件窗口。模型可按需读取所选视频的画面和音频，可能产生多轮费用。按需读取需在 PATH 中提供 FFmpeg，或设置 `CODEX_FORGE_FFMPEG` 为可执行文件的绝对路径。支持 Files API 和服务端视频读取的来源可在 Fast 设置中切换到整段上传，结束后尝试删除远端文件。
+左侧栏「新聊天」下方的「Codex Forge插件」汇集已启用的插件入口。点击展开，选择图标或名称打开面板，按 Esc 收起。左下角保留信息统计卡片。
+
+Fast 默认开启 GPT-6.3 Astra 视频按需读取。可在桌面输入框拖入、粘贴或添加单个视频，也可单独发送 `#视频 总结内容` 后选文件。若客户端只传递普通附件路径，Forge 会先显示文件与目标来源，请确认后再读取。
+
+Forge 优先请求 `video_read`。来源明确拒绝该协议时，Forge 会改用普通函数工具 `forge_video_read`，让模型选择时段和帧率，由本机 FFmpeg 解码并发送画面和可用音频。兼容模式需要来源支持函数调用和图片输入。回复中会注明模式和音频降级情况。多轮读取可能产生额外费用。FFmpeg 可通过 PATH、进程或 Windows 用户环境变量 `CODEX_FORGE_FFMPEG` 指定。支持 Files API 和服务端视频读取的来源可在 Fast 设置中切换到整段上传，结束后尝试删除远端文件。
 
 [下载安装包](https://github.com/HOMEFTW/codex-forge/releases/latest) · [更新日志与版本索引](docs/CHANGELOG.md) · [从零开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md) · [API 参考](docs/PLUGIN-API.md)
 

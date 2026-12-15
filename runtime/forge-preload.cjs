@@ -11,13 +11,24 @@
   if(startupFlags?.videoEnabled){
     const {webUtils}=require('electron');
     function attachVideo(event){
-      if(!event.isTrusted||!event.target?.closest?.('[data-codex-composer-root]'))return;
-      const files=Array.from((event.clipboardData||event.dataTransfer)?.files||[]);
+      if(!event.isTrusted)return;
+      const picker=event.type==='change';
+      if(picker&&!event.target?.matches?.('input[type="file"]'))return;
+      const files=Array.from((picker?event.target:event.clipboardData||event.dataTransfer)?.files||[]);
       if(!files.some(file=>/\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(file.name)))return;
-      event.preventDefault();event.stopImmediatePropagation();
-      if(files.length!==1){window.alert('请每次发送一个视频。');return;}
-      const input=event.target.closest('[data-codex-composer-root]').querySelector('[contenteditable="true"],textarea');
+      const selector='[data-codex-composer-root]';
+      let root=event.target?.closest?.(selector);
+      // Native pickers and the full-window drop surface can live outside the editor.
+      if(!root&&event.type!=='paste'){
+        if(event.target?.closest?.('[role="dialog"],[data-forge-settings-mount],iframe'))return;
+        const visible=[...document.querySelectorAll(selector)].filter(el=>el.getBoundingClientRect().height>0);
+        root=document.activeElement?.closest?.(selector)||(!picker&&visible.length===1?visible[0]:null);
+      }
+      const input=root?.querySelector('[contenteditable="true"],textarea');
       if(!input)return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(picker)event.target.value='';
+      if(files.length!==1){window.alert('请每次发送一个视频。');return;}
       const value=input.tagName==='TEXTAREA'?input.value:input.innerText;
       if(value.includes('【视频 ')){window.alert('请先发送或移除当前视频。');return;}
       const token=ipcRenderer.sendSync('forge:video-drop',webUtils.getPathForFile(files[0]));
@@ -36,6 +47,7 @@
     }
     window.addEventListener('paste',attachVideo,true);
     window.addEventListener('drop',attachVideo,true);
+    window.addEventListener('change',attachVideo,true);
   }
   const invoke = (method, args = {}) => ipcRenderer.invoke('forge:manage', {method,args});
   const post = (frame, name, value, metadata) => frame.contentWindow?.postMessage({forgePluginEvent:{name,value,metadata}}, '*');
@@ -101,8 +113,8 @@
       const target=sidebar?null:surface==='toolbar'?document.querySelector('[role="menubar"]'):document.querySelector('[data-codex-composer-root] [data-composer-navigation-target="permissions"]')?.parentElement;
       if(sidebar?!sidebarMount?.mountEntry:!target) continue;
       const matches=[...document.querySelectorAll('[data-forge-contribution]')].filter(e=>e.dataset.forgeContribution===key);
-      for(let i=1;i<matches.length;i++)matches[i].remove();
-      let button=matches[0]||null;
+      let button=matches.find(item=>sidebar&&item.parentElement?.id==='forge-sidebar-menu')||matches[0];
+      for(const other of matches)if(other!==button)other.remove();
       if(!button) { button=document.createElement('button');button.type='button';button.dataset.forgeContribution=key;if(!sidebar)button.style.cssText='display:inline-flex;align-items:center;gap:6px;color:inherit;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;-webkit-app-region:no-drag'; }
       const icon=item.icon||(sidebar?{viewBox:'0 0 24 24',paths:['M5 5h14v14H5z','M9 9h6v6H9z']}:null),contentKey=JSON.stringify([item.title,icon]);
       if(button.dataset.forgeContent!==contentKey){

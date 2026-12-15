@@ -15,6 +15,9 @@ for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'externa
       set textContent(value){this.text=value;for(const child of [...this.children])child.remove();},
       set innerHTML(value){const label=element('span');label.textContent=value.match(/<span>(.*?)<\/span>/)?.[1];this.append(label);},
       append(...children){for(const child of children){child.remove();child.parentElement=this;this.children.push(child);}},
+      get previousElementSibling(){return this.parentElement?.children[this.parentElement.children.indexOf(this)-1];},
+      insertBefore(child,next){child.remove();child.parentElement=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,child);},
+      after(child){const p=this.parentElement;p.insertBefore(child,p.children[p.children.indexOf(this)+1]);},
       appendChild(child){this.append(child);return child;},
       remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);this.parentElement=null;},
       addEventListener(name,fn){if(name==='click')this.onclick=fn;},
@@ -37,7 +40,8 @@ for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'externa
   function nativeSidebar(compact){
     const navigation=element(compact?'nav':'aside',0,compact?52:256,700),target=element('div',0,compact?52:256,180);
     navigation.append(target);body.append(navigation);
-    for(let i=0;i<2;i++){const native=element('button',0,compact?36:256,32);native.className='sidebar-item';target.append(native);}
+    const native=element('button',0,compact?36:256,32);native.className='sidebar-item';native.setAttribute('aria-label','新聊天');target.append(native);
+    const scroll=element('div',0,256,350);navigation.append(scroll);for(let i=0;i<5;i++){const row=element('button',0,256,32);row.className='sidebar-item';scroll.append(row);}
     return {navigation,target};
   }
   const first=nativeSidebar(false);
@@ -59,11 +63,13 @@ for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'externa
   const sidebarButtons=()=>body.querySelectorAll('[data-forge-contribution]');
   for(const ready of listeners.get('DOMContentLoaded').slice(1))ready();
   await refresh();
-  const button=sidebarButtons()[0];assert.equal(button.parentElement,first.target);assert.equal(button.getAttribute('aria-label'),'星枢');
+  const button=sidebarButtons()[0];const menu=document.getElementById('forge-sidebar-menu'), launcher=document.getElementById('forge-sidebar-launcher');
+  assert.equal(button.parentElement,menu);assert.equal(launcher.parentElement,first.target);assert.equal(launcher.previousElementSibling,first.target.children[0]);assert.equal(menu.hidden,true);
+  assert.equal(launcher.getAttribute('aria-label'),'Codex Forge插件');assert.equal(launcher.getAttribute('aria-controls'),menu.id);assert.equal(button.getAttribute('aria-label'),'星枢');
   assert.equal(button.children[0].tagName,'svg');assert.equal(button.children[0].children[0].getAttribute('d'),icon.paths[0]);
-  assert(button.hasAttribute('data-forge-sidebar-entry'));assert.match(button.style.cssText,/width:100%/);
+  assert(button.hasAttribute('data-forge-sidebar-entry'));assert.match(launcher.style.cssText,/width:100%/);
   assert.equal(document.getElementById('fast-canvas-entry'),null,'disabled canvas is not an anchor');
-  assert.equal(document.getElementById('fast-todos-entry').parentElement,first.target);
+  assert.equal(document.getElementById('fast-todos-entry').parentElement,menu);
   await button.onclick();assert(calls.some(x=>x.method==='openPanel'&&x.args.id==='test.icon'&&x.args.view==='main'));
   const duplicate=element('button');duplicate.dataset.forgeContribution=button.dataset.forgeContribution;first.target.append(duplicate);
   sandbox.__forgeBridge.layout();assert.deepEqual(sidebarButtons(),[button]);
@@ -71,9 +77,10 @@ for(const builtin of [false,true])test(`${builtin?'built-in HTML panel':'externa
   for(const resize of listeners.get('resize'))resize();
   for(const paint of animation.splice(0))paint();
   await refresh();
-  const replacement=sidebarButtons()[0];assert.equal(sidebarButtons().length,1);assert.equal(replacement.parentElement,next.target);
-  assert.equal(replacement.querySelector('span').style.display,'none');assert.match(replacement.style.cssText,/width:36px/);
-  assert.equal(document.getElementById('fast-todos-entry').querySelector('span').style.display,'none');
+  const replacement=sidebarButtons()[0];assert.equal(sidebarButtons().length,1);assert.equal(replacement.parentElement,menu);assert.equal(launcher.parentElement,next.target);
+  assert.equal(launcher.dataset.compact,'true');assert.match(launcher.style.cssText,/width:36px/);
+  assert.equal(replacement.querySelector('span').text,'星枢');
+  assert.equal(document.getElementById('fast-todos-entry').querySelector('span').text,'待办清单');
   assert.equal(calls.filter(x=>x.channel==='forge:frame').length,builtin?0:1);
   plugin.enabled=false;await refresh();assert.deepEqual(sidebarButtons(),[]);
 });

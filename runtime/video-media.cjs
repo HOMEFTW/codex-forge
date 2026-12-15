@@ -2,15 +2,25 @@
 const fs=require('node:fs'),path=require('node:path');
 const run=require('node:util').promisify(require('node:child_process').execFile);
 function invalid(message){throw Object.assign(Error(message),{video:true});}
-function binary(){
+async function binary(){
   const candidates=[process.env.CODEX_FORGE_FFMPEG,...(process.env.PATH||'').split(path.delimiter)
     .filter(p=>path.isAbsolute(p)).map(p=>path.join(p,process.platform==='win32'?'ffmpeg.exe':'ffmpeg'))];
-  const file=candidates.find(p=>p&&path.isAbsolute(p)&&fs.existsSync(p));
-  if(!file)invalid('按需读取需要 FFmpeg。请将 FFmpeg 加入 PATH 或设置 CODEX_FORGE_FFMPEG，然后重启 Forge。');
-  return file;
+  const executable=p=>p&&path.isAbsolute(p)&&fs.statSync(p,{throwIfNoEntry:false})?.isFile();
+  const file=candidates.find(executable);
+  if(file)return file;
+  // An already-running launcher can have an older environment block than the user.
+  if(process.platform==='win32'){
+    const reg=path.join(process.env.SystemRoot||'C:\\Windows','System32','reg.exe');
+    try{
+      const {stdout}=await run(reg,['query','HKCU\\Environment','/v','CODEX_FORGE_FFMPEG'],{windowsHide:true});
+      const user=stdout.match(/^\s*CODEX_FORGE_FFMPEG\s+REG_(?:EXPAND_)?SZ\s+(.+)$/im)?.[1].trim();
+      if(executable(user))return user;
+    }catch{ /* No per-user FFmpeg configured. */ }
+  }
+  invalid('按需读取需要 FFmpeg。请将 FFmpeg 加入 PATH 或设置 CODEX_FORGE_FFMPEG 为可执行文件的完整路径。');
 }
 async function open(file,signal){
-  const program=binary();
+  const program=await binary();
   // Only decode the selected local container. Never follow playlists, remote URLs or nested media files.
   const args=['-nostdin','-hide_banner','-protocol_whitelist','file','-format_whitelist','mov,matroska,webm,avi','-i',file];
   const exec=async output=>{const seek=output[0]==='-ss'?output.splice(0,2):[];return run(program,seek.concat(args,output),{windowsHide:true,encoding:'buffer',signal,maxBuffer:48*1024*1024});};
@@ -66,4 +76,4 @@ async function open(file,signal){
   }
   return {metadata,read};
 }
-module.exports={open,invalid};
+module.exports={open,invalid,binary};
