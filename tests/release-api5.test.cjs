@@ -48,15 +48,15 @@ test('packaged builder preserves feature and title patches in their shared ASAR 
 });
 
 test('API 8 host metadata and SDK agree while the API 7 builtins remain compatible', t => {
-  assert.equal(config.version, '0.10.10'); assert.equal(config.apiVersion, 8);
-  assert.equal(config.codexVersion, '26.1212.2500.0');
+  assert.equal(config.version, '0.10.11'); assert.equal(config.apiVersion, 8);
+  assert.equal(config.codexVersion, '26.1212.4238.0');
   const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
   assert.equal(read('package.json').version, npmVersion);
   const lock = read('package-lock.json');
   assert.equal(lock.version, npmVersion); assert.equal(lock.packages[''].version, npmVersion);
   for (const name of fs.readdirSync(path.join(root, 'adapters'))) {
     const adapter = read('adapters/' + name);
-    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, ['26.1201.5006.0','26.1209.2770.0','26.1209.4107.0',config.codexVersion].includes(adapter.codexVersion)?8:7);
+    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, ['26.1201.5006.0','26.1209.2770.0','26.1209.4107.0','26.1212.2500.0',config.codexVersion].includes(adapter.codexVersion)?8:7);
   }
   assert.deepEqual(read('sdk/plugin.schema.json').properties.apiVersion.enum, [1,2,3,4,5,6,7,8]);
   const window = { parent: { postMessage() {} }, addEventListener() {} };

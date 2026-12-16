@@ -194,3 +194,19 @@ test('remote projects allow local folders and project membership only', async t 
   f.notify('thread/project/updated',{threadId:'chat-1',projectId:'work-1'});
   assert.deepEqual((await f.service.events({after})).events.map(e=>e.method),['project/changed','thread/project/updated']);
 });
+
+test('composer slash operations are limited to native command arguments',()=>{
+ const {validateRequest:check}=require('../runtime/remote-chat.cjs');
+ const threadId='thread';
+ check('thread/compact/start',{threadId});
+ check('thread/goal/set',{threadId,objective:'运行测试',origin:'user'});
+ check('review/start',{threadId,target:{type:'uncommittedChanges'}});
+ check('review/start',{threadId,target:{type:'custom',instructions:'核对测试'}});
+ check('mcpServerStatus/list',{threadId,limit:50,detail:'toolsAndAuthOnly',cursor:null});
+ check('account/rateLimits/read',{threadId,excludeResetCreditDetails:true});
+ check('skills/list',{cwds:[__dirname]});
+ assert.throws(()=>check('skills/list',{cwds:[__dirname,__dirname]}));
+ assert.throws(()=>check('thread/goal/set',{threadId,objective:' ',origin:'user'}));
+ assert.throws(()=>check('thread/goal/set',{threadId,objective:'test',origin:'automatic'}));
+ assert.throws(()=>check('review/start',{threadId,target:{type:'uncommittedChanges'},config:{}}));
+});

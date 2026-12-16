@@ -3635,12 +3635,47 @@ var require_ws = __commonJS({
 var require_file_references = __commonJS({
   "shared/file-references.cjs"(exports2, module2) {
     "use strict";
+    function fileCitations(text) {
+      const matches = [];
+      for (const m of text.matchAll(/::?codex-file-citation\{((?:\w+="(?:\\.|[^"\\\n])*"\s*)+)\}/g)) {
+        const attr = /(?:^|\s)path="((?:\\.|[^"\\])*)"/.exec(m[1]);
+        if (!attr) continue;
+        let reference = attr[1];
+        if (reference.includes("\\\\")) try {
+          reference = JSON.parse('"' + reference + '"');
+        } catch {
+          continue;
+        }
+        if (!/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(reference)) continue;
+        matches.push({ index: m.index, raw: m[0], reference });
+      }
+      return matches;
+    }
+    function fileName(ref) {
+      const name = ref.split(/[\\/]/).at(-1);
+      try {
+        return decodeURIComponent(name);
+      } catch {
+        return name;
+      }
+    }
+    function uploadLinks(text) {
+      const matches = [];
+      for (const m of text.matchAll(/本机文件[：:]\s*\[((?:\\.|[^\]\\\n])*)\]\((?:<([^>\n]+)>|([^\s)]+))\)/g)) {
+        const reference = m[2] || m[3];
+        if (/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(reference))
+          matches.push({ index: m.index, raw: m[0], reference, label: m[1].replace(/\\([\[\]\\])/g, "$1") });
+      }
+      return matches;
+    }
     function references(item) {
       const refs = [];
-      for (const c of item.content || []) if (c.type === "localImage" && c.path) refs.push(c.path);
+      const content = Array.isArray(item.content) ? item.content : [];
+      for (const c of content) if (c.type === "localImage" && c.path) refs.push(c.path);
       if (item.type === "imageView" && item.path) refs.push(item.path);
       if (item.type === "imageGeneration" && item.savedPath) refs.push(item.savedPath);
-      const text = item.text || item.content?.filter((c) => c.type === "text").map((c) => c.text).join("\n") || "";
+      const text = item.text || (typeof item.content === "string" ? item.content : content.filter((c) => ["text", "input_text", "inputText"].includes(c.type)).map((c) => c.text).join("\n"));
+      for (const { reference } of fileCitations(text)) refs.push(reference);
       for (const match of text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)) refs.push(match[1] || match[2]);
       for (const match of text.matchAll(/\uE200visualize\uE202([^\uE201]+)\uE201/g)) {
         try {
@@ -3665,7 +3700,7 @@ var require_file_references = __commonJS({
       }
       return refs;
     }
-    module2.exports = { references };
+    module2.exports = { references, fileCitations, fileName, uploadLinks };
   }
 });
 
@@ -3878,7 +3913,7 @@ var { AsyncResource } = require("node:async_hooks");
 var { WebSocket } = require_ws();
 var { readAttachment } = require_attachments();
 var { createTransfers, capability } = require_transfers();
-var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/resume", "thread/fork", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
+var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/resume", "thread/fork", "thread/compact/start", "thread/goal/set", "review/start", "skills/list", "mcpServerStatus/list", "account/rateLimits/read", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
 var errorValue = (error) => ({ code: String(error?.code || "REQUEST_FAILED"), message: String(error?.message || error).slice(0, 1500) });
 var definiteApprovalError = /* @__PURE__ */ new Set(["INVALID_ARGUMENT", "PERMISSION_DENIED", "STALE_REQUEST", "APPROVAL_SNAPSHOT_UNAVAILABLE", "METHOD_NOT_FOUND", "CAPABILITY_UNAVAILABLE"]);
 var unknownApproval = () => ({ error: { code: "APPROVAL_OUTCOME_UNKNOWN", message: "\u5BA1\u6279\u7ED3\u679C\u5F85\u786E\u8BA4\uFF0C\u8BF7\u5728\u684C\u9762\u7AEF\u6838\u5BF9", uncertain: true } });

@@ -39,6 +39,11 @@ function validateRequest(method, params) {
   need(object(params), 'params 必须为对象');
   validateValue(requests[method], params, method);
   for (const name of ['threadId', 'turnId', 'expectedTurnId', 'ancestorThreadId', 'parentThreadId']) if (params[name] !== undefined && params[name] !== null) need(typeof params[name] === 'string' && /^[\w-]{1,200}$/.test(params[name]), name + ' 无效');
+  if (method === 'skills/list') {
+    need(Array.isArray(params.cwds) && params.cwds.length <= 1, '只查询当前工作目录的技能');
+    for (const cwd of params.cwds) localPath(cwd, true);
+  }
+  if (method === 'thread/goal/set') need(params.origin === 'user' && params.objective?.trim(), '请输入目标');
   if (method === 'project/create') {
     need(params.name.trim() && params.idempotencyKey.trim(), '项目名称和请求标识不能为空');
     need(params.roots.length === 1 && Object.keys(params.roots[0]).length === 1, '请选择一个项目文件夹');
@@ -476,6 +481,16 @@ class RemoteChat {
     }
     const title = method === 'turn/start' && this.titleTasks.get(params.threadId);
     if (title?.state === 'pending') { title.state = 'generating'; title.check = options?.check; title.task = this.nameThread(title,params.input); }
+    // The slash menu only needs labels and counts, never server URLs or tool schemas.
+    if (method === 'mcpServerStatus/list') return clone({
+      data: result.data.map(({name, authStatus, tools}) => ({name, authStatus, toolCount: Object.keys(tools || {}).length})),
+      nextCursor: result.nextCursor
+    });
+    if (method === 'skills/list') return clone({data: result.data.map(({skills}) => ({
+      skills: skills.filter(s => s.enabled && path.isAbsolute(s.path)).map(s => ({
+        name: s.name, path: s.path, description: (s.shortDescription || s.description || '').slice(0, 180)
+      }))
+    }))});
     if (method === 'model/list' && Array.isArray(result.data)) {
       const sources = this.modelSources(), {decodeModel} = require('./model-sources.cjs');
       result.data = result.data.map(entry => {

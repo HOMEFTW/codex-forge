@@ -31,6 +31,7 @@ export function patchDec12Factory(source,id,extension){
       source=replace(source,'eL.y(e.slug,X)','eL.y(e.slug==="codex-forge"?"plugins-settings":e.slug,X)');
       source=replace(source,'eL.y("section"===e.kind?e.panelSlug:e.sectionSlug,_)','eL.y(e.panelSlug==="codex-forge"?"plugins-settings":"section"===e.kind?e.panelSlug:e.sectionSlug,_)');
       return replace(source,'if(eP.O(t).catch','if(t==="codex-forge")return;if(eP.O(t).catch');
+    case 'NVxK':
     case 'nPOj':
       return replace(source,'shouldRenderRouteContent:c}=r;if(o){','shouldRenderRouteContent:c}=r;if(l==="codex-forge")return(0,s.jsx)("div",{"data-forge-settings-mount":"true","data-forge-settings-plugin":new URLSearchParams(i.search).get("plugin")||"",style:{width:"100%",height:"100%",minHeight:500,display:"flex"}});if(o){');
     case 'UTF2':

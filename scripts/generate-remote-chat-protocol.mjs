@@ -1,4 +1,4 @@
-// Generate the bounded API 6 surface from `codex app-server generate-json-schema`.
+// Generate the bounded API 6 surface from `codex app-server generate-json-schema --experimental`.
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -18,6 +18,12 @@ const definitions = {
   'thread/start': ['ThreadStartParams', 'model modelProvider cwd projectId serviceTier'],
   'thread/resume': ['ThreadResumeParams', 'threadId excludeTurns initialTurnsPage'],
   'thread/fork': ['ThreadForkParams', 'threadId beforeTurnId lastTurnId excludeTurns'],
+  'thread/compact/start': ['ThreadCompactStartParams', 'threadId'],
+  'thread/goal/set': ['ThreadGoalSetParams', 'threadId objective origin'],
+  'review/start': ['ReviewStartParams', 'threadId target'],
+  'skills/list': ['SkillsListParams', 'cwds'],
+  'mcpServerStatus/list': ['ListMcpServerStatusParams', 'threadId cursor limit detail'],
+  'account/rateLimits/read': ['NullableGetAccountRateLimitsParams', 'threadId excludeResetCreditDetails'],
   'thread/name/set': ['ThreadSetNameParams', 'threadId name'],
   'thread/archive': ['ThreadArchiveParams', 'threadId'],
   'thread/unarchive': ['ThreadUnarchiveParams', 'threadId'],
@@ -33,7 +39,8 @@ const approvals = {
   'mcpServer/elicitation/request': 'McpServerElicitationRequestResponse',
 };
 function load(name, fields, folder = 'v2') {
-  const document = JSON.parse(fs.readFileSync(path.join(source, folder, name + '.json'), 'utf8'));
+  const raw = JSON.parse(fs.readFileSync(path.join(source, folder, name + '.json'), 'utf8'));
+  const document = name === 'NullableGetAccountRateLimitsParams' ? raw.definitions.GetAccountRateLimitsParams : raw;
   const picked = {};
   function clean(value) {
     if (Array.isArray(value)) return value.map(clean);
@@ -52,6 +59,6 @@ function load(name, fields, folder = 'v2') {
   const schema = clean(selected); schema.additionalProperties = false;
   return {schema, definitions: picked};
 }
-const result = {source: 'Codex 26.1212.2500.0 app-server JSON schema', requests: Object.fromEntries(Object.entries(definitions).map(([method, [name, fields]]) => [method, load(name, fields)])), responses: Object.fromEntries(Object.entries(approvals).map(([method, name]) => [method, load(name, null, '')]))};
+const result = {source: 'Codex 26.1212.4238.0 app-server JSON schema', requests: Object.fromEntries(Object.entries(definitions).map(([method, [name, fields]]) => [method, load(name, fields)])), responses: Object.fromEntries(Object.entries(approvals).map(([method, name]) => [method, load(name, null, '')]))};
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 fs.writeFileSync(path.join(root, 'runtime/remote-chat-protocol.json'), JSON.stringify(result, null, 2) + '\n');

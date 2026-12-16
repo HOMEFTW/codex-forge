@@ -1,5 +1,5 @@
 {
-  "source": "Codex 26.1212.2500.0 app-server JSON schema",
+  "source": "Codex 26.1212.4238.0 app-server JSON schema",
   "requests": {
     "model/list": {
       "schema": {
@@ -696,6 +696,231 @@
         "required": [
           "threadId"
         ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {}
+    },
+    "thread/compact/start": {
+      "schema": {
+        "properties": {
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {}
+    },
+    "thread/goal/set": {
+      "schema": {
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "objective": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/ThreadGoalMutationOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "threadId"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {
+        "ThreadGoalMutationOrigin": {
+          "enum": [
+            "user",
+            "automatic"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "review/start": {
+      "schema": {
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/definitions/ReviewTarget"
+          }
+        },
+        "required": [
+          "target",
+          "threadId"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {
+        "ReviewTarget": {
+          "oneOf": [
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "uncommittedChanges"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "branch": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "baseBranch"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branch",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "sha": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "commit"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sha",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "instructions": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "custom"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "instructions",
+                "type"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      }
+    },
+    "skills/list": {
+      "schema": {
+        "properties": {
+          "cwds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {}
+    },
+    "mcpServerStatus/list": {
+      "schema": {
+        "properties": {
+          "threadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/McpServerStatusDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {
+        "McpServerStatusDetail": {
+          "enum": [
+            "full",
+            "toolsAndAuthOnly"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "account/rateLimits/read": {
+      "schema": {
+        "properties": {
+          "threadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excludeResetCreditDetails": {
+            "type": "boolean"
+          }
+        },
         "type": "object",
         "additionalProperties": false
       },
