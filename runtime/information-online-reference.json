@@ -1,0 +1,177 @@
+{
+  "reference": "f478a137ded80f78953c40757cb8c2400291800a847a963b4a86c6548c6f34c4",
+  "efforts": {
+    "claude-haiku-4.5": [],
+    "claude-sonnet-4.6": [],
+    "claude-sonnet-5": [],
+    "claude-opus-4.6": [],
+    "claude-opus-4.7": [],
+    "claude-opus-4.8": [],
+    "claude-opus-5": [],
+    "claude-fable-5.1": [],
+    "claude-fable-5": [
+      "low"
+    ],
+    "gemini-2.5-pro": [],
+    "gemini-3.1-pro-preview": [],
+    "gemini-3.5-flash": [],
+    "gemini-3.6-flash": [],
+    "gemini-3.7-flash": [],
+    "gemini-3.8-flash": [],
+    "grok-4.5": [],
+    "grok-4.6": [],
+    "gpt-4o": [],
+    "glm-5.2": [
+      "none"
+    ],
+    "glm-5.3": [
+      "low"
+    ],
+    "qwen3.8-max-0902": [],
+    "qwen3.8-27b": [
+      "none"
+    ],
+    "kimi-k3": [],
+    "hy4-preview": [
+      "none"
+    ],
+    "muse-spark-1.2": [],
+    "muse-spark-1.3": [],
+    "kimi-k2.8-preview": [
+      "low"
+    ],
+    "grok-4.7": [
+      "low"
+    ],
+    "mimo-v2.5": [
+      "none"
+    ],
+    "mimo-v2.5-pro": [
+      "none"
+    ],
+    "mimo-v2.6-flash": [
+      "none"
+    ],
+    "mimo-v2.6-pro": [
+      "none"
+    ],
+    "step-5-preview": [],
+    "claude-opus-5.5": [
+      "low"
+    ],
+    "gpt-6-luna": [
+      "low"
+    ],
+    "glm-5.3-flashx": [],
+    "glm-5.3-flash": [],
+    "deepseek-v4.1-flash": [],
+    "deepseek-v4-flash": [],
+    "deepseek-v4-pro-0813": [],
+    "deepseek-v4-pro": [],
+    "deepseek-v4-flash-0731": [],
+    "deepseek-v3.2": [],
+    "gpt-6-sol": [
+      "low"
+    ],
+    "claude-sonnet-5.5": [],
+    "gpt-6-astra": [
+      "low"
+    ],
+    "gpt-5.4": [
+      "low"
+    ],
+    "gpt-5.5": [
+      "low"
+    ],
+    "gpt-5.6-sol": [
+      "low"
+    ],
+    "gpt-5.6-terra": [
+      "low"
+    ],
+    "gpt-5.6-luna": [
+      "low"
+    ],
+    "seed-2.0-mini": [],
+    "seed-2.0-lite": [],
+    "qwen3.8-omni-flash": [],
+    "seed-2.1-turbo": [],
+    "qwen3.8-flash": [],
+    "claude-haiku-5.5": [
+      "low"
+    ],
+    "muse-wonder": [
+      "low"
+    ],
+    "deepseek-v4.1-flash-1017": [
+      "low"
+    ],
+    "kimi-k3.1-pro": [
+      "none"
+    ],
+    "gemini-3.5-flash-lite": [
+      "minimal"
+    ],
+    "minimax-m3.1-flash": [
+      "low"
+    ],
+    "gpt-6.1-terra": [
+      "low"
+    ],
+    "muse-ember": [
+      "low"
+    ],
+    "claude-fable-5.2": [
+      "low"
+    ],
+    "gemini-4-carbon": [
+      "low"
+    ],
+    "gemini-4-argon": [
+      "low"
+    ],
+    "gemini-4-hydrogen": [
+      "low"
+    ],
+    "gpt-6.2-sol": [
+      "low"
+    ],
+    "gpt-6.2-astra": [
+      "low"
+    ],
+    "gemini-4-neon": [
+      "low"
+    ],
+    "hy4": [
+      "none"
+    ],
+    "hy4-flash": [
+      "none"
+    ],
+    "glm-5.4": [],
+    "swe-2.1": [],
+    "qwen4-max": [
+      "minimal"
+    ],
+    "step-5": [
+      "low"
+    ],
+    "ergo-1.0": [],
+    "minimax-m4": [
+      "low"
+    ],
+    "qwen4-35b-a3b": [
+      "minimal"
+    ],
+    "muse-ember-1.1": [
+      "low"
+    ],
+    "gpt-6.3-astra": [
+      "low"
+    ],
+    "deepseek-v4.1-flash-1214": [
+      "low"
+    ]
+  },
+  "digest": "e075f5a1135e676417a6623cdb43271fca879a5eaffb53874b5f1ab9b55cbf56"
+}

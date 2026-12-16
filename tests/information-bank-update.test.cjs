@@ -28,18 +28,33 @@ const compressed = zlib.zstdCompressSync(updateDetector);
 const digest = sha(compressed).slice(0, 16);
 const parts = Array.from({ length: Math.ceil(compressed.length / partSize) }, (_, i) => `${name}.${digest}.${i}.zst`);
 
-function fixture(t) {
+function fixture(t, reference) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-bank-'));
   const manifest = { schema: 'lmfpd-data-v1', detector_schema: 'shared-detector-v2', built_at: nextDate,
     models: structuredClone(modelList), files: { [name]: { parts: parts.slice(), bytes: compressed.length, sha256: sha(updateDetector) } } };
+  let chunks = compressed, names = parts;
+  if (reference) {
+    const detector = Buffer.from(updateDetector);
+    const at = detector.indexOf(bundled.bank.reference_sha256);
+    assert(at >= 4 && at < detector.readUInt32LE(0));
+    detector.write(sha(reference), at);
+    chunks = zlib.zstdCompressSync(detector);
+    names = Array.from({ length: Math.ceil(chunks.length / partSize) }, (_, i) => name + '.' + sha(chunks).slice(0, 16) + '.' + i + '.zst');
+    manifest.files[name] = { parts: names, bytes: chunks.length, sha256: sha(detector) };
+  }
   const requests = [];
   const bankFetch = async (url, options) => {
-    assert(url.startsWith(origin)); assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'error');
     requests.push(url);
     if (url === origin + 'bundle.json') return Response.json(manifest);
-    const index = parts.indexOf(url.slice((origin + 'chunks/').length));
+    if (reference && url === 'https://api.github.com/repos/Ikaleio/dubias/contents/data/unified_reference.jsonl') {
+      assert.deepEqual(options.headers, { Accept: 'application/vnd.github.raw+json' });
+      return new Response(reference);
+    }
+    assert(url.startsWith(origin));
+    const index = names.indexOf(url.slice((origin + 'chunks/').length));
     assert(index >= 0, 'only the declared official chunks may be requested');
-    return new Response(compressed.subarray(index * partSize, (index + 1) * partSize));
+    return new Response(chunks.subarray(index * partSize, (index + 1) * partSize));
   };
   const stats = new InformationStats({ root, codexHome: root, bankFetch, probeRunner: async () => outputs });
   t.after(() => { stats.stop(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -105,4 +120,60 @@ test('current data skips downloads; a damaged saved file is ignored on startup',
   assert.deepEqual(requests, [origin + 'bundle.json']);
   fs.writeFileSync(stats.detectors.file, 'broken');
   assert.strictEqual(await new InformationBank(root).load(), bundled);
+});
+
+function referenceFile(effort, changed = false) {
+  const questions = require('../runtime/information-challenges.json');
+  return Buffer.from(modelList.map(({id, response_count}) => JSON.stringify({
+    model: {id}, request: {reasoning_effort: effort},
+    samples: Array.from({length:response_count}, (_, i) => i < 3 ? {
+      ...questions[i], system_prompt: '', prompt: changed ? 'unrelated' : questions[i].prompt
+    } : {})
+  })).join('\n'));
+}
+
+test('new reference digest loads matching levels, keeps conversation effort, and survives an offline restart',async t=>{
+  const {root,stats,requests}=fixture(t,referenceFile('medium'));
+  const model='gpt-6.3-astra';
+  const previous=stats.detectors.current;
+  await stats.detectors.update(new AbortController().signal);
+  const current=stats.detectors.current;
+  assert.notEqual(current.ENGINE_VERSION,previous.ENGINE_VERSION);
+  assert.equal(current.probeEffort(model,'xhigh'),'medium');
+  assert.equal(current.samplingContext({results:[]},model,'medium',true).sampling.compatible,true);
+  assert.equal(current.samplingContext({results:[]},model,'xhigh',true).sampling.compatible,false);
+  const contextNow={...context,model,effort:'xhigh'};
+  let sampled;
+  stats.probeRunner=async p=>{sampled=p.effort;return outputs;};
+  await stats.dispatch('probe',{},contextNow);
+  await stats.jobs.get(context.threadId).work;
+  assert.equal(sampled,'medium');
+  assert.equal((await stats.snapshot(contextNow)).effort,'xhigh');
+  const restored=await new InformationBank(root,()=>assert.fail('offline')).load();
+  assert.equal(restored.ENGINE_VERSION,current.ENGINE_VERSION);
+  assert.equal(restored.probeEffort(model,'xhigh'),'medium');
+  assert.equal(requests.filter(s=>s.includes('github.com')).length,1);
+  const saved=fs.readFileSync(stats.detectors.file);
+  const pos=saved.indexOf('"medium"');
+  assert(pos>0);saved.write('"xhigh "',pos);
+  fs.writeFileSync(stats.detectors.file,saved);
+  assert.strictEqual(await new InformationBank(root).load(),bundled);
+});
+
+test('a changed reference or incompatible challenges leave the previous detector intact',async t=>{
+  for(const changed of [false,true]){
+    const bytes=referenceFile('low',changed);
+    const {stats}=fixture(t,bytes);
+    if(!changed)bytes[0]^=1;
+    await assert.rejects(stats.detectors.update(new AbortController().signal),changed?/题目或档位/:/版本不同/);
+    assert.strictEqual(stats.detectors.current,bundled);
+    assert(!fs.existsSync(stats.detectors.file));
+  }
+});
+
+test('December 14 profile restores Sol, Astra and Neon low sampling without guessing unknown levels',()=>{
+  const p=require('../runtime/information-online-reference.json');
+  assert.equal(Object.keys(p.efforts).length,83);
+  for(const id of ['gpt-6.2-sol','gpt-6.3-astra','gemini-4-neon','deepseek-v4.1-flash-1214'])assert.deepEqual(p.efforts[id],['low']);
+  assert.deepEqual(p.efforts['gpt-4o'],[]);
 });

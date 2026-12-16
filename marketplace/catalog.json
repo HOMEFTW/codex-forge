@@ -4,7 +4,7 @@
     {
       "id": "homeftw.nexus",
       "name": "星枢 Nexus",
-      "description": "Obsidian 笔记阅读与编辑、双链、搜索、图谱与数据库。可使用随客户端附带的离线插件包。",
+      "description": "在暖纸或暖炭墨主题下阅读和编辑 Obsidian 笔记，浏览双链、图谱和数据库。支持离线安装。",
       "tags": [
         "知识库",
         "Obsidian",
@@ -14,7 +14,7 @@
         "provider": "github",
         "repository": "HOMEFTW/codex-forge-nexus"
       },
-      "version": "0.4.1",
+      "version": "0.4.2",
       "apiVersion": 7,
       "compatibility": {
         "forge": [
@@ -23,9 +23,9 @@
       },
       "dependencies": {},
       "offlinePackage": {
-        "file": "packages/Nexus-0.4.1.zip",
-        "bytes": 2883734,
-        "sha256": "658350fb3e0f18b26348192ba86d256b9125c991c30588b47aab679c590043ac"
+        "file": "packages/Nexus-0.4.2.zip",
+        "bytes": 2891088,
+        "sha256": "29dcd09951f29d111ea2df753fbb6990b2ab511942bb93bb221ce78110549aca"
       }
     },
     {

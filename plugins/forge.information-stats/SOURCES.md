@@ -1,5 +1,10 @@
 # 信息统计源码依据
 
+## 在线档位适配（2026-12-16）
+
+- 12 月 14 日档位表由 Ikaleio/dubias 提交 289cb52859c35b25c05f058445fcd9d55e27c9de 的 data/unified_reference.jsonl 生成。参考摘要 f478a137ded80f78953c40757cb8c2400291800a847a963b4a86c6548c6f34c4 与该版评分器一致。
+- 使用 runtime/information-bank-update.cjs 的 extractProfile 从上游公开样本提取与本地三条标准题匹配的档位，输出 runtime/information-online-reference.json。此表覆盖 83 类，其中 44 类具有可比档位。后续未知批次从同一仓库按摘要核对，缓存中只保留配套档位和评分器。
+
 ## Dubias 更新（2026-12-11，上游 UTC）
 
 - 数字评分与参考数据使用 https://github.com/Ikaleio/dubias ，固定提交 `dbd87fdc57e20a7f4409e54f24009154968ee680`，MIT。

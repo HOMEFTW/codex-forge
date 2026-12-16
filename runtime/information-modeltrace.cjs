@@ -23,14 +23,16 @@ function aliases(model) {
   if (model.id === 'claude-haiku-4.5') return [model.id, 'claude-haiku-4-5', 'claude-haiku-4-5-20251001'];
   return [...new Set([model.id, ...(model.id.startsWith('claude-') ? [model.id.replaceAll('.', '-')] : [])])];
 }
-function createModeltrace(bank, detector, detectorSHA256, builtIn = false) {
+function createModeltrace(bank, detector, detectorSHA256, builtIn = false, onlineProfile) {
   if (!supportsSharedDetector(bank, detector) || detector.source_reference_sha256 !== bank.reference_sha256) {
     throw new Error('指纹库与离线评分器不匹配');
   }
-  const profiles = bank.reference_sha256 === provenance.referenceSHA256 ? references : {};
+  const local = bank.reference_sha256 === provenance.referenceSHA256;
+  if (!local && (!onlineProfile || onlineProfile.reference !== bank.reference_sha256)) throw new Error('指纹库缺少匹配的采样档位');
+  const effortsFor = id => (local ? references[id]?.efforts : onlineProfile.efforts[id]) || [];
   const models = new Map(bank.models.map(model => [model.id, model]));
   const ENGINE_VERSION = ['lm-detector', 'reference-probe-v1', ...(builtIn ? [provenance.commit] : []), detectorSHA256,
-    provenance.challengeSHA256, provenance.referenceProfileSHA256].join(':');
+    provenance.challengeSHA256, local ? provenance.referenceProfileSHA256 : onlineProfile.digest].join(':');
   function modelClass(name) {
     try { name = require('./model-sources.cjs').decodeModel(name)?.model || name; } catch {}
     return bank.models.find(model => aliases(model).some(alias => normalize(alias) === normalize(name)));
@@ -44,13 +46,15 @@ function createModeltrace(bank, detector, detectorSHA256, builtIn = false) {
   }
 
   function probeEffort(model, effort) {
-    const levels = profiles[modelClass(model)?.id]?.efforts || [];
-    return levels.includes('low') && !levels.includes(effort) ? 'low' : effort;
+    const levels = effortsFor(modelClass(model)?.id);
+    if (levels.includes(effort)) return effort;
+    if (levels.includes('low')) return 'low';
+    return !local && levels.length ? levels[0] : effort;
   }
 
   function samplingContext(analysis, model, effort, standardChallenge) {
     const declared = modelClass(model);
-    const efforts = profiles[declared?.id]?.efforts || [];
+    const efforts = effortsFor(declared?.id);
     const compatible = Boolean(effort && efforts.includes(effort) && standardChallenge);
     const reason = !standardChallenge ? '外部样本的挑战条件未确认，仅显示候选排名。'
       : !effort || !efforts.includes(effort) ? '当前思考强度 ' + (effort || '未知') + '；参考数据为 ' + (efforts.join(' / ') || '未记录') + '，仅显示候选排名。'

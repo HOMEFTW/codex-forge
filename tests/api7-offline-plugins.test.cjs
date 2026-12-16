@@ -23,7 +23,7 @@ test('offline Nexus installs on the current host and opens its API7 panel throug
   f.api.services.nexus=new(require('../runtime/nexus.cjs').NexusService)({root:path.join(f.root,'nexus')});
   assert.equal(f.registry.entries.has(id),false);
   const installed=await f.api.market.install({id,source:'bundled'});assert.equal(installed.id,id);
-  const manifest=f.registry.get(id,false).manifest;assert.equal(manifest.version,'0.4.1');assert.equal(manifest.apiVersion,7);
+  const manifest=f.registry.get(id,false).manifest;assert.equal(manifest.version,'0.4.2');assert.equal(manifest.apiVersion,7);
   assert.equal(manifest.compatibility.codex,undefined);assert.equal(manifest.update.repository,'HOMEFTW/codex-forge-nexus');
   assert.equal(f.registry.status(id).enabled,false);assert.equal(f.registry.reviewed(id),false);
   await assert.rejects(f.open(id,'main'),{code:'PLUGIN_DISABLED'});
