@@ -63,7 +63,7 @@ export function patchDec09Main(original,patched,spec,context){
   const attach = (feature, args) => `,(()=>{try{this.disposables.add(require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).${feature}(${args}))}catch(error){console.error("[Forge ${feature}]",error.message)}})()`;
   const connection = isDec12(context?.codexVersion)?'this.appServerConnectionRegistry.addConnection("local",T)':'this.appServerConnectionRegistry.addConnection("local",R)';
   patched=replace(patched,connection,connection
-    +attach('attachNativeConnection','{connections:this.appServerConnectionRegistry,hostId:"local"}'),{...base,feature:'nativeConnection'});
+    +attach('attachNativeConnection','{connections:this.appServerConnectionRegistry,hostId:"local",readAgentMode:()=>e.globalState?.getPersistedAtom?.("agent-mode-by-host-id")?.local}'),{...base,feature:'nativeConnection'});
   const prediction='this.disposables.add(this.cumberbatchController)';
   patched=replace(patched,prediction,prediction
     +attach('attachNativePredictionPolicy','{settings:e.settingsStore}'),{...base,feature:'promptPrediction'});

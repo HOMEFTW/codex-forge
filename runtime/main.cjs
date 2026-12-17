@@ -93,7 +93,10 @@ function install() {
   activeHostConnection = nativeHostConnection;
   const remoteChat = new (require('./remote-chat.cjs').RemoteChat)({hostConnection: nativeHostConnection, modelSources: () => forge?.modelSources.list() || [], enabled: () => !!forge && [...forge.registry.entries.values()].some(entry => entry.manifest.permissions.includes('remote.control') && forge.registry.status(entry.manifest.id).enabled && forge.registry.reviewed(entry.manifest.id)), defaultCwd: () => {
     const state = [...states.values()].find(item => item.threadId && !item.win.isDestroyed());
-    return state ? contexts.binding(state.threadId).cwd || null : null;
+    const cwd = state && contexts.binding(state.threadId).cwd;
+    if (cwd && path.relative(path.dirname(process.execPath), path.resolve(cwd)) !== '' && fs.statSync(cwd, {throwIfNoEntry:false})?.isDirectory()) return cwd;
+    const documents = path.join(app.getPath('documents'), 'Codex');
+    return fs.statSync(documents, {throwIfNoEntry:false})?.isDirectory() ? documents : null;
   }});
   activeRemoteChat = remoteChat;
   remoteChat.setScreenshotHost(new (require('./desktop-screenshot.cjs').DesktopScreenshot)(require('electron')));

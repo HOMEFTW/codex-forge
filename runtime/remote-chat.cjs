@@ -466,9 +466,53 @@ class RemoteChat {
     const result = await cancellable(() => { beforeSend(); return connection.sendAppServerRequest(method, params, beforeSend, {timeoutMs: 20000}); }, signal);
     guard(); return clone(result);
   }
+  // Only the trusted desktop chooses a profile. Resolve roots from native
+  // project records, never from an arbitrary path in a remote RPC.
+  async inheritDesktop(params, options) {
+    const mode = this.hostConnection?.readAgentMode?.();
+    if (!['guardian-approvals','auto','read-only','granular','full-access'].includes(mode)) return;
+    const cwd = this.defaultCwd();
+    const same = (a,b) => a && b && path.relative(path.resolve(a),path.resolve(b)) === '';
+    let roots = cwd ? [cwd] : [];
+    if (params.projectId || (params.cwd && !same(params.cwd,cwd))) {
+      let cursor = null, project;
+      do {
+        const page = await this.call('project/list', {limit:100, cursor}, options);
+        project = page.data.find(p => params.projectId ? p.id === params.projectId : p.roots?.some(r => same(r.path,params.cwd)));
+        cursor = page.nextCursor;
+      } while (!project && cursor);
+      if (!project && !params.projectId) {
+        // A typed, unregistered folder keeps its native access boundary.
+        params.approvalsReviewer = mode === 'guardian-approvals' ? 'auto_review' : 'user';
+        params.approvalPolicy = 'on-request';
+        params.permissions = ':read-only';
+        return;
+      }
+      need(project, '请在网页重新选择桌面项目目录');
+      roots = project.roots.map(r => r.path);
+      need(roots.length && (!params.cwd || roots.some(root => same(root, params.cwd))), '工作目录与所选项目不匹配');
+    }
+    need(roots.length, '请先选择一个桌面工作区');
+    roots.forEach(root => localPath(root, true));
+    params.cwd ||= roots[0];
+    params.runtimeWorkspaceRoots = roots;
+    params.approvalsReviewer = mode === 'guardian-approvals' ? 'auto_review' : 'user';
+    params.approvalPolicy = mode === 'full-access' ? 'never' : mode === 'granular'
+      ? {granular:{sandbox_approval:false,rules:false,skill_approval:false,request_permissions:true,mcp_elicitations:true}} : 'on-request';
+    params.permissions = mode === 'read-only' ? ':read-only' : mode === 'full-access' ? ':danger-full-access' : ':workspace';
+    if (mode === 'guardian-approvals') {
+      const {config} = await this.call('config/read', {includeLayers:false,cwd:params.cwd}, options);
+      if (config?.sandbox_mode === 'read-only') params.permissions = ':read-only';
+      else if (config?.sandbox_mode === 'workspace-write') {
+        delete params.permissions;
+        params.sandbox = 'workspace-write';
+      }
+    }
+  }
   async request({method, params = {}}, options) {
     params = clone(params); validateRequest(method, params);
     need(!['threadId','parentThreadId','ancestorThreadId','attachedToThreadId'].some(key=>this.agentSessions?.hidden(params[key])), '此会话由插件工作区管理', 'PERMISSION_DENIED');
+    if (method === 'thread/start') await this.inheritDesktop(params, options);
     if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     const titleEnabled = typeof this.titleService?.generateTitle === 'function' && this.managerCurrent();
     if (titleEnabled && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';

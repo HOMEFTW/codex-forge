@@ -35,10 +35,11 @@ class NativeHostConnection {
       try { listener(value); } catch (error) { this.report(error); }
     }
   }
-  attach({ connections, hostId, legacyApprovals = false }) {
+  attach({ connections, hostId, readAgentMode, legacyApprovals = false }) {
     this.dispose();
     const attachment = {};
     this.attachment = attachment;
+    this.readAgentMode = readAgentMode;
     this.legacyApprovals = legacyApprovals;
     try {
       this.unsubscribe = connections.subscribe(event => {
@@ -83,6 +84,7 @@ class NativeHostConnection {
   dispose() {
     this.attached = false;
     this.attachment = null;
+    this.readAgentMode = null;
     const unsubscribe = this.unsubscribe;
     this.unsubscribe = null;
     try { unsubscribe?.(); } catch (error) { this.report(error); }

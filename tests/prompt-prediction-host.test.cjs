@@ -3,6 +3,7 @@ const {EventEmitter}=require('node:events');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-predict-host-')),app=new EventEmitter(),handlers=new Map(),sent=[],forwarded=[],samples=[],sourceRequests=[];
+ app.getPath=name=>{assert.equal(name,'documents');return root;};
  const win=new EventEmitter();win.id=1;win.isDestroyed=()=>false;
  const contents={id:1,getURL:()=> 'app://-/index.html',mainFrame:{processId:20,routingId:1},send:(...args)=>sent.push(args)};win.webContents=contents;
  const fake={app,BrowserWindow:{fromWebContents:()=>win,getAllWindows:()=>[win],getFocusedWindow:()=>win},ipcMain:{on:(k,v)=>handlers.set(k,v),handle:(k,v)=>handlers.set(k,v)},Menu:{setApplicationMenu(){},getApplicationMenu(){}},MenuItem:class{},dialog:{},shell:{}};

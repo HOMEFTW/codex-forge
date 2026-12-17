@@ -3913,7 +3913,7 @@ var { AsyncResource } = require("node:async_hooks");
 var { WebSocket } = require_ws();
 var { readAttachment } = require_attachments();
 var { createTransfers, capability } = require_transfers();
-var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/resume", "thread/fork", "thread/compact/start", "thread/goal/set", "review/start", "skills/list", "mcpServerStatus/list", "account/rateLimits/read", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
+var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/settings/update", "thread/resume", "thread/fork", "thread/compact/start", "thread/goal/set", "review/start", "skills/list", "mcpServerStatus/list", "account/rateLimits/read", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
 var errorValue = (error) => ({ code: String(error?.code || "REQUEST_FAILED"), message: String(error?.message || error).slice(0, 1500) });
 var definiteApprovalError = /* @__PURE__ */ new Set(["INVALID_ARGUMENT", "PERMISSION_DENIED", "STALE_REQUEST", "APPROVAL_SNAPSHOT_UNAVAILABLE", "METHOD_NOT_FOUND", "CAPABILITY_UNAVAILABLE"]);
 var unknownApproval = () => ({ error: { code: "APPROVAL_OUTCOME_UNKNOWN", message: "\u5BA1\u6279\u7ED3\u679C\u5F85\u786E\u8BA4\uFF0C\u8BF7\u5728\u684C\u9762\u7AEF\u6838\u5BF9", uncertain: true } });

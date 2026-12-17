@@ -96,7 +96,12 @@ test('Dec09 initializes the connection, prediction, title and approval separatel
     console:{error(){}},process:{resourcesPath:'fixture'},
     require:name=>name==='node:path'?require(name):attachments,
   });
-  const host=new Host({settingsStore},{});
+  let mode='guardian-approvals';
+  const globalState={getPersistedAtom:key=>key==='agent-mode-by-host-id'?{local:mode}:null};
+  const host=new Host({settingsStore,globalState},{});
+  assert.equal(seen[0][1][0].readAgentMode(),'guardian-approvals');
+  mode='read-only';
+  assert.equal(seen[0][1][0].readAgentMode(),'read-only');
   assert.deepEqual(seen.map(([feature])=>feature),['connection','prediction','titles','approvals']);
   assert.equal(seen[0][1][0].connections,host.appServerConnectionRegistry);
   assert.deepEqual(Object.keys(seen[1][1][0]),['settings']);

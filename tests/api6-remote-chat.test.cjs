@@ -210,3 +210,39 @@ test('composer slash operations are limited to native command arguments',()=>{
  assert.throws(()=>check('thread/goal/set',{threadId,objective:'test',origin:'automatic'}));
  assert.throws(()=>check('review/start',{threadId,target:{type:'uncommittedChanges'},config:{}}));
 });
+
+test('new web threads read the current desktop mode and pin the workspace to trusted projects',async t=>{
+  let mode='guardian-approvals';
+  const f=fixture(t,{hostConnection:{readAgentMode:()=>mode}});
+  const project=path.join(f.root,'project');fs.mkdirSync(project);
+  const send=f.connection.sendAppServerRequest;
+  f.connection.sendAppServerRequest=async(method,params,before)=>method==='project/list'
+    ? {data:[{id:'P',roots:[{path:project}]}]}:send(method,params,before);
+  await request(f,'thread/start',{projectId:'P'});
+  assert.deepEqual(f.calls.at(-1).params,{projectId:'P',cwd:project,runtimeWorkspaceRoots:[project],
+    permissions:':workspace',approvalPolicy:'on-request',approvalsReviewer:'auto_review'});
+  mode='read-only';
+  await request(f,'thread/start',{});
+  assert.deepEqual(f.calls.at(-1).params,{cwd:f.cwd,runtimeWorkspaceRoots:[f.cwd],
+    permissions:':read-only',approvalPolicy:'on-request',approvalsReviewer:'user'});
+  mode='auto';
+  await request(f,'thread/start',{});
+  assert.equal(f.calls.at(-1).params.permissions,':workspace');
+  assert.equal(f.calls.at(-1).params.approvalsReviewer,'user');
+  await assert.rejects(request(f,'thread/start',{projectId:'P',cwd:f.cwd}),/不匹配/);
+  for(const extra of [{permissions:':danger-full-access'},{runtimeWorkspaceRoots:[project]},{approvalPolicy:'never'},{approvalsReviewer:'user'}])
+    await assert.rejects(request(f,'thread/start',extra));
+});
+
+test('web can switch the native reviewer only, independently of workspace and pending approvals',async t=>{
+  const f=fixture(t);
+  for (const approvalsReviewer of ['user','auto_review']) {
+    const params={threadId:'A',approvalsReviewer};
+    await request(f,'thread/settings/update',params);
+    assert.deepEqual(f.calls.at(-1),{method:'thread/settings/update',params});
+  }
+  const count=f.calls.length;
+  for(const extra of [{approvalsReviewer:'never'},{approvalPolicy:'never'},{permissions:':danger-full-access'},{sandboxPolicy:{}},{threadId:'../A'}])
+    await assert.rejects(request(f,'thread/settings/update',{threadId:'A',approvalsReviewer:'user',...extra}));
+  assert.equal(f.calls.length,count);
+});

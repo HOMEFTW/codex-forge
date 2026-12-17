@@ -581,6 +581,18 @@
       },
       "definitions": {}
     },
+    "thread/settings/update": {
+      "schema": {
+        "properties": {
+          "threadId": { "type": "string" },
+          "approvalsReviewer": { "type": "string", "enum": ["user", "auto_review"] }
+        },
+        "required": ["threadId", "approvalsReviewer"],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {}
+    },
     "thread/resume": {
       "schema": {
         "properties": {

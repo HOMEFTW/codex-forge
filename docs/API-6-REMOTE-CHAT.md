@@ -49,6 +49,7 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 | `thread/items/read` | threadId、turnId、itemIds（1–100 个非空 ID） |
 | `thread/start` | model、modelProvider、cwd、projectId、serviceTier |
 | `thread/resume` | threadId、excludeTurns、initialTurnsPage |
+| `thread/settings/update` | threadId、approvalsReviewer（仅 user 或 auto_review） |
 | `thread/fork` | threadId、beforeTurnId、lastTurnId、excludeTurns |
 | `thread/name/set` | threadId、name |
 | `thread/archive` / `thread/unarchive` | threadId |
@@ -64,7 +65,7 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 
 `collaborationMode` 使用原生 `{mode:'default'|'plan',settings:{model,reasoning_effort,developer_instructions:null}}`。模型、思考档位、service tier 使用 `model/list` 的动态能力；宿主不把 Fast/Ultrafast 硬编码成思考强度。`serviceTier` 持续到后续回合，`serviceTierForTurn` 仅本次回合。实际可用性由原生客户端和服务端判定。
 
-新建未传 cwd 时取当前桌面已知工作目录，其余未传配置由原生本机设置决定。远端无 `approvalPolicy`、`approvalsReviewer`、`permissions`、`sandboxPolicy`、`config`、自定义指令、任意历史路径等覆盖入口，宿主不会暗中设置 `never` 或全权限模式。
+新建会话时宿主读取桌面的审批模式和当前工作区，显式选择的项目以原生项目根目录为准。桌面未提供模式时沿用原生配置。手填的未登记目录保持只读。网页不能指定沙盒、写入根目录或审批策略。已有会话可通过 `thread/settings/update` 变更后续轮次的审批人，保持原有文件权限，不处理已挂起的请求。
 
 ## 启动、事件和重同步
 
