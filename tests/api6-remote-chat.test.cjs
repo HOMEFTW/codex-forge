@@ -246,3 +246,21 @@ test('web can switch the native reviewer only, independently of workspace and pe
     await assert.rejects(request(f,'thread/settings/update',{threadId:'A',approvalsReviewer:'user',...extra}));
   assert.equal(f.calls.length,count);
 });
+
+test('a web chat without a desktop workspace can send its first message without inventing a writable folder',async t=>{
+  let mode='guardian-approvals';
+  const f=fixture(t,{defaultCwd:()=>null,hostConnection:{readAgentMode:()=>mode}});
+  for(const params of [{cwd:null},{}]){
+    const started=await request(f,'thread/start',params);
+    assert.deepEqual(f.calls.at(-1),{method:'thread/start',params:{
+      runtimeWorkspaceRoots:[],permissions:mode==='read-only'?':read-only':':workspace',
+      approvalPolicy:'on-request',approvalsReviewer:mode==='guardian-approvals'?'auto_review':'user'
+    }});
+    await request(f,'turn/start',{threadId:started.thread.id,input:[{type:'text',text:'hello'}]});
+    assert.equal(f.calls.at(-1).method,'turn/start');
+    mode='read-only';
+  }
+  await assert.rejects(request(f,'thread/start',{cwd:path.join(f.cwd,'missing')}),/不存在/);
+  f.connection.sendAppServerRequest=async()=>({data:[],nextCursor:null});
+  await assert.rejects(request(f,'thread/start',{projectId:'deleted'}),/重新选择/);
+});

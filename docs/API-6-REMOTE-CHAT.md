@@ -65,7 +65,7 @@ TypeScript 后端契约见 [`sdk/api6.d.ts`](../sdk/api6.d.ts)。用户停用插
 
 `collaborationMode` 使用原生 `{mode:'default'|'plan',settings:{model,reasoning_effort,developer_instructions:null}}`。模型、思考档位、service tier 使用 `model/list` 的动态能力；宿主不把 Fast/Ultrafast 硬编码成思考强度。`serviceTier` 持续到后续回合，`serviceTierForTurn` 仅本次回合。实际可用性由原生客户端和服务端判定。
 
-新建会话时宿主读取桌面的审批模式和当前工作区，显式选择的项目以原生项目根目录为准。桌面未提供模式时沿用原生配置。手填的未登记目录保持只读。网页不能指定沙盒、写入根目录或审批策略。已有会话可通过 `thread/settings/update` 变更后续轮次的审批人，保持原有文件权限，不处理已挂起的请求。
+新建会话时宿主读取桌面的审批模式和当前工作区，显式选择的项目以原生项目根目录为准。未选项目且桌面没有可用目录时，使用空工作区创建普通对话，保留桌面审批模式。桌面未提供模式时沿用原生配置。手填的未登记目录保持只读。网页不能指定沙盒、写入根目录或审批策略。已有会话可通过 `thread/settings/update` 变更后续轮次的审批人，保持原有文件权限，不处理已挂起的请求。
 
 ## 启动、事件和重同步
 

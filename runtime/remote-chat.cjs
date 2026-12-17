@@ -492,16 +492,17 @@ class RemoteChat {
       roots = project.roots.map(r => r.path);
       need(roots.length && (!params.cwd || roots.some(root => same(root, params.cwd))), '工作目录与所选项目不匹配');
     }
-    need(roots.length, '请先选择一个桌面工作区');
+    // Empty roots allow ordinary chat without granting the server working directory.
     roots.forEach(root => localPath(root, true));
-    params.cwd ||= roots[0];
+    if (roots.length) params.cwd ||= roots[0];
+    else delete params.cwd;
     params.runtimeWorkspaceRoots = roots;
     params.approvalsReviewer = mode === 'guardian-approvals' ? 'auto_review' : 'user';
     params.approvalPolicy = mode === 'full-access' ? 'never' : mode === 'granular'
       ? {granular:{sandbox_approval:false,rules:false,skill_approval:false,request_permissions:true,mcp_elicitations:true}} : 'on-request';
     params.permissions = mode === 'read-only' ? ':read-only' : mode === 'full-access' ? ':danger-full-access' : ':workspace';
     if (mode === 'guardian-approvals') {
-      const {config} = await this.call('config/read', {includeLayers:false,cwd:params.cwd}, options);
+      const {config} = await this.call('config/read', {includeLayers:false,cwd:params.cwd ?? null}, options);
       if (config?.sandbox_mode === 'read-only') params.permissions = ':read-only';
       else if (config?.sandbox_mode === 'workspace-write') {
         delete params.permissions;
@@ -513,7 +514,7 @@ class RemoteChat {
     params = clone(params); validateRequest(method, params);
     need(!['threadId','parentThreadId','ancestorThreadId','attachedToThreadId'].some(key=>this.agentSessions?.hidden(params[key])), '此会话由插件工作区管理', 'PERMISSION_DENIED');
     if (method === 'thread/start') await this.inheritDesktop(params, options);
-    if (method === 'thread/start' && params.cwd == null) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
+    if (method === 'thread/start' && params.cwd == null && !params.runtimeWorkspaceRoots) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     const titleEnabled = typeof this.titleService?.generateTitle === 'function' && this.managerCurrent();
     if (titleEnabled && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
     if (['thread/name/set','thread/archive','thread/delete'].includes(method)) this.titleTasks.delete(params.threadId);
