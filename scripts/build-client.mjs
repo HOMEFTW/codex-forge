@@ -67,7 +67,7 @@ const target = path.resolve(targetArg || path.join(root, 'release', 'package-ful
 // patchSet 由适配器显式声明，避免用某个符号字面量推断客户端代际。旧适配器没有
 // 该字段时才回退到符号判断。members 必须由适配器提供：静默回退到 legacy 文件名
 // 会把旧补丁套到新客户端上。
-const nativeVersion = adapter.patchSet === 'dec12' ? 'dec09' : adapter.patchSet || (adapter.nativeSymbols?.registryMap === 'QL' ? 'legacy' : 'current');
+const nativeVersion = ['dec12', 'dec15'].includes(adapter.patchSet) ? 'dec09' : adapter.patchSet || (adapter.nativeSymbols?.registryMap === 'QL' ? 'legacy' : 'current');
 const modernHost = ['nov23', 'nov25', 'dec03', 'dec08', 'dec09'].includes(nativeVersion);
 const modernMain = modernHost || ['nov09', 'nov12', 'nov16'].includes(nativeVersion);
 const rspackAdapter = modernMain || nativeVersion === 'oct29';

@@ -19,7 +19,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Codex Forge Bootstrap")]
 [assembly: AssemblyProduct("Codex Forge")]
-[assembly: AssemblyVersion("0.10.13.0")]
+[assembly: AssemblyVersion("0.10.14.0")]
 
 internal static class BootstrapCore {
     static BootstrapCore() {
@@ -85,6 +85,42 @@ internal static class BootstrapCore {
         }
     }
     internal static string Quote(string value) { return "\""+value.Replace("\"","\\\"")+"\""; }
+    // Store distribution for the signed 4371 MSIX. Resolve the expiring public
+    // link via HTTPS and restrict it to the exact Microsoft CDN object.
+    internal static async Task<Uri> Store4371(HttpClient http,CancellationToken token) {
+        const string endpoint="https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx/secured";
+        var now=DateTime.UtcNow;
+        const string iso="yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+        string body=String.Format(System.Globalization.CultureInfo.InvariantCulture,@"<s:Envelope xmlns:s=""http://www.w3.org/2003/05/soap-envelope"" xmlns:a=""http://www.w3.org/2005/08/addressing"">
+<s:Header>
+<a:Action s:mustUnderstand=""1"">http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService/GetExtendedUpdateInfo2</a:Action>
+<a:MessageID>urn:uuid:{0}</a:MessageID>
+<a:To s:mustUnderstand=""1"">{1}</a:To>
+<o:Security s:mustUnderstand=""1"" xmlns:o=""http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"">
+<u:Timestamp xmlns:u=""http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd""><u:Created>{2}</u:Created><u:Expires>{3}</u:Expires></u:Timestamp>
+<w:WindowsUpdateTicketsToken xmlns:w=""http://schemas.microsoft.com/msus/2014/10/WindowsUpdateAuthorization"" xmlns:u=""http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"" u:id=""ClientMSA""><TicketType Name=""MSA"" Version=""1.0"" Policy=""MBI_SSL""/></w:WindowsUpdateTicketsToken>
+</o:Security></s:Header>
+<s:Body><GetExtendedUpdateInfo2 xmlns=""http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService"">
+<updateIDs><UpdateIdentity><UpdateID>7581be42-9b62-48ee-98b1-f5c59ee7089a</UpdateID><RevisionNumber>1</RevisionNumber></UpdateIdentity></updateIDs>
+<infoTypes><XmlUpdateFragmentType>FileUrl</XmlUpdateFragmentType></infoTypes>
+<deviceAttributes>OSArchitecture=AMD64;DeviceFamily=Windows.Desktop;</deviceAttributes>
+</GetExtendedUpdateInfo2></s:Body></s:Envelope>",Guid.NewGuid(),endpoint,now.ToString(iso,System.Globalization.CultureInfo.InvariantCulture),now.AddMinutes(5).ToString(iso,System.Globalization.CultureInfo.InvariantCulture));
+        using(var content=new StringContent(body,Encoding.UTF8,"application/soap+xml"))
+        using(var response=await http.PostAsync(endpoint,content,token)) {
+            Need(response.IsSuccessStatusCode,"微软商店客户端地址查询失败");
+            var xml=new XmlDocument {XmlResolver=null};
+            var settings=new XmlReaderSettings { DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=1024*1024 };
+            using(var reader=XmlReader.Create(await response.Content.ReadAsStreamAsync(),settings))xml.Load(reader);
+            foreach(XmlNode item in xml.GetElementsByTagName("FileLocation","*")){
+                var digest=item.SelectSingleNode("*[local-name()='FileDigest']");
+                var location=item.SelectSingleNode("*[local-name()='Url']");
+                Uri uri;
+                if(digest==null||digest.InnerText!="jNjbUgIf4wRxTZpEUqp5j0KmPN8="||location==null||!Uri.TryCreate(location.InnerText,UriKind.Absolute,out uri))continue;
+                if((uri.Scheme=="http"||uri.Scheme=="https")&&uri.IsDefaultPort&&uri.UserInfo==""&&uri.Fragment==""&&uri.Host=="tlu.dl.delivery.mp.microsoft.com"&&uri.AbsolutePath=="/filestreamingservice/files/97db2321-bd62-4a17-aead-feaf17eeec5c")return uri;
+            }
+        }
+        throw new InvalidDataException("微软商店没有返回匹配 Codex 4371 的下载链接");
+    }
     static async Task Download(Dictionary<string,object> adapter,string file,Action<string,int> progress,CancellationToken token) {
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         using(var handler=new HttpClientHandler { AllowAutoRedirect=false })using(var http=new HttpClient(handler) { Timeout=TimeSpan.FromHours(2) })
@@ -94,13 +130,19 @@ internal static class BootstrapCore {
         token.ThrowIfCancellationRequested();
         long expected=Convert.ToInt64(adapter["packageBytes"]);string partial=file+".partial";
         if(File.Exists(file)) { if(new FileInfo(file).Length==expected&&Hash(file)==Text(adapter,"packageSHA256"))return;File.Delete(file); }
+        bool store=false;
             for(int attempt=0;;attempt++){try {
                 token.ThrowIfCancellationRequested();
                 long offset=File.Exists(partial)?new FileInfo(partial).Length:0;
                 if(offset>expected){File.Delete(partial);offset=0;}
-                if(offset<expected)using(var request=new HttpRequestMessage(HttpMethod.Get,Text(adapter,"downloadUrl"))) {
-                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.10.13");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
+                if(offset<expected)using(var request=new HttpRequestMessage(HttpMethod.Get,store?await Store4371(http,token):new Uri(Text(adapter,"downloadUrl")))) {
+                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.10.14");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
                     using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token)) {
+                        // Microsoft's public CDN can return HTTP. Never use its bytes
+                        // before the pinned SHA-256 and publisher signature checks.
+                        if(!store&&response.StatusCode==HttpStatusCode.NotFound&&Text(adapter,"packageSHA256")=="90debbc9d13811b8813f37374d429a896acaaaed5791050fb784a2a6c19f42ce"){
+                            store=true;progress("正在从微软商店获取 Codex 4371…",0);continue;
+                        }
                         Need(response.StatusCode==HttpStatusCode.OK||response.StatusCode==HttpStatusCode.PartialContent,"官方客户端下载失败：HTTP "+(int)response.StatusCode);
                         if(response.StatusCode==HttpStatusCode.OK)offset=0;
                         else Need(response.Content.Headers.ContentRange!=null&&response.Content.Headers.ContentRange.From==offset&&response.Content.Headers.ContentRange.Length==expected,"下载续传范围无效");

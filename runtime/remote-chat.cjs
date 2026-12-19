@@ -562,6 +562,7 @@ class RemoteChat {
     try { if (this.predictions) promptPrediction = this.predictions.status(); }
     catch (error) { this.connection?.logger?.warning('Forge remote prediction status failed', {sensitive:{error}}); }
     return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus, titleStatus: this.titleStatus(),
+      localTrash:typeof this.trashItem==='function',
       desktopScreenshot:this.screenshotStatus(options.desktopScreenshotAllowed),
       promptPrediction};
   }
@@ -616,6 +617,15 @@ class RemoteChat {
     return {accepted: true};
   }
   dispatch(method, args, options) {
+    if (method === 'remoteChat.trash') {
+      options?.check?.();options?.signal?.throwIfAborted();
+      need(this.trashItem && this.enabled(), '回收站服务未连接', 'CAPABILITY_UNAVAILABLE');
+      const file=args?.path;
+      need(typeof file==='string'&&path.isAbsolute(file)&&!/^[/\\]{2}/.test(file)&&path.resolve(file)===file&&file!==path.parse(file).root&&!/[:\x00-\x1f]/.test(file.slice(path.parse(file).root.length)), '请指定本机文件或文件夹');
+      const stat=fs.lstatSync(file);
+      need((stat.isDirectory()||stat.isFile())&&args.version===[stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(':'), '文件已变化，请刷新后再试');
+      return this.trashItem(file).then(()=>({recycled:true}),()=>({recycled:false}));
+    }
     if (method === 'remoteChat.screenshot') return this.screenshot(args,options);
     if (method === 'remoteChat.plugins') { need(this.webPlugins, '网页插件桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.webPlugins.request(args, options); }
     if (method === 'remoteChat.prediction') { need(this.predictions, '预测桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.predictions.request(args, options); }

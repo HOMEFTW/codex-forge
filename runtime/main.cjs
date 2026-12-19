@@ -99,6 +99,7 @@ function install() {
     return fs.statSync(documents, {throwIfNoEntry:false})?.isDirectory() ? documents : null;
   }});
   activeRemoteChat = remoteChat;
+  remoteChat.trashItem = file => require('electron').shell.trashItem(file);
   remoteChat.setScreenshotHost(new (require('./desktop-screenshot.cjs').DesktopScreenshot)(require('electron')));
   nativeHostConnection.onConnection(connection => remoteChat.bind(connection));
   nativeHostConnection.onConnectionState(() => remoteChat.connectionStateChanged());

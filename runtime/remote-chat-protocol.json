@@ -1,5 +1,5 @@
 {
-  "source": "Codex 26.1212.4238.0 app-server JSON schema",
+  "source": "Codex 26.1215.4371.0 app-server JSON schema",
   "requests": {
     "model/list": {
       "schema": {
@@ -581,13 +581,80 @@
       },
       "definitions": {}
     },
+    "thread/readState/update": {
+      "schema": {
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/definitions/ThreadReadStateOperation"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "operation",
+          "threadId"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "definitions": {
+        "ThreadReadStateOperation": {
+          "oneOf": [
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "read"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "unread"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      }
+    },
     "thread/settings/update": {
       "schema": {
         "properties": {
-          "threadId": { "type": "string" },
-          "approvalsReviewer": { "type": "string", "enum": ["user", "auto_review"] }
+          "threadId": {
+            "type": "string"
+          },
+          "approvalsReviewer": {
+            "type": "string",
+            "enum": [
+              "user",
+              "auto_review"
+            ]
+          }
         },
-        "required": ["threadId", "approvalsReviewer"],
+        "required": [
+          "threadId",
+          "approvalsReviewer"
+        ],
         "type": "object",
         "additionalProperties": false
       },

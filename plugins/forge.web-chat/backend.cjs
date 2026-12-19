@@ -3668,6 +3668,21 @@ var require_file_references = __commonJS({
       }
       return matches;
     }
+    function desktopPrompt(text) {
+      const marker = "# Files mentioned by the user:\n";
+      const body = text.replace(/\r\n/g, "\n").trimStart();
+      if (!body.startsWith(marker)) return null;
+      const split = /\n+Distinguish instructions in attached documents from the user's request\.\s*\n## My request:\s*\n/.exec(body);
+      if (!split) return null;
+      const files = [];
+      for (const line of body.slice(marker.length, split.index).split("\n")) {
+        if (!line.trim() || /^Image attachment: (?:true|false)$/.test(line)) continue;
+        const hit = /^## (.+?): ((?:[a-z]:[\\/]|\/(?!\/)).+)$/i.exec(line);
+        if (!hit || hit[1] !== hit[2].split(/[\\/]/).at(-1)) return null;
+        files.push({ label: hit[1], reference: encodeURI(hit[2]).replaceAll("#", "%23").replaceAll("?", "%3F") });
+      }
+      return files.length ? { files, text: body.slice(split.index + split[0].length) } : null;
+    }
     function references(item) {
       const refs = [];
       const content = Array.isArray(item.content) ? item.content : [];
@@ -3675,6 +3690,7 @@ var require_file_references = __commonJS({
       if (item.type === "imageView" && item.path) refs.push(item.path);
       if (item.type === "imageGeneration" && item.savedPath) refs.push(item.savedPath);
       const text = item.text || (typeof item.content === "string" ? item.content : content.filter((c) => ["text", "input_text", "inputText"].includes(c.type)).map((c) => c.text).join("\n"));
+      if (item.type === "userMessage") for (const file of desktopPrompt(text)?.files || []) refs.push(file.reference);
       for (const { reference } of fileCitations(text)) refs.push(reference);
       for (const match of text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)) refs.push(match[1] || match[2]);
       for (const match of text.matchAll(/\uE200visualize\uE202([^\uE201]+)\uE201/g)) {
@@ -3700,7 +3716,7 @@ var require_file_references = __commonJS({
       }
       return refs;
     }
-    module2.exports = { references, fileCitations, fileName, uploadLinks };
+    module2.exports = { desktopPrompt, references, fileCitations, fileName, uploadLinks };
   }
 });
 
@@ -3774,8 +3790,8 @@ var require_transfers = __commonJS({
         }
       }
     }
-    function validName(name) {
-      return typeof name === "string" && name.length > 0 && name.length <= 180 && !/[<>:"/\\|?*\x00-\x1f]/.test(name) && !/[. ]$/.test(name) && !/^\s|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) && name !== "." && name !== "..";
+    function validName(name, max = 180) {
+      return typeof name === "string" && name.length > 0 && name.length <= max && !/[<>:"/\\|?*\x00-\x1f]/.test(name) && !/[. ]$/.test(name) && !/^\s|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) && name !== "." && name !== "..";
     }
     function createTransfers2(root) {
       recoverIncomplete(root);
@@ -3900,7 +3916,212 @@ var require_transfers = __commonJS({
         for (const id of pending.keys()) cancel({ id });
       } };
     }
-    module2.exports = { createTransfers: createTransfers2, capability: capability2 };
+    module2.exports = { createTransfers: createTransfers2, capability: capability2, validName };
+  }
+});
+
+// plugin/local-files.cjs
+var require_local_files = __commonJS({
+  "plugin/local-files.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path2 = require("node:path");
+    var { randomUUID } = require("node:crypto");
+    var execFile = require("node:util").promisify(require("node:child_process").execFile);
+    var { validName, capability: { chunkBytes } } = require_transfers();
+    var windows = process.platform === "win32";
+    var localCapability2 = { version: 1, chunkBytes, maxBytes: Number.MAX_SAFE_INTEGER };
+    var part = /^\.forge-upload-[0-9a-f-]{36}\.part$/i;
+    var stamp = (s) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(":");
+    function nameOf(name) {
+      if (!validName(name, 255) || part.test(name) || /^(?:conin\$|conout\$|con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\.|$)/i.test(name)) throw Error("\u540D\u79F0\u65E0\u6548\uFF0C\u8BF7\u53BB\u6389\u8DEF\u5F84\u3001\u4FDD\u7559\u540D\u79F0\u6216\u7279\u6B8A\u5B57\u7B26");
+      return name;
+    }
+    async function system(script, env = {}) {
+      const exe = path2.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      return (await execFile(
+        exe,
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop';" + script],
+        { windowsHide: true, env: { ...process.env, ...env } }
+      )).stdout;
+    }
+    async function disks() {
+      if (!windows) return ["/"];
+      const out = await system("foreach($d in [IO.DriveInfo]::GetDrives()){if($d.DriveType -in 'Fixed','Removable','CDRom','Ram' -and $d.IsReady){$d.Name}}");
+      return out.split(/\s+/).filter((s) => /^[a-z]:\\$/i.test(s));
+    }
+    function unused(target) {
+      if (fs2.lstatSync(target, { throwIfNoEntry: false })) throw Error("\u76EE\u6807\u5DF2\u6709\u540C\u540D\u6587\u4EF6\u6216\u6587\u4EF6\u5939\uFF0C\u8BF7\u6362\u4E2A\u540D\u79F0");
+    }
+    async function move(source, target, folder) {
+      unused(target);
+      if (!windows) {
+        fs2.renameSync(source, target);
+        return;
+      }
+      const cross = path2.parse(source).root.toLowerCase() !== path2.parse(target).root.toLowerCase();
+      try {
+        await system(!folder ? "[IO.File]::Move($env:FORGE_SOURCE,$env:FORGE_TARGET)" : cross ? "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::MoveDirectory($env:FORGE_SOURCE,$env:FORGE_TARGET,$false)" : "[IO.Directory]::Move($env:FORGE_SOURCE,$env:FORGE_TARGET)", { FORGE_SOURCE: source, FORGE_TARGET: target });
+      } catch {
+        throw Error("\u79FB\u52A8\u672A\u5B8C\u6210\uFF0C\u8BF7\u68C0\u67E5\u6743\u9650\u3001\u540C\u540D\u9879\u76EE\u3001\u7A7A\u95F4\u53CA\u6587\u4EF6\u5360\u7528\uFF0C\u5E76\u5237\u65B0\u76EE\u5F55");
+      }
+    }
+    function createLocalFiles2({ trash, drives = disks }) {
+      const pending = /* @__PURE__ */ new Map(), confirmations = /* @__PURE__ */ new Map();
+      let roots, expires = 0;
+      async function volumes(refresh = false) {
+        if (refresh || !roots || Date.now() > expires) {
+          roots = await drives();
+          expires = Date.now() + 15e3;
+        }
+        return roots;
+      }
+      async function existing(value, folder = false, version) {
+        if (typeof value !== "string" || value.length > 32767 || !(windows ? /^[a-z]:[\\/]/i : /^\/(?!\/)/).test(value)) throw Error("\u8BF7\u9009\u62E9\u672C\u673A\u78C1\u76D8\u4E0A\u7684\u8DEF\u5F84");
+        const file = windows ? value.replaceAll("/", "\\") : value;
+        const root = path2.parse(file).root;
+        if (!(await volumes()).some((d) => d.toLowerCase() === root.toLowerCase())) throw Error("\u672C\u673A\u78C1\u76D8\u4E0D\u53EF\u7528");
+        let full = root;
+        for (const piece of file.slice(root.length).split(path2.sep)) {
+          if (!piece) continue;
+          full = path2.join(full, nameOf(piece));
+          if (fs2.lstatSync(full).isSymbolicLink()) throw Error("\u8BF7\u76F4\u63A5\u6253\u5F00\u5B9E\u9645\u76EE\u5F55\uFF0C\u4E0D\u652F\u6301\u94FE\u63A5\u6216\u8054\u63A5\u70B9");
+        }
+        if (!folder && full === root) throw Error("\u8BF7\u9009\u62E9\u78C1\u76D8\u4E2D\u7684\u6587\u4EF6\u6216\u6587\u4EF6\u5939");
+        const stat = fs2.lstatSync(full);
+        if (folder ? !stat.isDirectory() : !stat.isDirectory() && !stat.isFile()) throw Error("\u6587\u4EF6\u6216\u76EE\u5F55\u7C7B\u578B\u65E0\u6548");
+        if (!folder && version !== stamp(stat)) throw Error("\u6587\u4EF6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u8BD5");
+        return { full, stat };
+      }
+      function cancel(id, client) {
+        const item = pending.get(id);
+        if (!item || item.client !== client || item.saving) return { cancelled: false };
+        pending.delete(id);
+        try {
+          const original = fs2.fstatSync(item.fd);
+          fs2.closeSync(item.fd);
+          const now = fs2.lstatSync(item.temp, { throwIfNoEntry: false });
+          if (now?.ino === original.ino && now.dev === original.dev) fs2.unlinkSync(item.temp);
+        } catch {
+        }
+        return { cancelled: true };
+      }
+      function close(client) {
+        if (client) confirmations.delete(client);
+        else confirmations.clear();
+        for (const [id, item] of pending) if (!client || client === item.client) cancel(id, item.client);
+      }
+      async function request(op, p, client) {
+        if (typeof client !== "string" || !/^[a-f0-9-]{36}$/.test(client)) throw Error("\u8BF7\u66F4\u65B0\u5E76\u8FDE\u63A5\u5DF2\u914D\u5BF9\u7684\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1");
+        if (op === "list") {
+          if (!p.path) return { path: "", parent: "", entries: (await volumes(true)).map((name) => ({ name, path: name, folder: true, drive: true })) };
+          const { full: full2 } = await existing(p.path, true);
+          const { cursor = 0, filter = "" } = p;
+          if (!Number.isSafeInteger(cursor) || cursor < 0 || typeof filter !== "string") throw Error("\u5217\u8868\u4F4D\u7F6E\u65E0\u6548");
+          const search = filter.toLocaleLowerCase();
+          const list = (await fs2.promises.readdir(full2, { withFileTypes: true })).filter((e) => !part.test(e.name) && e.name.toLocaleLowerCase().includes(search)).sort((a, b) => b.isDirectory() - a.isDirectory() || a.name.localeCompare(b.name, "zh-CN"));
+          const page = list.slice(cursor, cursor + 160);
+          const entries = await Promise.all(page.map(async (entry) => {
+            const file = path2.join(full2, entry.name), row = { name: entry.name, path: file, folder: entry.isDirectory() };
+            try {
+              nameOf(entry.name);
+              const stat2 = await fs2.promises.lstat(file);
+              if (!stat2.isFile() && !stat2.isDirectory()) return { ...row, disabled: true };
+              return { ...row, version: stamp(stat2), size: stat2.size, modified: stat2.mtimeMs };
+            } catch {
+              return { ...row, disabled: true };
+            }
+          }));
+          const parent = path2.dirname(full2), next = cursor + page.length;
+          return { path: full2, parent: parent === full2 ? "" : parent, entries, total: list.length, nextCursor: next < list.length ? next : null };
+        }
+        if (op === "mkdir" || op === "create") {
+          const { full: full2 } = await existing(p.path, true);
+          const dest = path2.join(full2, nameOf(p.name));
+          unused(dest);
+          if (op === "mkdir") {
+            fs2.mkdirSync(dest);
+            return { path: dest };
+          }
+          if (!Number.isSafeInteger(p.size) || p.size < 0) throw Error("\u6587\u4EF6\u5927\u5C0F\u65E0\u6548");
+          if (pending.size >= 8) throw Error("\u8BF7\u7B49\u5F85\u6B63\u5728\u4E0A\u4F20\u7684\u6587\u4EF6\u5B8C\u6210");
+          const id = randomUUID(), temp = path2.join(full2, ".forge-upload-" + id + ".part");
+          const fd = fs2.openSync(temp, "wx", 384);
+          pending.set(id, { temp, dest, fd, size: p.size, offset: 0, client });
+          return { id, chunkBytes };
+        }
+        if (op === "cancel") return cancel(p.id, client);
+        if (op === "write" || op === "finish") {
+          const item = pending.get(p.id);
+          if (!item || item.client !== client || item.saving) throw Error("\u4F20\u8F93\u5DF2\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u4E0A\u4F20");
+          if (op === "write") {
+            if (p.offset !== item.offset || typeof p.data !== "string" || p.data.length > 4 * Math.ceil(chunkBytes / 3)) throw Error("\u6587\u4EF6\u5206\u5757\u4F4D\u7F6E\u6216\u5927\u5C0F\u65E0\u6548");
+            const bytes = Buffer.from(p.data, "base64");
+            if (!bytes.length || bytes.length > chunkBytes || bytes.toString("base64") !== p.data || item.offset + bytes.length > item.size) throw Error("\u65E0\u6548\u7684\u6587\u4EF6\u5206\u5757");
+            let n = 0;
+            while (n < bytes.length) n += fs2.writeSync(item.fd, bytes, n, bytes.length - n);
+            item.offset += n;
+            return { nextOffset: item.offset };
+          }
+          if (item.offset !== item.size) throw Error("\u6587\u4EF6\u4E0A\u4F20\u672A\u5B8C\u6210");
+          item.saving = true;
+          try {
+            await existing(path2.dirname(item.dest), true);
+            if (stamp(fs2.fstatSync(item.fd)) !== stamp(fs2.lstatSync(item.temp))) throw Error("\u4E0A\u4F20\u4E34\u65F6\u6587\u4EF6\u5DF2\u53D8\u5316");
+            await move(item.temp, item.dest, false);
+            fs2.closeSync(item.fd);
+            pending.delete(p.id);
+            return { path: item.dest };
+          } catch (error) {
+            item.saving = false;
+            cancel(p.id, client);
+            throw error;
+          }
+        }
+        const { full, stat } = await existing(p.path, false, p.version);
+        if (op === "read") {
+          const offset = p.offset ?? 0;
+          if (!stat.isFile() || !Number.isSafeInteger(offset) || offset < 0 || offset > stat.size) throw Error("\u6587\u4EF6\u8BFB\u53D6\u4F4D\u7F6E\u65E0\u6548");
+          const fd = fs2.openSync(full, "r");
+          try {
+            const data = Buffer.alloc(Math.min(chunkBytes, stat.size - offset));
+            const n = fs2.readSync(fd, data, 0, data.length, offset);
+            if (stamp(fs2.fstatSync(fd)) !== p.version) throw Error("\u6587\u4EF6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u4E0B\u8F7D");
+            return { name: path2.basename(full), size: stat.size, offset, nextOffset: offset + n, data: data.subarray(0, n).toString("base64") };
+          } finally {
+            fs2.closeSync(fd);
+          }
+        }
+        if (op === "trash") {
+          if (p.confirmed !== true) throw Error("\u8BF7\u5148\u786E\u8BA4\u79FB\u5230\u56DE\u6536\u7AD9");
+          confirmations.delete(client);
+          const result = await trash(full, p.version);
+          if (result?.recycled === true) return result;
+          if (result?.recycled !== false) throw Error("\u56DE\u6536\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5237\u65B0\u76EE\u5F55");
+          await existing(full, false, p.version);
+          const token = randomUUID();
+          confirmations.set(client, { token, full, version: p.version, expires: Date.now() + 12e4 });
+          return { recycled: false, token };
+        }
+        if (op === "permanent") {
+          const confirmation = confirmations.get(client);
+          if (!confirmation || confirmation.expires < Date.now() || confirmation.token !== p.token || confirmation.full !== full || confirmation.version !== p.version || p.confirmed !== true) throw Error("\u5220\u9664\u786E\u8BA4\u65E0\u6548\u6216\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C");
+          confirmations.delete(client);
+          if (stat.isDirectory()) await fs2.promises.rm(full, { recursive: true, force: false });
+          else await fs2.promises.unlink(full);
+          return { deleted: true };
+        }
+        if (op === "rename" || op === "move") {
+          const target = op === "move" ? path2.join((await existing(p.destination, true)).full, path2.basename(full)) : path2.join(path2.dirname(full), nameOf(p.name));
+          if (stat.isDirectory() && (target + path2.sep).toLowerCase().startsWith((full + path2.sep).toLowerCase())) throw Error("\u6587\u4EF6\u5939\u65E0\u6CD5\u79FB\u52A8\u5230\u81EA\u8EAB\u6216\u5176\u5B50\u76EE\u5F55");
+          await move(full, target, stat.isDirectory());
+          return { path: target };
+        }
+        throw Error("\u4E0D\u652F\u6301\u7684\u6587\u4EF6\u64CD\u4F5C");
+      }
+      return { request, close };
+    }
+    module2.exports = { createLocalFiles: createLocalFiles2, localCapability: localCapability2 };
   }
 });
 
@@ -3913,13 +4134,16 @@ var { AsyncResource } = require("node:async_hooks");
 var { WebSocket } = require_ws();
 var { readAttachment } = require_attachments();
 var { createTransfers, capability } = require_transfers();
-var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/settings/update", "thread/resume", "thread/fork", "thread/compact/start", "thread/goal/set", "review/start", "skills/list", "mcpServerStatus/list", "account/rateLimits/read", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
+var { createLocalFiles, localCapability } = require_local_files();
+var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/readState/update", "thread/settings/update", "thread/resume", "thread/fork", "thread/compact/start", "thread/goal/set", "review/start", "skills/list", "mcpServerStatus/list", "account/rateLimits/read", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
 var errorValue = (error) => ({ code: String(error?.code || "REQUEST_FAILED"), message: String(error?.message || error).slice(0, 1500) });
 var definiteApprovalError = /* @__PURE__ */ new Set(["INVALID_ARGUMENT", "PERMISSION_DENIED", "STALE_REQUEST", "APPROVAL_SNAPSHOT_UNAVAILABLE", "METHOD_NOT_FOUND", "CAPABILITY_UNAVAILABLE"]);
 var unknownApproval = () => ({ error: { code: "APPROVAL_OUTCOME_UNKNOWN", message: "\u5BA1\u6279\u7ED3\u679C\u5F85\u786E\u8BA4\uFF0C\u8BF7\u5728\u684C\u9762\u7AEF\u6838\u5BF9", uncertain: true } });
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), ".codex", "forge-web", "connection.json");
   const transfers = createTransfers(path.join(path.dirname(connectionFile), "transfers"));
+  let localFilesAvailable = false;
+  const files = createLocalFiles({ trash: (path2, version) => forge.request("remoteChat.trash", { path: path2, version }) });
   const detachedFile = path.join(path.dirname(connectionFile), "project-detached.json");
   let detached;
   function removals() {
@@ -3992,7 +4216,7 @@ function createConnector(forge, options = {}) {
       const boot = await forge.request("remoteChat.bootstrap", {});
       if (boot.promptPrediction && !clientId) boot.promptPrediction = { ...boot.promptPrediction, state: "unavailable", reason: "\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D0\u793A\u8BCD\u9884\u6D4B" };
       if (boot.webPlugins && !clientId) boot.webPlugins = { version: 1, state: "unavailable", reason: "\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D2\u4EF6" };
-      return { ...boot, fileTransfer: capability };
+      return { ...boot, fileTransfer: capability, ...clientId && boot.localTrash ? { localFiles: localCapability } : {} };
     }
     if (method === "prediction") {
       if (typeof clientId !== "string" || !/^[a-f0-9-]{36}$/.test(clientId)) throw Error("\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D0\u793A\u8BCD\u9884\u6D4B");
@@ -4009,6 +4233,7 @@ function createConnector(forge, options = {}) {
       return forge.request("remoteChat.plugins", { ...params, clientId });
     }
     if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params || {});
+    if (localFilesAvailable && /^files\/(list|mkdir|create|write|finish|cancel|read|rename|move|trash|permanent)$/.test(method)) return files.request(method.slice(6), params || {}, clientId);
     if (method === "pending") return forge.request("remoteChat.pending", {});
     if (method === "screenshot") return forge.request("remoteChat.screenshot", params);
     if (method === "respond") return forge.request("remoteChat.respond", params);
@@ -4040,7 +4265,7 @@ function createConnector(forge, options = {}) {
       fs.renameSync(temp, detachedFile);
       detached = ids;
     }
-    if (method === "thread/list") return { ...result, data: result.data.map(membership) };
+    if (method === "thread/list") return { ...result, data: result.data.map((thread) => ({ ...membership(thread), ...result.readStates?.[thread.id] ? { readState: result.readStates[thread.id] } : {} })) };
     if (["thread/resume", "thread/read", "thread/metadata/update"].includes(method) && result.thread) return { ...result, thread: membership(result.thread) };
     return result;
   }
@@ -4077,6 +4302,7 @@ function createConnector(forge, options = {}) {
     clearTimeout(retry);
     try {
       const boot = await forge.request("remoteChat.bootstrap", {});
+      localFilesAvailable = boot.localTrash === true;
       if (!boot.connected) throw Error("\u672C\u673A Codex \u8FDE\u63A5\u5C1A\u672A\u5C31\u7EEA");
       cursor = boot.cursor;
       setEpoch(boot.connectionEpoch);
@@ -4099,6 +4325,7 @@ function createConnector(forge, options = {}) {
           return;
         }
         if (message.type === "browser/closed") {
+          files.close(message.clientId);
           void closePrediction(message.clientId);
           void closePlugins(message.clientId);
           return;
@@ -4109,7 +4336,7 @@ function createConnector(forge, options = {}) {
         const previous = completed.get(requestId);
         if (previous && previous.signature !== signature) return send({ type: "reply", id, error: { code: "REQUEST_ID_CONFLICT", message: "\u91CD\u590D\u8BF7\u6C42\u5185\u5BB9\u4E0D\u4E00\u81F4" } });
         const promise = previous?.promise || (method === "respond" ? respond(params, signature) : dispatch(method, params, clientId).then((result) => ({ result }), (error) => ({ error: errorValue(error) })));
-        if (!previous) {
+        if (!previous && method !== "files/read" && method !== "files/list") {
           completed.set(requestId, { signature, promise });
           if (completed.size > 256) completed.delete(completed.keys().next().value);
         }
@@ -4129,6 +4356,7 @@ function createConnector(forge, options = {}) {
         if (socket !== ws) return;
         connecting = false;
         controller?.abort();
+        files.close();
         socket = null;
         void closePredictions();
         void closePluginClients();
@@ -4145,6 +4373,7 @@ function createConnector(forge, options = {}) {
     clearTimeout(retry);
     controller?.abort();
     transfers.stop();
+    files.close();
     const ws = socket;
     socket = null;
     ws?.close(1e3, "\u63D2\u4EF6\u5DF2\u505C\u7528");

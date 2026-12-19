@@ -13,7 +13,7 @@ const read = relative => JSON.parse(fs.readFileSync(path.join(root, relative), '
 const config = read('forge.config.json');
 const versions = { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion };
 
-test('packaged builder preserves feature and title patches in their shared ASAR member', {
+test('4371 packaged builder preserves features and combines title and connection hooks', {
   skip: !process.env.FORGE_RELEASE_PAYLOAD || !process.env.FORGE_NATIVE_APP,
   timeout: 120_000,
 }, t => {
@@ -26,7 +26,12 @@ test('packaged builder preserves feature and title patches in their shared ASAR 
   const installation = JSON.parse(fs.readFileSync(path.join(target, 'forge-install.json'), 'utf8'));
   const adapter = read('adapters/' + installation.sourceMSIXVersion + '.json');
   const { desktopFeatures, metadataGeneration } = adapter.members;
-  assert.equal(desktopFeatures, metadataGeneration);
+  assert.notEqual(desktopFeatures, metadataGeneration);
+  assert.equal(metadataGeneration, adapter.nativePredictionPolicy.member);
+  assert.equal(installation.sourceMSIXVersion,config.codexVersion);
+  assert.equal(installation.sourceBuildVersion,config.codexBuildVersion);
+  assert.deepEqual(installation.degradedCapabilities,[]);
+  assert.equal(installation.modifications.filter(({ member }) => member === desktopFeatures).length, 1);
   assert.equal(installation.modifications.filter(({ member }) => member === metadataGeneration).length, 1);
   assert.equal(installation.modifications.filter(({ member }) => member === adapter.nativePredictionPolicy.member).length, 1);
 
@@ -35,7 +40,12 @@ test('packaged builder preserves feature and title patches in their shared ASAR 
   const entry = metadataGeneration.split('/').reduce((parent, name) => parent.files[name], header);
   const offset = 8 + archive.readUInt32LE(4) + Number(entry.offset);
   const patched = archive.toString('utf8', offset, offset + entry.size);
-  assert(patched.includes('browserPane:process.env.CODEX_FAST_IAB'));
+  const features = desktopFeatures.split('/').reduce((parent, name) => parent.files[name], header);
+  const start = 8 + archive.readUInt32LE(4) + Number(features.offset);
+  assert(archive.toString('utf8', start, start + features.size).includes('browserPane:process.env.CODEX_FAST_IAB'));
+  for (const hook of ['attachNativePredictionPolicy','attachNativeConnection','attachNativeRemoteTitles','attachNativeRemoteApprovals']) {
+    assert.equal(patched.split('.'+hook+'(').length, 2, hook);
+  }
   assert(patched.includes('getThreadDefaults:async t=>({...await async function'));
   assert(patched.includes('["mcp_servers."+e+".enabled",!1]'));
   if (adapter.nativeApprovalRouter) {
@@ -43,20 +53,25 @@ test('packaged builder preserves feature and title patches in their shared ASAR 
     assert.equal(installation.modifications.filter(entry => entry.member === member).length, 1);
     const router = member.split('/').reduce((parent, name) => parent.files[name], header);
     const offset = 8 + archive.readUInt32LE(4) + Number(router.offset);
-    assert(archive.toString('utf8', offset, offset + router.size).includes('{authorize:forgeAuthorize}'));
+    const code = archive.toString('utf8', offset, offset + router.size);
+    assert(code.includes('{authorize:forgeAuthorize}'));
+    assert(code.includes('this.replies.send(e,t,n.admission,r,e=>this.manager?.onRequest(e),forgeAuthorize)'));
+    const control = adapter.members.networkHost.split('/').reduce((parent, name) => parent.files[name], header);
+    const pos = 8 + archive.readUInt32LE(4) + Number(control.offset);
+    assert(archive.toString('utf8',pos,pos + control.size).includes('manager:this.#eP,router:this.#eM,assertCurrent:this.#eN,lease:N.u'));
   }
 });
 
 test('API 8 host metadata and SDK agree while the API 7 builtins remain compatible', t => {
-  assert.equal(config.version, '0.10.13'); assert.equal(config.apiVersion, 8);
-  assert.equal(config.codexVersion, '26.1212.4238.0');
+  assert.equal(config.version, '0.10.14'); assert.equal(config.apiVersion, 8);
+  assert.equal(config.codexVersion, '26.1215.4371.0');
   const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
   assert.equal(read('package.json').version, npmVersion);
   const lock = read('package-lock.json');
   assert.equal(lock.version, npmVersion); assert.equal(lock.packages[''].version, npmVersion);
   for (const name of fs.readdirSync(path.join(root, 'adapters'))) {
     const adapter = read('adapters/' + name);
-    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, ['26.1201.5006.0','26.1209.2770.0','26.1209.4107.0','26.1212.2500.0',config.codexVersion].includes(adapter.codexVersion)?8:7);
+    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, ['26.1201.5006.0','26.1209.2770.0','26.1209.4107.0','26.1212.2500.0','26.1212.4238.0','26.1215.2850.0',config.codexVersion].includes(adapter.codexVersion)?8:7);
   }
   assert.deepEqual(read('sdk/plugin.schema.json').properties.apiVersion.enum, [1,2,3,4,5,6,7,8]);
   const window = { parent: { postMessage() {} }, addEventListener() {} };

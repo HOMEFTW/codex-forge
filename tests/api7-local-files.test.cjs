@@ -1,0 +1,20 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {workerFixture}=require('./fixtures/remote-prediction-host.cjs');
+test('recycle bridge only accepts the paired builtin worker and a current non-root entry',async t=>{
+ const f=await workerFixture(t),root=fs.mkdtempSync(path.join(os.tmpdir(),'trash-bridge-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'test.txt');fs.writeFileSync(file,'fixture');
+ const stat=fs.lstatSync(file),args={path:file,version:[stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(':')};
+ const paths=[];f.service.trashItem=async value=>{paths.push(value);};
+ assert((await f.rpc('remoteChat.bootstrap',{})).localTrash);
+ await assert.rejects(f.api.dispatch(f.id,'remoteChat.trash',args),{code:'PERMISSION_DENIED'});
+ await assert.rejects(f.rpc('remoteChat.trash',{...args,path:path.parse(root).root}));
+ await assert.rejects(f.rpc('remoteChat.trash',{...args,version:'stale'}));
+ assert.equal((await f.rpc('remoteChat.trash',args)).recycled,true);
+ assert.deepEqual(paths,[file]);
+ f.service.trashItem=async()=>{throw Error('cannot recycle');};
+ assert.equal((await f.rpc('remoteChat.trash',args)).recycled,false);
+ assert(fs.existsSync(file));
+});

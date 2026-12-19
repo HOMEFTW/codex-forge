@@ -16,6 +16,8 @@ const definitions = {
   'thread/items/list': ['ThreadItemsListParams', 'threadId turnId cursor limit sortDirection deferOutput'],
   'thread/items/read': ['ThreadItemsReadParams', 'threadId turnId itemIds'],
   'thread/start': ['ThreadStartParams', 'model modelProvider cwd projectId serviceTier'],
+  'thread/readState/update': ['ThreadReadStateUpdateParams', 'threadId expectedRevision operation'],
+  'thread/settings/update': ['ThreadSettingsUpdateParams', 'threadId approvalsReviewer'],
   'thread/resume': ['ThreadResumeParams', 'threadId excludeTurns initialTurnsPage'],
   'thread/fork': ['ThreadForkParams', 'threadId beforeTurnId lastTurnId excludeTurns'],
   'thread/compact/start': ['ThreadCompactStartParams', 'threadId'],
@@ -56,9 +58,16 @@ function load(name, fields, folder = 'v2') {
     if (!document.properties[key]) throw Error(name + ' missing ' + key);
     return [key, document.properties[key]];
   }))} : document;
+  // The web bridge exposes only an explicit switch of approval reviewer.
+  if (name === 'ThreadSettingsUpdateParams') {
+    const choices = ['user', 'auto_review'];
+    if (!choices.every(value => document.definitions.ApprovalsReviewer.enum.includes(value))) throw Error('Reviewers changed');
+    selected.properties.approvalsReviewer = {type:'string', enum:choices};
+    selected.required = ['threadId','approvalsReviewer'];
+  }
   const schema = clean(selected); schema.additionalProperties = false;
   return {schema, definitions: picked};
 }
-const result = {source: 'Codex 26.1212.4238.0 app-server JSON schema', requests: Object.fromEntries(Object.entries(definitions).map(([method, [name, fields]]) => [method, load(name, fields)])), responses: Object.fromEntries(Object.entries(approvals).map(([method, name]) => [method, load(name, null, '')]))};
+const result = {source: 'Codex 26.1215.4371.0 app-server JSON schema', requests: Object.fromEntries(Object.entries(definitions).map(([method, [name, fields]]) => [method, load(name, fields)])), responses: Object.fromEntries(Object.entries(approvals).map(([method, name]) => [method, load(name, null, '')]))};
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 fs.writeFileSync(path.join(root, 'runtime/remote-chat-protocol.json'), JSON.stringify(result, null, 2) + '\n');
