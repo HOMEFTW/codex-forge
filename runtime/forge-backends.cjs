@@ -14,12 +14,15 @@ const deadline = value => Number.isSafeInteger(value) && value >= 10 && value <=
 const abortError = () => new ForgeError('CANCELLED', '插件操作已取消');
 const publicError = error => ({ code: error.code || 'BACKEND_ERROR', message: String(error.message || error).slice(0, 4000) });
 const registrationKey = (id,kind,name) => kind + ':' + (['hook','method','job'].includes(kind) ? id + ':' : '') + name;
+const WEB_CHAT = 'forge.web-chat';
+const recoverableExit = new Set(['BACKEND_EXITED', 'BACKEND_UNRESPONSIVE', 'EPIPE', 'ERR_IPC_CHANNEL_CLOSED', 'ERR_IPC_DISCONNECTED']);
 class ForgeBackendManager {
   constructor({ registry, root = registry?.root, nodePath = process.execPath, request, onEvent = () => {} } = {}) {
     if (!registry || !root) fail('插件后端需要注册表与数据目录');
     this.registry = registry; this.root = root; this.nodePath = nodePath; this.request = request; this.onEvent = onEvent;
     this.workers = new Map(); this.stopping = new Map(); this.contributions = new Map(); this.closed = false; this.sequence = 0;
     this.failures = new Map();
+    this.webRestart = null; this.webCrashes = 0;
   }
   emit(type, data) { try { this.onEvent({ type, ...data }); } catch { /* Observers cannot change a committed lifecycle transition. */ } }
   settings(id) { return jsonValue(this.registry.settings ? this.registry.settings(id) : {}); }
@@ -51,6 +54,7 @@ class ForgeBackendManager {
   async sync() {
     if (this.closed) return;
     const desired = new Map(this.registry.list().plugins.filter(item => item.enabled && item.backend).map(item => [item.id, item]));
+    if (!desired.has(WEB_CHAT)) this.cancelWebRestart();
     for (const id of this.failures.keys()) if (!desired.has(id)) this.failures.delete(id);
     const stopping = [];
     for (const [id, worker] of this.workers) {
@@ -79,6 +83,10 @@ class ForgeBackendManager {
     if (this.failures.get(id)?.fingerprint === entry.fingerprint && isDeepStrictEqual(this.failures.get(id).settings, settings)) fail('插件后端先前启动失败；更新设置或重新启用后重试', 'BACKEND_START_FAILED');
     const script = safeFile(entry.root, entry.manifest.backend.entry);
     const worker = { id, fingerprint: entry.fingerprint, settings, calls: new Map(), requests: new Map(), registrations: new Set(), stopping: false, output: 0, timer: null };
+    if (id === WEB_CHAT && entry.builtin) {
+      clearTimeout(this.webRestart); this.webRestart = null;
+      worker.webStartedAt = Date.now();
+    }
     worker.ready = new Promise((resolve, reject) => { worker.resolve = resolve; worker.reject = reject; });
     worker.ready.catch(() => {});
     this.workers.set(id, worker);
@@ -156,6 +164,7 @@ class ForgeBackendManager {
         if (worker.registrations.delete(key)) this.contributions.delete(key);
       } else if (message.type === 'ready') {
         clearTimeout(worker.timer); worker.resolve(); this.emit('backend.ready', { pluginId: worker.id });
+        if (worker.webStartedAt && this.webCrashes) this.emit('backend.log', {pluginId: WEB_CHAT, level: 'info', message: '网页聊天后台进程已恢复'});
       } else if (message.type === 'fatal') {
         this.failures.set(worker.id, { fingerprint: worker.fingerprint, settings: worker.settings });
         this.stop(worker, Object.assign(Error(message.error?.message || '后端启动失败'), { code: message.error?.code || 'BACKEND_START_FAILED' }));
@@ -242,6 +251,30 @@ class ForgeBackendManager {
     call.killTimer = setTimeout(() => { if (!worker.stopping) this.stop(worker, new ForgeError('BACKEND_UNRESPONSIVE', '取消后插件未释放操作，后端已终止')); }, 150);
     worker.cancellations ||= new Map(); worker.cancellations.set(call.id, call);
   }
+  cancelWebRestart() {
+    clearTimeout(this.webRestart); this.webRestart = null; this.webCrashes = 0;
+  }
+  restartWebChat(worker, error) {
+    if (this.closed || !worker.webStartedAt || !recoverableExit.has(error.code)) return;
+    if (Date.now() - worker.webStartedAt >= 60000) this.webCrashes = 0;
+    const delay = Math.min(30, 2 ** Math.min(this.webCrashes++, 5));
+    this.emit('backend.log', {pluginId: WEB_CHAT, level: 'warning', message: '网页聊天后台异常退出（' + error.code + '），' + delay + ' 秒后重启'});
+    this.webRestart = setTimeout(async () => {
+      this.webRestart = null;
+      if (this.closed || this.workers.has(WEB_CHAT)) return;
+      try {
+        // Recheck the current installation and review before restoring remote access.
+        if (!this.registry.status(WEB_CHAT).enabled) return;
+        const entry = this.registry.get(WEB_CHAT);
+        if (!entry.builtin || entry.fingerprint !== worker.fingerprint || !this.registry.reviewed(WEB_CHAT)) return;
+        await this.ensure(WEB_CHAT);
+      } catch (cause) {
+        this.emit('backend.failed', {pluginId: WEB_CHAT, error: publicError(cause)});
+        this.emit('backend.log', {pluginId: WEB_CHAT, level: 'error', message: '网页聊天后台重启失败'});
+      }
+    }, delay * 1000);
+    this.webRestart.unref?.();
+  }
   stop(worker, error = new ForgeError('PLUGIN_DISABLED', '插件后端已停止')) {
     if (worker.stopping) return worker.stopped;
     worker.stopping = true; clearTimeout(worker.timer);
@@ -269,6 +302,7 @@ class ForgeBackendManager {
       worker.stopped.finally(() => { if (this.stopping.get(worker.id) === worker.stopped) this.stopping.delete(worker.id); });
     } else worker.stopped = Promise.resolve();
     worker.child?.stdout?.destroy(); worker.child?.stderr?.destroy();
+    this.restartWebChat(worker, error);
     this.emit('backend.stopped', { pluginId: worker.id, error: publicError(error) });
     return worker.stopped;
   }
@@ -354,7 +388,7 @@ class ForgeBackendManager {
     }
     return value;
   }
-  disposePlugin(id) { const worker = this.workers.get(id); const stopped = worker ? this.stop(worker) : this.stopping.get(id); this.failures.delete(id); return stopped || Promise.resolve(); }
-  dispose() { this.closed = true; const pending = [...this.workers.values()].map(worker => this.stop(worker)); this.contributions.clear(); return Promise.all([...pending, ...this.stopping.values()]); }
+  disposePlugin(id) { if (id === WEB_CHAT) this.cancelWebRestart(); const worker = this.workers.get(id); const stopped = worker ? this.stop(worker) : this.stopping.get(id); this.failures.delete(id); return stopped || Promise.resolve(); }
+  dispose() { this.closed = true; this.cancelWebRestart(); const pending = [...this.workers.values()].map(worker => this.stop(worker)); this.contributions.clear(); return Promise.all([...pending, ...this.stopping.values()]); }
 }
 module.exports = { ForgeBackendManager, HOOKS };

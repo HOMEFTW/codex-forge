@@ -4154,6 +4154,9 @@ function createConnector(forge, options = {}) {
     return thread && !thread.projectId && removals().has(thread.id) ? { ...thread, projectDetached: true } : thread;
   }
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
+  const heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 75e3;
+  const log = (level, message) => forge.log?.(level, message);
+  const codeOf = (error) => /^[A-Z][A-Z0-9_]{1,63}$/.test(error?.code) ? error.code : "UNKNOWN";
   const completed = /* @__PURE__ */ new Map(), predictionViews = /* @__PURE__ */ new Set(), pluginClients = /* @__PURE__ */ new Set();
   let attempts = 0;
   let approvalAttempts = /* @__PURE__ */ new Map();
@@ -4286,37 +4289,58 @@ function createConnector(forge, options = {}) {
     } catch (error) {
       if (!signal.aborted) {
         failure = errorValue(error).message;
+        log("warning", "\u5BBF\u4E3B\u4E8B\u4EF6\u8FDE\u63A5\u4E2D\u65AD\uFF08" + codeOf(error) + "\uFF09");
         socket?.close(1011, "\u5BBF\u4E3B\u4E8B\u4EF6\u8FDE\u63A5\u4E2D\u65AD");
       }
     }
   }
-  function schedule() {
+  function schedule(reason) {
     if (stopped || !config) return;
+    const delay = Math.min(30, 2 ** Math.min(attempts++, 5));
+    log("warning", reason + "\uFF0C" + delay + " \u79D2\u540E\u7B2C " + attempts + " \u6B21\u91CD\u8FDE");
     clearTimeout(retry);
-    retry = setTimeout(connect, Math.min(3e4, 1e3 * 2 ** Math.min(attempts++, 5)));
+    retry = setTimeout(connect, delay * 1e3);
     retry.unref?.();
   }
   const connect = AsyncResource.bind(async function connect2() {
     if (stopped || connecting || socket?.readyState === WebSocket.OPEN || !config) return;
     connecting = true;
     clearTimeout(retry);
+    controller = new AbortController();
+    const { signal } = controller;
     try {
-      const boot = await forge.request("remoteChat.bootstrap", {});
+      const boot = await forge.request("remoteChat.bootstrap", {}, { signal });
+      if (signal.aborted) return;
       localFilesAvailable = boot.localTrash === true;
-      if (!boot.connected) throw Error("\u672C\u673A Codex \u8FDE\u63A5\u5C1A\u672A\u5C31\u7EEA");
+      if (!boot.connected) throw Object.assign(Error("\u672C\u673A Codex \u8FDE\u63A5\u5C1A\u672A\u5C31\u7EEA"), { code: "HOST_NOT_READY" });
       cursor = boot.cursor;
       setEpoch(boot.connectionEpoch);
       const url = config.url.replace(/^http/, "ws") + "/ws/device";
       const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${config.token}` }, maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15e3 });
       socket = ws;
+      let heartbeat, reason;
+      const watch = () => {
+        if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+        clearTimeout(heartbeat);
+        heartbeat = setTimeout(() => {
+          if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+          reason = failure = "\u4E2D\u8F6C\u5FC3\u8DF3\u8D85\u65F6\uFF08" + heartbeatTimeoutMs / 1e3 + " \u79D2\uFF09";
+          ws.terminate();
+        }, heartbeatTimeoutMs);
+        heartbeat.unref?.();
+      };
       ws.on("open", () => {
+        if (socket !== ws) return;
+        log("info", attempts ? "\u4E2D\u8F6C\u91CD\u8FDE\u6210\u529F\uFF08\u7B2C " + attempts + " \u6B21\uFF09" : "\u4E2D\u8F6C\u8FDE\u63A5\u6210\u529F");
         connecting = false;
         attempts = 0;
         failure = null;
-        controller = new AbortController();
-        void events(controller.signal);
+        watch();
+        void events(signal);
       });
+      ws.on("ping", watch);
       ws.on("message", (bytes) => {
+        if (socket !== ws) return;
         let message;
         try {
           message = JSON.parse(bytes.toString());
@@ -4350,27 +4374,32 @@ function createConnector(forge, options = {}) {
         });
       });
       ws.on("error", (error) => {
+        if (socket !== ws) return;
+        reason ??= "\u4E2D\u8F6C\u8FDE\u63A5\u9519\u8BEF\uFF08" + codeOf(error) + "\uFF09";
         failure = error.code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ? "HTTPS \u8BC1\u4E66\u9A8C\u8BC1\u5931\u8D25" : error.message;
       });
-      ws.on("close", () => {
+      ws.on("close", (code) => {
+        clearTimeout(heartbeat);
         if (socket !== ws) return;
         connecting = false;
-        controller?.abort();
+        controller.abort();
         files.close();
         socket = null;
         void closePredictions();
         void closePluginClients();
-        schedule();
+        schedule(reason || "\u4E2D\u8F6C\u8FDE\u63A5\u5173\u95ED\uFF08" + code + "\uFF09");
       });
     } catch (error) {
+      if (signal.aborted) return;
       connecting = false;
       failure = errorValue(error).message;
-      schedule();
+      schedule("\u8FDE\u63A5\u521D\u59CB\u5316\u5931\u8D25\uFF08" + codeOf(error) + "\uFF09");
     }
   });
   async function stop() {
     stopped = true;
     clearTimeout(retry);
+    attempts = 0;
     controller?.abort();
     transfers.stop();
     files.close();

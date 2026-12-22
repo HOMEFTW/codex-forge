@@ -74,6 +74,49 @@ test('web-chat background events survive the configure RPC returning in a real w
   assert.equal(stopped.length,0,'returned RPCs never retire the background worker');
 });
 
+test('only an enabled reviewed web-chat worker recovers automatically after a crash',{timeout:12000},async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-web-recovery-'));
+  const pluginRoot=path.join(root,'bundled',id);
+  fs.cpSync(path.join(bundledRoot,id),pluginRoot,{recursive:true});
+  const home=path.join(root,'home');
+  const pairing=path.join(home,'.codex','forge-web','connection.json');
+  fs.mkdirSync(path.dirname(pairing),{recursive:true});
+  fs.writeFileSync(pairing,JSON.stringify({url:'https://127.0.0.1:1',token:'worker-fixture-secret-'.repeat(2)}));
+  fs.writeFileSync(path.join(pluginRoot,'isolated-entry.cjs'),
+    "require('node:os').homedir=()=>"+JSON.stringify(home)+";module.exports=require('./backend.cjs');");
+  const manifestFile=path.join(pluginRoot,'plugin.json'),manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'));
+  manifest.backend.entry='isolated-entry.cjs';fs.writeFileSync(manifestFile,JSON.stringify(manifest));
+  const registry=new ForgeRegistry({root:path.join(root,'data'),bundledRoot:path.join(root,'bundled'),versions});
+  registry.recordReview(id);registry.setEnabled(id,true);
+  const {EventEmitter,once}=require('node:events'),events=new EventEmitter();
+  const {ForgeAPI5}=require('../runtime/forge-api5.cjs');
+  const api=new ForgeAPI5({registry,services:{remoteChat:{push(){},dispatch:async method=>{
+    assert.equal(method,'remoteChat.bootstrap');return {connected:false};
+  }}}});
+  const manager=api.backends,observe=manager.onEvent;
+  manager.onEvent=event=>{observe(event);events.emit(event.type,event);};
+  t.after(async()=>{await api.dispose();fs.rmSync(root,{recursive:true,force:true});});
+  await manager.sync();
+  const crash=async()=>{
+    const stopped=once(events,'backend.stopped');
+    manager.workers.get(id).child.kill('SIGKILL');
+    assert.equal((await stopped)[0].error.code,'BACKEND_EXITED');
+  };
+  const previous=manager.workers.get(id).child.pid;
+  await crash();
+  await once(events,'backend.ready',{signal:AbortSignal.timeout(4500)});
+  assert.notEqual(manager.workers.get(id).child.pid,previous);
+  assert.equal((await manager.call(id,'status',{},{})).configured,true);
+  const logs=fs.readFileSync(path.join(registry.root,'logs',id+'.json'),'utf8');
+  assert.match(logs,/BACKEND_EXITED/);assert.match(logs,/后台进程已恢复/);
+  assert.match(logs,/HOST_NOT_READY/);
+  assert.doesNotMatch(logs,/worker-fixture-secret|127\.0\.0\.1/);
+  await crash();
+  registry.setEnabled(id,false);await manager.sync();
+  await new Promise(resolve=>setTimeout(resolve,2300));
+  assert.equal(manager.workers.size,0);
+});
+
 test('packaged web-chat worker rereads late pairing configuration and stops cleanly without network',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-web-worker-'));
   const pluginRoot=path.join(root,'bundled',id),home=path.join(root,'isolated-home');
