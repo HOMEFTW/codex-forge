@@ -92,6 +92,46 @@ test('native attachment confirmation precedes any access or request, including p
     select:()=>{accessed=true;},fetch:()=>{accessed=true;},res:{writeHead:n=>status=n,end:s=>output=s}});
   assert.equal(confirmed,1);assert(!accessed);assert.equal(status,400);assert.match(output,/已取消读取/);
 });
+const multipart=(...texts)=>({role:'user',type:'message',content:texts.map(text=>({type:'input_text',text}))});
+const fileLink=(file,name=path.win32.basename(file))=>'本机文件：['+name.replace(/[\[\]\\]/g,'\\$&')+'](<'+encodeURI(file.replaceAll('\\','/')).replaceAll('#','%23')+'>)';
+test('web attachment in a separate part of the current prompt triggers video recognition',()=>{
+  const link='本机文件：[clip.mp4](<D:/Video/clip.mp4>)';
+  const current=multipart('现在你试试原生视频查看',link);
+  assert(requested({input:[current]}));
+  assert(requested({input:[message('检查视频\r\n'+link)]}));
+  assert(!requested({input:[current,message('继续')]}));
+  for(const text of [fileLink('https://invalid.test/movie.mp4'),fileLink('\\\\server\\share\\clip.mp4'),
+    fileLink('D:/doc.pdf'),fileLink('D:/clip.mp4','other.mp4'),link.replace('Video','%00'),link.replace('Video','%ZZ'),
+    '示例 '+link,'D:/Video/clip.mp4','[clip.mp4](<D:/Video/clip.mp4>)'])
+    assert(!requested({input:[message(text)]}),text);
+});
+test('web video and #视频 share one confirmation and keep the question without exposing the local path',async t=>{
+  const {root}=fixture(t),file=path.join(root,'片段 [1] # (2).MP4');
+  fs.writeFileSync(file,'fixture');
+  const link=fileLink(file),question='请使用原生 video_read 分析布局';
+  for(const input of [multipart(question,link),multipart('#视频 '+question,link),message('#视频 '+question+'\n'+link),multipart(link,question)]){
+    let confirmed=0,selected=0,sent=0,status,why;
+    const body={model:'gpt-6.3-astra',input:[input]};
+    await require('../runtime/video-read.cjs').respond({body,mode:'client',base:'https://fixture.invalid/v1',signal:new AbortController().signal,
+      confirmMention:async(p,mode,origin)=>{confirmed++;assert.equal(path.win32.normalize(p),file);assert.equal(origin,'https://fixture.invalid');return true;},
+      select:async()=>{selected++;return file;},res:{writeHead:n=>status=n,end:s=>why=s},
+      fetch:async(url,req)=>{sent++;const b=JSON.parse(req.body);
+        assert.deepEqual(b.input[0].content.slice(0,-1),[{type:'input_text',text:question}]);
+        assert.equal(b.input[0].content.at(-1).type,'input_video_reference');assert.equal(b.tools.at(-1).type,'video_read');
+        return Response.json({error:{message:'Unsupported tool type: video_read'}},{status:400});}});
+    assert.deepEqual([confirmed,selected,sent,status],[1,0,1,400]);assert.match(why,/video_read/);
+  }
+});
+test('declined and multiple video links never reach a provider or open a file picker',async()=>{
+  const one=fileLink('C:/video/one.mp4'),two=fileLink('D:/video/two.webm');
+  for(const [input,expected] of [[multipart('检查',one),1],[multipart(one,two),0],[multipart(nativeMention('D:/sample.mp4'),one),0]]){
+    let confirmed=0,accessed=false,why;
+    await require('../runtime/video-read.cjs').respond({body:{model:'gpt-6.3-astra',input:[input]},mode:'client',base:'https://fixture.invalid/v1',
+      signal:new AbortController().signal,confirmMention:async()=>{confirmed++;return false;},select:()=>{accessed=true;},fetch:()=>{accessed=true;},
+      res:{writeHead(){},end:s=>why=s}});
+    assert.equal(confirmed,expected);assert(!accessed);assert.match(why,expected?/已取消读取/:/一个视频/);
+  }
+});
 test('no automatic retry on server errors, invalid arguments',async t=>{
   const {file}=fixture(t);
   for(const [status,text] of [[500,'Unsupported tool type: video_read'],[400,'video_read bad parameter'],[403,'video_read unsupported']]){

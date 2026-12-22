@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {patchOct27Network} from './native-fast-patch.mjs';
 
-const isDec15 = version => ['26.1215.2850.0','26.1215.4371.0'].includes(version);
+const isDec15 = version => ['26.1215.2850.0','26.1215.4371.0','26.1215.8310.0'].includes(version);
 const isDec12 = version => ['26.1212.2500.0', '26.1212.4238.0'].includes(version);
 
 function failLabel(context, fallback) {
@@ -77,12 +77,12 @@ export function patchDec09Main(original,patched,spec,context){
   const {predictionSetting='eiZ',managerService='Az',metadataService='eWa'}=context?.symbols||{};
   assert(original.includes('this.settings.getEffective('+predictionSetting+'.key)')&&original.includes('key:"composer-predictions-enabled"'),failLabel({...base,feature:'promptPrediction'},'Dec09 prediction contract changed'));
   const attach = (feature, args) => `,(()=>{try{this.disposables.add(require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).${feature}(${args}))}catch(error){console.error("[Forge ${feature}]",error.message)}})()`;
-  const build4371=context?.codexVersion==='26.1215.4371.0';
+  const usesEua=['26.1215.4371.0','26.1215.8310.0'].includes(context?.codexVersion);
   if(isDec15(context?.codexVersion)){
     assert(original.includes('get supportsDelivery(){return!1}'),failLabel(base,'Review WebView delivery before patching bundled UI'));
-    assert(original.includes('this.cumberbatchController=new '+(build4371?'eua':'eui')+'(this.appServerConnectionRegistry,(e,t)=>this.fetchWrapper.fetchAuthenticatedJson(e,t),e.settingsStore,'),failLabel(base,'Dec15 native prediction settings changed'));
+    assert(original.includes('this.cumberbatchController=new '+(usesEua?'eua':'eui')+'(this.appServerConnectionRegistry,(e,t)=>this.fetchWrapper.fetchAuthenticatedJson(e,t),e.settingsStore,'),failLabel(base,'Dec15 native prediction settings changed'));
   }
-  const connection = !build4371&&isDec15(context?.codexVersion)?'this.appServerConnectionRegistry.addConnection("local",E)':(build4371||isDec12(context?.codexVersion))?'this.appServerConnectionRegistry.addConnection("local",T)':'this.appServerConnectionRegistry.addConnection("local",R)';
+  const connection = !usesEua&&isDec15(context?.codexVersion)?'this.appServerConnectionRegistry.addConnection("local",E)':(usesEua||isDec12(context?.codexVersion))?'this.appServerConnectionRegistry.addConnection("local",T)':'this.appServerConnectionRegistry.addConnection("local",R)';
   patched=replace(patched,connection,connection
     +attach('attachNativeConnection','{connections:this.appServerConnectionRegistry,hostId:"local",readAgentMode:()=>e.globalState?.getPersistedAtom?.("agent-mode-by-host-id")?.local}'),{...base,feature:'nativeConnection'});
   const prediction='this.disposables.add(this.cumberbatchController)';

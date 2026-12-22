@@ -5,26 +5,43 @@ const run=require('node:util').promisify(require('node:child_process').execFile)
 const attachment=require('./video-attachment.cjs');
 const prefix=/^\s*#视频(?:\s+|$)/u;
 const mime={'.mp4':'video/mp4','.mov':'video/quicktime','.webm':'video/webm','.mkv':'video/x-matroska','.avi':'video/x-msvideo','.m4v':'video/mp4'};
-// Native file mentions are text, not proof of a user file selection. Require desktop confirmation.
+// The web composer sends a separate Markdown link, with a URL-encoded local path.
+const webFile=/^[ \t]*本机文件[：:][ \t]*\[((?:\\[\[\]\\]|[^\]\\\r\n])*)\]\((?:<([^<>\r\n]+)>|([^\s)]+))\)[ \t]*\r?$/gm;
+function videoPath(file){
+  return /^[a-z]:[\\/][^\x00-\x1f:*?"<>|]+$/i.test(file)&&Object.hasOwn(mime,path.win32.extname(file).toLowerCase());
+}
+// Both forms of file mention require desktop confirmation before access.
 function intent(body){
   const last=Array.isArray(body.input)&&body.input.at(-1);
   if(last?.role!=='user'||!Array.isArray(last.content))return;
-  const matches=[];
+  const files=[],ids=[],content=[];
+  let command=false;
   for(const part of last.content){
-    if(part.type!=='input_text'||typeof part.text!=='string')continue;
+    if(part.type!=='input_text'||typeof part.text!=='string'){content.push(part);continue;}
     const wrapped=/^\s*# Files mentioned by the user:\r?\n([\s\S]*?)\r?\n## My request:\s*([\s\S]*)$/u.exec(part.text);
-    const files=Array.from((wrapped?.[1]||'').matchAll(/^## [^\r\n]+?\.(?:mp4|mov|m4v|mkv|webm|avi): ([A-Za-z]:[\\/][^\r\n:*?"<>|]+\.(?:mp4|mov|m4v|mkv|webm|avi))\s*$/gim),m=>m[1]);
-    const question=wrapped?wrapped[2]:part.text;
-    const markers=Array.from(question.matchAll(new RegExp(attachment.marker,'gu')));
-    if(files.length||markers.length||prefix.test(question)){
-      const rest=wrapped?wrapped[1].split(/\r?\n/).filter(line=>/^## /.test(line)&&!files.some(f=>line.trimEnd().endsWith(': '+f))).join('\n'):'';
-      matches.push({part,files,markers,question,rest});
+    const other=[];
+    if(wrapped){
+      for(const line of wrapped[1].split(/\r?\n/)){
+        if(!line.startsWith('## '))continue;
+        const file=/^## .+?: (.+)$/.exec(line)?.[1].trimEnd();
+        if(file&&videoPath(file))files.push(file);
+        else other.push(line);
+      }
     }
+    const question=(wrapped?.[2]??part.text).replace(webFile,(raw,label,quoted,plain)=>{
+      let file;
+      try{file=decodeURIComponent(quoted??plain);}catch{return raw;}
+      if(!videoPath(file)||path.win32.basename(file)!==label.replace(/\\([\[\]\\])/g,'$1'))return raw;
+      files.push(file);return '';
+    }).replace(new RegExp(attachment.marker,'gu'),(_,id)=>{ids.push(id);return '';}).trim();
+    if(prefix.test(question))command=true;
+    const text=[...other,question.replace(prefix,'')].filter(Boolean).join('\n\n');
+    if(text)content.push({...part,text});
   }
-  if(!matches.length)return;
-  const {part,files,markers,question,rest}=matches[0];
-  return {part,duplicate:matches.length>1||files.length+markers.length>1,id:markers[0]?.[1],file:files[0],
-    text:[rest,question.replace(attachment.marker,'').trim().replace(prefix,'')||'请概括视频的主要内容。'].filter(Boolean).join('\n\n')};
+  if(!command&&!files.length&&!ids.length)return;
+  if(!content.some(p=>p.type==='input_text'))content.unshift({type:'input_text',text:'请概括视频的主要内容。'});
+  const nativeOnly=content.some(p=>p.type==='input_text'&&/video_read|原生.{0,12}(?:视频|读取|查看|观看)/i.test(p.text));
+  return {content,nativeOnly,duplicate:files.length+ids.length>1,id:ids[0],file:files[0]};
 }
 function requested(body){return !!intent(body);}
 async function confirmMention(file,mode,origin,signal){
@@ -230,7 +247,7 @@ async function respond(options){
     if(mention&&!await (options.confirmMention||confirmMention)(mention,mode,url.origin,signal))invalid('已取消读取视频。');
     const file=id?attachment.take(id):mention||await select(mode,url.origin,signal);
     if(id&&!file)invalid('视频已发送、已变化或已移除，请重新拖入视频。');
-    request.part.text=request.text;
+    body.input.at(-1).content=request.content;
     if(!file)invalid('已取消选择视频。');
     if(!path.isAbsolute(file)||!mime[path.extname(file).toLowerCase()]||!(await fs.promises.stat(file)).isFile())invalid('请选择本机视频文件。');
     signal.throwIfAborted();
@@ -242,7 +259,7 @@ async function respond(options){
     const nativeBody={...body};
     try{data=await exchange({...options,body:nativeBody},ref);}
     catch(error){
-      if(!error.unsupported||nativeBody.input.length!==body.input.length)throw error;
+      if(request.nativeOnly||!error.unsupported||nativeBody.input.length!==body.input.length)throw error;
       body.store=false;
       body.include=nativeBody.include;
       try{data=await compatible(options);}

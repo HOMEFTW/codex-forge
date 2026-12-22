@@ -65,9 +65,11 @@ test('2850 settings search filters the synthetic slug and the native route mount
   assert.deepEqual([...settings.sections],['agent']);
   assert.equal(settings.eB('codex-forge'),'Codex Forge 插件设置');
   assert.doesNotThrow(()=>settings.prefetch('codex-forge'));
-  const route=patch('(function(s,i,r,o,l){let {shouldRenderRouteContent:c}=r;if(o){return "redirect"}return "native"})','DdoP');
-  const render=vm.runInNewContext(route,{URLSearchParams});
-  const mount=render('codex-forge',{search:'?plugin=forge.fast'},{},true,{jsx:(_,props)=>props});
-  assert.equal(mount['data-forge-settings-plugin'],'forge.fast');
-  assert.equal(render('agent',{}, {},false),'native');
+  for(const id of ['DdoP','JrIJ']){
+    const route=patch('(function(s,i,r,o,l){let {shouldRenderRouteContent:c}=r;if(o){return "redirect"}return "native"})',id);
+    const render=vm.runInNewContext(route,{URLSearchParams});
+    const mount=render('codex-forge',{search:'?plugin=forge.fast'},{},true,{jsx:(_,props)=>props});
+    assert.equal(mount['data-forge-settings-plugin'],'forge.fast');
+    assert.equal(render('agent',{}, {},false),'native');
+  }
 });
