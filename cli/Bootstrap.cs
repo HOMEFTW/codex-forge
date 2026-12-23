@@ -19,7 +19,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Codex Forge Bootstrap")]
 [assembly: AssemblyProduct("Codex Forge")]
-[assembly: AssemblyVersion("0.10.15.0")]
+[assembly: AssemblyVersion("0.10.16.0")]
 
 internal static class BootstrapCore {
     static BootstrapCore() {
@@ -47,7 +47,10 @@ internal static class BootstrapCore {
         string version=Text(adapter,"codexVersion");Version parsed;
         Need(Version.TryParse(version,out parsed)&&parsed.Revision>=0&&version!="26.1013.4894.0","不支持的客户端版本");
         Need(Text(adapter,"packageIdentity")=="OpenAI.Codex"&&Text(adapter,"publisher")=="CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B","官方产品身份不匹配");
-        Need(Text(adapter,"downloadUrl")=="https://persistent.oaistatic.com/codex-app-prod/releases/"+version+"/ChatGPT-x64.msix","下载地址必须属于适配版本的官方 HTTPS 源");
+        string expectedUrl=version=="26.1218.5643.0"&&Text(adapter,"packageSHA256")==Sha5643
+            ? "https://apps.microsoft.com/detail/9PLM9XGG6VKS"
+            : "https://persistent.oaistatic.com/codex-app-prod/releases/"+version+"/ChatGPT-x64.msix";
+        Need(Text(adapter,"downloadUrl")==expectedUrl,"下载地址必须属于适配版本的官方 HTTPS 源");
         Need(System.Text.RegularExpressions.Regex.IsMatch(Text(adapter,"packageSHA256"),"^[a-f0-9]{64}$")&&Convert.ToInt64(adapter["packageBytes"])>0&&Convert.ToInt64(adapter["packageBytes"])<4L*1024*1024*1024,"官方摘要或大小无效");
     }
     internal static void VerifyFiles(string root,Dictionary<string,object> manifest,CancellationToken token) {
@@ -89,12 +92,13 @@ internal static class BootstrapCore {
     // link via HTTPS and restrict it to the exact Microsoft CDN object.
     const string Sha4371="90debbc9d13811b8813f37374d429a896acaaaed5791050fb784a2a6c19f42ce";
     const string Sha8310="67cde64866b3b7721c07b7aa12e3dbd2fd9e57b564c084710d32c744e65aba7a";
+    const string Sha5643="4e644653ae362af2d86bbbac2cf781282217782c3a75c9437e14eaedcaf4b88e";
     internal static async Task<Uri> StorePackage(HttpClient http,string sha,CancellationToken token) {
-        Need(sha==Sha4371||sha==Sha8310,"没有匹配此版本的商店文件");
-        bool latest=sha==Sha8310;
-        string update=latest?"6aa8a14a-2055-420a-9437-f3310e56e363":"7581be42-9b62-48ee-98b1-f5c59ee7089a";
-        string fileDigest=latest?"6MRYd8ccqUKgze6fV2dCBgen9us=":"jNjbUgIf4wRxTZpEUqp5j0KmPN8=";
-        string fileId=latest?"93bfea0a-b6d7-4656-8e24-c1b62fa0c89e":"97db2321-bd62-4a17-aead-feaf17eeec5c";
+        Need(sha==Sha4371||sha==Sha8310||sha==Sha5643,"没有匹配此版本的商店文件");
+        bool is8310=sha==Sha8310;
+        string update=sha==Sha5643?"f2bbf4a7-3937-457b-a74d-060138a82b75":is8310?"6aa8a14a-2055-420a-9437-f3310e56e363":"7581be42-9b62-48ee-98b1-f5c59ee7089a";
+        string fileDigest=sha==Sha5643?"DwHTkUQUJRM0mycEkbhxXVSC3dY=":is8310?"6MRYd8ccqUKgze6fV2dCBgen9us=":"jNjbUgIf4wRxTZpEUqp5j0KmPN8=";
+        string fileId=sha==Sha5643?"0adf56c9-e4c7-4bc7-88e6-a2618f707694":is8310?"93bfea0a-b6d7-4656-8e24-c1b62fa0c89e":"97db2321-bd62-4a17-aead-feaf17eeec5c";
         const string endpoint="https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx/secured";
         var now=DateTime.UtcNow;
         const string iso="yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
@@ -138,13 +142,13 @@ internal static class BootstrapCore {
         long expected=Convert.ToInt64(adapter["packageBytes"]);string partial=file+".partial";
         if(File.Exists(file)) { if(new FileInfo(file).Length==expected&&Hash(file)==Text(adapter,"packageSHA256"))return;File.Delete(file); }
         string sha=Text(adapter,"packageSHA256");
-        bool store=sha==Sha8310;
+        bool store=sha==Sha8310||sha==Sha5643;
             for(int attempt=0;;attempt++){try {
                 token.ThrowIfCancellationRequested();
                 long offset=File.Exists(partial)?new FileInfo(partial).Length:0;
                 if(offset>expected){File.Delete(partial);offset=0;}
                 if(offset<expected)using(var request=new HttpRequestMessage(HttpMethod.Get,store?await StorePackage(http,sha,token):new Uri(Text(adapter,"downloadUrl")))) {
-                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.10.15");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
+                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.10.16");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
                     using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token)) {
                         // Microsoft's public CDN can return HTTP. Never use its bytes
                         // before the pinned SHA-256 and publisher signature checks.

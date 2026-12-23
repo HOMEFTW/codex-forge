@@ -22,7 +22,7 @@ function satisfies(version, range) {
     return result >= 0 && compare(version, bound.join('.')) < 0;
   }).every(Boolean)).some(Boolean);
 }
-function ranges(value) { if (!Array.isArray(value) || !value.length || value.length > 20) throw Error('兼容版本必须为非空数组'); for (const range of value) satisfies('0.0.0', range); return value; }
+function ranges(value) { if (!Array.isArray(value) || !value.length || value.length > 64) throw Error('兼容版本必须为非空数组，最多 64 项'); for (const range of value) satisfies('0.0.0', range); return value; }
 const API_VERSIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
 // Backward support was introduced in Forge 0.6.1, not in every API 4 host.
 function supportsApi(api, versions) {

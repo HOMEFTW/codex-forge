@@ -61,7 +61,7 @@ function fixture(t, reference) {
   return { root, manifest, requests, stats };
 }
 
-test('online update applies one verified bundle to scoring and invalidates cached and historical results', async t => {
+test('online update applies one verified bundle to scoring and rescores compatible cached and historical samples offline', async t => {
   const {root, stats, requests, manifest} = fixture(t);
   await stats.dispatch('probe', {}, context);
   await stats.jobs.get(context.threadId).work;
@@ -72,14 +72,23 @@ test('online update applies one verified bundle to scoring and invalidates cache
   assert.equal(started.bank.update.status, 'updating');
   stats.startBankUpdate();
   await stats.detectors.work;
+  stats.settings = () => ({autoDetect:true});
+  stats.readMetrics = async () => ({found:true, phase:'idle'});
+  let probes = 0;
+  stats.probeRunner = async () => { probes++; return outputs; };
+  await stats.automatic({...context,threadId:'B'});
+  await stats.jobs.get('B')?.work;
+  assert.equal(probes,0);
   const updated = await stats.snapshot(context);
   assert.equal(updated.bank.update.status, 'updated', updated.bank.update.error);
   assert.equal(updated.bank.builtAt, nextDate);
-  assert.equal(updated.fingerprint.verdict, 'LEGACY');
-  assert.equal(updated.fingerprint.probability, null);
+  assert.equal(updated.fingerprint.verdict, previous.fingerprint.verdict);
+  assert.ok(updated.fingerprint.rescoredAt);
+  assert.equal(updated.fingerprint.createdAt, previous.fingerprint.createdAt);
+  assert.equal(updated.fingerprint.probability, previous.fingerprint.probability);
   assert.equal(updated.fingerprint.warning, false);
-  assert.equal(updated.history[0].verdict, 'LEGACY');
-  assert.equal((await stats.snapshot({ ...context, threadId: 'B' })).fingerprint.reused, false);
+  assert.equal(updated.history[0].verdict, previous.history[0].verdict);
+  assert.equal((await stats.snapshot({ ...context, threadId: 'B' })).fingerprint.reused, true);
   assert.equal(requests.length, parts.length + 1);
 
   manifest.files[name].sha256 = '0'.repeat(64);
@@ -90,7 +99,8 @@ test('online update applies one verified bundle to scoring and invalidates cache
   const reopened = new InformationStats({ root, codexHome: root });
   const snapshot = await reopened.snapshot(context);
   assert.equal(snapshot.bank.builtAt, nextDate);
-  assert.equal(snapshot.fingerprint.verdict, 'LEGACY');
+  assert.equal(snapshot.fingerprint.verdict, previous.fingerprint.verdict);
+  assert.ok(snapshot.fingerprint.rescoredAt);
   const manual = await reopened.dispatch('analyze', { outputs }, { ...context, threadId: 'B' });
   assert.equal(manual.fingerprint.prediction, previous.fingerprint.prediction);
   assert.notEqual(manual.fingerprint.verdict, 'LEGACY');

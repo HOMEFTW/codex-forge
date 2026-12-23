@@ -18,8 +18,13 @@ export function patchNov09Main(source, member) {
     source = source.replace(from, () => to);
   }
   if (member === '.vite/build/early-bootstrap.js') {
-    replace('shouldIncludeWindowsUpdater:(e,t,n=process.env)=>d(e,t,"win32",n)&&null!=m(e)', 'shouldIncludeWindowsUpdater:()=>false');
-    replace('shouldIncludeWindowsMsixUpdater:(e,t,n=process.env)=>d(e,t,"win32",n)&&m(e)?.kind==="msix"', 'shouldIncludeWindowsMsixUpdater:()=>false');
+    if (source.includes('shouldIncludeWindowsUpdater:(e,t,n=process.env)=>c(')) {
+      replace('shouldIncludeWindowsUpdater:(e,t,n=process.env)=>c(e,t,"win32",n)&&null!=p(e)', 'shouldIncludeWindowsUpdater:()=>false');
+      replace('shouldIncludeWindowsMsixUpdater:(e,t,n=process.env)=>c(e,t,"win32",n)&&p(e)?.kind==="msix"', 'shouldIncludeWindowsMsixUpdater:()=>false');
+    } else {
+      replace('shouldIncludeWindowsUpdater:(e,t,n=process.env)=>d(e,t,"win32",n)&&null!=m(e)', 'shouldIncludeWindowsUpdater:()=>false');
+      replace('shouldIncludeWindowsMsixUpdater:(e,t,n=process.env)=>d(e,t,"win32",n)&&m(e)?.kind==="msix"', 'shouldIncludeWindowsMsixUpdater:()=>false');
+    }
   } else {
     // Only startup defaults change. Keep the bundled plugin platform filter,
     // renderer requirements and native peer authorization intact.

@@ -8,7 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
-const { bundled, provenance } = require('./information-modeltrace.cjs');
+const { bundled, provenance, parseNumbers, challenges } = require('./information-modeltrace.cjs');
 const { InformationBank } = require('./information-bank-update.cjs');
 const { SessionObservation } = require('./information-observation.cjs');
 const { decodeModel } = require('./model-sources.cjs');
@@ -322,8 +322,14 @@ function assess(expected, analysis, scorer = bundled) {
   if (best.model === 'gpt-6-astra' && declaredClass.id === best.model) return { verdict: 'SHARED', warning: false };
   if (analysis.used_outputs !== 3 || !Number.isFinite(best.probability) || !Number.isFinite(declared.probability)) return { verdict: 'SUSPICIOUS', warning: false };
   const strong = best.probability >= 0.8 && (best.model === declaredClass.id || declared.probability <= 0.2);
-  return { verdict: !strong ? 'SUSPICIOUS' : best.model === declaredClass.id ? 'MATCH' : 'MISMATCH',
-    warning: strong && best.model !== declaredClass.id, confidence: strong ? 'high' : 'low',
+  let verdict = !strong ? 'SUSPICIOUS' : best.model === declaredClass.id ? 'MATCH' : 'PENDING_REVIEW';
+  const review = analysis.review;
+  if (review) {
+    if (!strong || !review.strong) verdict = 'SUSPICIOUS';
+    else if (review.model !== best.model) verdict = 'UNSTABLE';
+    else if (verdict === 'PENDING_REVIEW') verdict = 'MISMATCH';
+  }
+  return { verdict, warning: verdict === 'MISMATCH', confidence: ['MISMATCH','MATCH'].includes(verdict) ? 'high' : 'low',
     pExpected: declared.probability, margin: best.score - declared.score };
 }
 
@@ -338,6 +344,40 @@ function analyze(outputs, scorer = bundled) {
     }
   }
   return scorer.analyzeGlobalOutputs(outputs);
+}
+
+// Retain only the parsed integer series for known, isolated prompts. Raw
+// provider messages and manual/imported text never enter the replay data.
+function captureSamples(rounds) {
+  const series = rounds.map(outputs => outputs.map((output, i) => {
+    if (output.expected_count !== challenges[i]?.expected_count) return null;
+    const numbers = parseNumbers(output.text);
+    return numbers.length <= 500 ? numbers : null;
+  }));
+  if (series.some(round => round.length !== challenges.length || round.includes(null))) return;
+  return { challenge: provenance.challengeSHA256, series };
+}
+
+function scoreRound(scorer, context, effort, outputs) {
+  return scorer.samplingContext(analyze(outputs, scorer), context.model, effort, true);
+}
+
+function withReview(first, second, model, scorer) {
+  if (!second) return first;
+  const judgment = assess(model, second, scorer);
+  return { ...first, review: { model: second.results[0]?.model || '', probability: second.results[0]?.probability ?? null,
+    strong: ['MATCH', 'PENDING_REVIEW'].includes(judgment.verdict) } };
+}
+
+function sameConfiguration(record, context) {
+  return sameModel(record.model, context.model) && (record.provider || '') === context.provider
+    && (record.effort || '') === context.effort
+    && (!isRoutedModel(context.model) && !record.providerKey || (record.providerKey || '') === (context.providerKey || ''));
+}
+
+function boundedHistory(rows) {
+  while (rows.length && Buffer.byteLength(JSON.stringify(rows)) > MAX_HISTORY_BYTES) rows.pop();
+  return JSON.stringify(rows);
 }
 
 async function safePath(root, file) {
@@ -452,6 +492,7 @@ class InformationStats {
     this.settings = settings;
     this.modelSources = modelSources;
     this.detectors = new InformationBank(this.root, bankFetch);
+    this.rescored = new Map();
     this.autoStates = new Map();
     this.runningThreads = new Map();
     this.completedTurns = new Set();
@@ -564,7 +605,7 @@ class InformationStats {
     }
   }
 
-  async save(context, analysis, source, createdAt = this.now()) {
+  async save(context, analysis, source, createdAt = this.now(), samples) {
     if (!validId(context.threadId) || !SOURCES.has(source)) throw new Error('统计记录参数无效');
     const record = {
       id: crypto.randomUUID(),
@@ -575,7 +616,7 @@ class InformationStats {
       providerKey: context.providerKey || '',
       createdAt,
       source,
-      analysis,
+      analysis, samples,
     };
 
     await this.exclusive(context.threadId, async () => {
@@ -594,7 +635,7 @@ class InformationStats {
       const handle = await fsp.open(temporary, 'wx', 0o600);
       try {
         try {
-          await handle.writeFile(JSON.stringify(data), 'utf8');
+          await handle.writeFile(boundedHistory(data), 'utf8');
           await handle.sync();
         } finally {
           await handle.close();
@@ -646,11 +687,49 @@ class InformationStats {
       const temporary = file + '.' + crypto.randomUUID() + '.tmp';
       try {
         const handle = await fsp.open(temporary, 'wx', 0o600);
-        try { await handle.writeFile(JSON.stringify([record, ...rows.filter(row => row.key !== key)].slice(0, 64))); await handle.sync(); }
+        try { await handle.writeFile(boundedHistory([record, ...rows.filter(row => row.key !== key)].slice(0, 64))); await handle.sync(); }
         finally { await handle.close(); }
         await fsp.rename(temporary, file);
       } finally { await fsp.rm(temporary, { force: true }).catch(() => {}); }
     });
+  }
+
+  rescore(record, scorer) {
+    const { samples, analysis } = record;
+    if (analysis.engineVersion === scorer.ENGINE_VERSION || samples?.challenge !== provenance.challengeSHA256 ||
+        !['probe','auto'].includes(record.source) || !analysis.sampling?.standardChallenge) return record;
+    const effort = analysis.sampling.effort;
+    if (effort !== scorer.probeEffort(record.model, record.effort)) return record;
+    const key = record.id + ':' + scorer.ENGINE_VERSION;
+    if (this.rescored.has(key)) return this.rescored.get(key);
+    const series = samples.series;
+    if (!Array.isArray(series) || ![1,2].includes(series.length) || series.some(round =>
+      !Array.isArray(round) || round.length !== challenges.length || round.some(numbers =>
+        !Array.isArray(numbers) || numbers.length > 500 || numbers.some(n => !Number.isInteger(n) || n < 1 || n > 355)))) return record;
+    try {
+      const rounds = series.map(round => scoreRound(scorer, record, effort, round.map((numbers, i) =>
+        ({ text: JSON.stringify(numbers), expected_count: challenges[i].expected_count }))));
+      const updated = { ...record, rescoredAt: this.now(), analysis: {
+        ...withReview(rounds[0], rounds[1], record.model, scorer), reportedModels: analysis.reportedModels } };
+      this.rescored.set(key, updated);
+      if (this.rescored.size > 64) this.rescored.delete(this.rescored.keys().next().value);
+      return updated;
+    } catch { return record; }
+  }
+
+  async cachedEntry(context, scorer) {
+    const key = this.cacheKey(context, scorer.ENGINE_VERSION);
+    if (!key) return;
+    const rows = await this.cacheRecords();
+    const current = rows.find(row => row.key === key);
+    if (current) return current;
+    // Re-use the original timestamp, including for automatic detection after a
+    // bank update. Offline rescoring may flag a review but never schedules one.
+    for (const row of rows) {
+      if (!row.result || !sameConfiguration(row.result, context) || row.result.providerKey !== context.providerKey) continue;
+      const result = this.rescore(row.result, scorer);
+      if (result.analysis.engineVersion === scorer.ENGINE_VERSION) return { ...row, key, result };
+    }
   }
 
   cancelAutomatic(threadId) {
@@ -685,7 +764,7 @@ class InformationStats {
     while (this.autoStates.size > MAX_THREAD_CACHES) this.autoStates.delete(this.autoStates.keys().next().value);
     if (!this.probeRunner || !this.cacheKey(context)) { state.reason = '等待确认模型、渠道身份与思考强度'; return; }
     if ([...this.jobs.values()].some(job => job.status === 'running')) { state.reason = '已有指纹检测在运行'; return; }
-    const entry = (await this.cacheRecords()).find(row => row.key === this.cacheKey(context));
+    const entry = await this.cachedEntry(context, this.detectors.current);
     const nextCheckAt = entry ? Math.max(entry.attemptedAt, entry.result?.createdAt || 0) + FINGERPRINT_TTL : null;
     if (entry && entry.attemptedAt <= this.now() + 60_000 && this.now() < nextCheckAt) {
       Object.assign(state, { phase: 'cooldown', nextCheckAt, reason: entry.status === 'completed' ? '复用同配置的近期检测结果' : '上次检测未完成，冷却期间可手动重试', error: entry.error || '' });
@@ -709,11 +788,29 @@ class InformationStats {
     job.work = Promise.resolve().then(async () => {
       await this.updateCache(pinned, { attemptedAt: this.now(), status: 'running', error: '' }, scorer.ENGINE_VERSION);
       if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
-      return this.probeRunner({ ...pinned, effort:probeEffort, referenceProbe:!!probeEffort, signal: controller.signal,
-        onProgress: completed => { job.completed = Math.max(0, Math.min(3, Math.trunc(completed || 0))); } });
-    }).then(async outputs => {
-      if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
-      await this.save(pinned, scorer.samplingContext(analyze(outputs, scorer), pinned.model, probeEffort, true), source);
+      const rounds = [];
+      const sample = async () => {
+        const outputs = await this.probeRunner({ ...pinned, effort:probeEffort, referenceProbe:!!probeEffort, signal: controller.signal,
+          onProgress: completed => { job.completed = Math.max(0, Math.min(3, Math.trunc(completed || 0))); } });
+        if (!allowed() || controller.signal.aborted) throw new Error('检测已取消');
+        const score = scoreRound(scorer, pinned, probeEffort, outputs);
+        rounds.push(outputs);
+        return score;
+      };
+      const first = await sample();
+      let second, failure;
+      if (assess(pinned.model, first, scorer).verdict === 'PENDING_REVIEW') {
+        job.reviewing = true;
+        job.completed = 0;
+        job.candidate = first.results[0].model;
+        try { second = await sample(); }
+        catch (error) { failure = error; }
+      }
+      const reportedModels = [...new Set(rounds.flat().map(o => o.reportedModel)
+        .filter(name => typeof name === 'string' && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(name)))];
+      const analysis = { ...withReview(first, second, pinned.model, scorer), reportedModels };
+      await this.save(pinned, analysis, source, this.now(), captureSamples(rounds));
+      if (failure) throw failure;
       job.status = 'completed';
     }).catch(async error => {
       job.status = controller.signal.aborted || !allowed() ? 'cancelled' : 'failed';
@@ -728,15 +825,13 @@ class InformationStats {
     const model = context.model || speed.model || '';
     const provider = context.provider || speed.provider || '';
     const effort = context.effort || speed.effort || '';
-    const records = await this.records(threadId);
     const scorer = await this.detectors.load();
     const version = scorer.ENGINE_VERSION;
-    let current = records.find(record => sameModel(record.model, model)
-      && (record.provider || '') === provider
-      && (record.effort || '') === effort
-      && (!isRoutedModel(model) && !record.providerKey || (record.providerKey || '') === (context.providerKey || '')));
-    const cacheKey = this.cacheKey({ ...context, model, provider, effort }, version);
-    const cache = (await this.cacheRecords()).find(row => row.key === cacheKey);
+    const configuration = { ...context, model, provider, effort };
+    const records = (await this.records(threadId)).map(row => this.rescore(row, scorer));
+    const matching = records.filter(row => sameConfiguration(row, configuration));
+    let current = matching[0];
+    const cache = await this.cachedEntry(configuration, scorer);
     const cached = cache?.result;
     const reusable = cached && cached.analysis?.decision !== 'not_model' && cached.providerKey === context.providerKey && cached.provider === provider
       && sameModel(cached.model, model) && cached.effort === effort
@@ -748,7 +843,13 @@ class InformationStats {
     const createdAt = current?.createdAt || null;
     const stale = Boolean(current && (legacy || this.now() - createdAt > FINGERPRINT_TTL || createdAt > this.now() + 60_000));
     const judgment = assess(model, current?.analysis, scorer);
+    const recent = matching.filter(row => row.analysis.engineVersion === version && row.analysis.sampling?.compatible
+      && row.analysis.used_outputs === 3 && row.analysis.decision !== 'not_model');
     const fingerprint = {
+      reportedModels: current?.analysis?.reportedModels || [],
+      review: legacy ? null : current?.analysis?.review || null,
+      rescoredAt: current?.rescoredAt || null,
+      stability: { count: recent.length, same: recent.filter(row => row.analysis.prediction === current?.analysis?.prediction).length },
       ...judgment,
       stale,
       warning: !stale && judgment.warning,
@@ -814,6 +915,7 @@ class InformationStats {
     return {
       status: job.status,
       completed: job.completed,
+      reviewing: !!job.reviewing, candidate: job.candidate || '',
       total: 3,
       error: displayDetail(job.error || '', sourceNames),
       automatic: job.automatic,

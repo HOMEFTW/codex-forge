@@ -31,7 +31,7 @@ function createModeltrace(bank, detector, detectorSHA256, builtIn = false, onlin
   if (!local && (!onlineProfile || onlineProfile.reference !== bank.reference_sha256)) throw new Error('指纹库缺少匹配的采样档位');
   const effortsFor = id => (local ? references[id]?.efforts : onlineProfile.efforts[id]) || [];
   const models = new Map(bank.models.map(model => [model.id, model]));
-  const ENGINE_VERSION = ['lm-detector', 'reference-probe-v1', ...(builtIn ? [provenance.commit] : []), detectorSHA256,
+  const ENGINE_VERSION = ['lm-detector', 'reference-probe-v2', ...(builtIn ? [provenance.commit] : []), detectorSHA256,
     provenance.challengeSHA256, local ? provenance.referenceProfileSHA256 : onlineProfile.digest].join(':');
   function modelClass(name) {
     try { name = require('./model-sources.cjs').decodeModel(name)?.model || name; } catch {}
@@ -47,9 +47,8 @@ function createModeltrace(bank, detector, detectorSHA256, builtIn = false, onlin
 
   function probeEffort(model, effort) {
     const levels = effortsFor(modelClass(model)?.id);
-    if (levels.includes(effort)) return effort;
     if (levels.includes('low')) return 'low';
-    return !local && levels.length ? levels[0] : effort;
+    return levels.includes(effort) ? effort : levels[0] || effort;
   }
 
   function samplingContext(analysis, model, effort, standardChallenge) {

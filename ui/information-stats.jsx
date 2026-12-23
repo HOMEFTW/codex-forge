@@ -4,7 +4,9 @@ import './information-stats.css';
 const VERDICT_LABELS = {
   MATCH: '指纹接近',
   MISMATCH: '疑似不一致',
-  SUSPICIOUS: '证据不足 · 待复核',
+  SUSPICIOUS: '证据不足',
+  PENDING_REVIEW: '待复核',
+  UNSTABLE: '两轮结果不稳定',
   SHARED: '共享类别 · 无法区分',
   REFERENCE_ONLY: '仅供参考',
   LEGACY: '旧版结果 · 需重测',
@@ -249,7 +251,7 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
       {tab === 'evidence' && <section className={`info-card info-fingerprint ${tone}`} aria-label="模型指纹对照">
         <div className="info-label"><span>◉ 模型指纹</span><b className="info-status">{status}</b></div>
         <div className="info-models">
-          <div><span>正在使用</span><strong>{modelName || '未知模型'}</strong></div>
+          <div><span>指定模型</span><strong>{modelName || '未知模型'}</strong></div>
           <span className="info-arrow" aria-hidden="true">↓</span>
           <div>
             <span>{fingerprint.verdict === 'UNLISTED' ? '参考库内最近候选' : '数字指纹候选'}</span>
@@ -270,16 +272,24 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
               : '数字偏好用于辅助判断；参考库内概率不代表真实模型身份认证。'}
         </p>
         {fingerprint.sharedClass && <p className="info-note">Astra 与 6.1-Sol 共用这一指纹类别，当前方法无法可靠区分两者；命中共享类别不能确认独立型号。</p>}
+        <div className="info-note">
+          <div>聊天档位 {data?.effort || '未知'} · 采样档位 {fingerprint.sampling?.effort || '未知'}</div>
+          <div>采样服务端自报 {fingerprint.reportedModels?.join('、') || '未提供'}</div>
+          <div>Codex 最近切换 {speed.observation?.events?.find(event => event.kind === 'model_change')?.detail || '未见切换记录'}</div>
+          {fingerprint.review && <div>复核首选 {fingerprint.review.model || '未知'} · {fingerprint.review.strong ? formatPercent(fingerprint.review.probability) : '证据不足'}</div>}
+          {fingerprint.stability?.count > 0 && <div>本对话同配置 {fingerprint.stability.count} 次检测中，{fingerprint.stability.same} 次首选与本次一致</div>}
+          {fingerprint.rescoredAt && <div>已用当前指纹库离线重评 · {formatTime(fingerprint.rescoredAt)}</div>}
+        </div>
         {fingerprint.sampling && <p className="info-note" aria-label="采样条件">{fingerprint.sampling.reason}</p>}
         <div className="info-auto">
           <label><input type="checkbox" checked={!!automatic.enabled} disabled={pending || !data} onChange={event => request('auto', { enabled: event.target.checked })} />空闲时自动检测</label>
-          <p className="info-note">每种配置 24 小时自动检测一次。每次发送 3 条数字题，优先使用参考库的 low 档，聊天档位保持不变。检测会消耗模型额度。</p>
+          <p className="info-note">每种配置 24 小时自动检测一次。通常发送 3 条数字题，异常复核时合计最多 6 条，优先使用参考库的 low 档，聊天档位保持不变。检测会消耗模型额度。</p>
           {automatic.enabled && <p className="info-note" role="status">{running && job.automatic ? '正在自动采样' : automatic.reason || '等待聊天空闲与配置确认'}{automatic.nextCheckAt && !running ? `；下次可检测：${formatTime(automatic.nextCheckAt)}` : ''}</p>}
           {automatic.enabled && automatic.error && <p className="info-note">上次检测：{automatic.error}。可手动重试。</p>}
         </div>
         <div className="info-actions">
           <button className="info-primary" disabled={pending || running || !threadId || !data?.model || !data?.provider} onClick={() => request('probe')}>
-            {running ? `检测中 ${job.completed} / 3` : '运行检测'}
+            {running ? `${job.reviewing ? '复核中' : '检测中'} ${job.completed} / 3` : '运行检测'}
           </button>
           {running
             ? <button disabled={pending} onClick={() => request('cancel')}>取消检测</button>
@@ -288,8 +298,8 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
         {running && <progress max="3" value={job.completed} aria-label="模型检测进度" />}
         <p className="info-note" role="status">
           {running
-            ? '顺序采集三组数字回答，完成后自动分析。'
-            : '手动运行会使用当前模型额度，发送 3 次数字采样请求。'}
+            ? job.reviewing ? '首轮偏向 ' + job.candidate + '，待复核。' : '正在并行采集三组数字回答。'
+            : '手动运行会使用当前模型额度，通常发送 3 次数字采样请求，含异常复核最多 6 次。'}
         </p>
         {job?.status === 'failed' && <p className="info-error" role="alert">检测失败：{job.error}</p>}
         {job?.status === 'cancelled' && <p className="info-note" role="status">检测已取消，可重新运行。</p>}
@@ -306,7 +316,7 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
           <button type="button" disabled={pending || updating || !bankUpdate} onClick={() => request('updateBank')}>{updating ? '正在更新…' : '在线更新指纹库'}</button>
         </div>
         {bankUpdate?.status === 'current' && <p className="info-note" role="status">已是最新指纹库。</p>}
-        {bankUpdate?.status === 'updated' && <p className="info-note" role="status">指纹库已更新，旧版检测结果需重新采样。</p>}
+        {bankUpdate?.status === 'updated' && <p className="info-note" role="status">指纹库已更新，已保存的兼容数字样本将离线重评。</p>}
         {bankUpdate?.status === 'failed' && <p className="info-alert-text" role="alert">更新失败：{bankUpdate.error}。继续使用当前指纹库。</p>}
         <CandidateList candidates={candidates} expected={fingerprint.expectedClass || fingerprint.expected} />
         {!!fingerprint.families?.length && <div className="info-diagnostics" aria-label="模型家族概率">{fingerprint.families.map(family => <div key={family.family}><span>{family.display_name}</span><b>{formatPercent(family.probability)}</b></div>)}</div>}
@@ -318,7 +328,7 @@ export default function InformationStatsPanel({ api, threadId, mode, onMode, onC
         <details className="info-disclosure">
           <summary>统计口径与判断依据</summary>
           <p>速度 = 输出 Token ÷ 该次请求耗时，包含推理 Token；会话均速按总输出与总耗时加权。数据来自当前对话的本地日志。</p>
-          <p>Dubias 分析 1–355 整数的频率与位置、顺序特征。仅三组有效标准挑战、思考强度与参考记录相符且校准匹配时显示库内概率。候选概率 ≥ 80%、当前类别概率 ≤ 20% 时提示疑似不一致；共享类别和条件不同的样本不会据此标红。</p>
+          <p>Dubias 分析 1–355 整数的频率与位置、顺序特征。仅三组有效标准挑战、思考强度与参考记录相符且校准匹配时显示库内概率。连续两轮同一其他候选概率 ≥ 80%、当前类别概率 ≤ 20% 才提示疑似不一致。共享类别和条件不同的样本不会据此标红。</p>
           <p>参考库更新于 {data?.bank?.builtAt?.slice(0, 10) || '—'}；结果 {data?.bank?.ttlHours || 24} 小时后过期。库外模型也可能得到高候选概率，Codex 系统提示与参考 API 环境不同，不能将上游准确率直接套用到当前聊天。</p>
         </details>
         <details className="info-disclosure">

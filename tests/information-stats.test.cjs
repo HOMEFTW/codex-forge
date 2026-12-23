@@ -15,7 +15,7 @@ test('fingerprint warnings require strong evidence and never flag an unlisted mo
     { model:'gpt-5.6-sol', score:0, probability:.1 },
   ] };
   assert.equal(assess('gpt-6-sol', evidence).verdict, 'MATCH');
-  assert.equal(assess('gpt-5.6-sol', evidence).verdict, 'MISMATCH');
+  assert.equal(assess('gpt-5.6-sol', evidence).verdict, 'PENDING_REVIEW');
   assert.equal(assess('gpt-5.6-sol', { ...evidence, used_outputs:1 }).verdict, 'SUSPICIOUS');
   assert.deepEqual(assess('unlisted-model', evidence), { verdict:'UNLISTED', warning:false });
   assert.equal(assess('gpt-6-sol', { engineVersion: ENGINE_VERSION, results:[] }).verdict, 'NO_SAMPLE');
@@ -52,8 +52,8 @@ test('normalization keeps GPT-6.1 separate and numerical samples are validated',
   assert.throws(()=>analyze([{text:'no numbers',expected_count:320}]),/没有可用回答/);
 });
 
-test('probe collects three sequential replies without waiting for completed thread cleanup', {timeout:3000}, async () => {
-  let listener, fork=0;
+test('probe collects three independent concurrent replies without waiting for completed thread cleanup', {timeout:3000}, async () => {
+  const listeners=new Set(), listener=message=>{for(const fn of listeners)fn(message);}; let fork=0;
   const calls=[], forkParams=[];
   const call=async(method,params={})=>{
     calls.push(method);
@@ -64,7 +64,7 @@ test('probe collects three sequential replies without waiting for completed thre
     if(method==='config/read') return {config:{mcp_servers:{sample:{enabled:true}}}};
     if(method==='thread/start') { forkParams.push(params); const id='probe_'+(++fork); return {model:params.model,modelProvider:params.modelProvider,reasoningEffort:'high',thread:{id,ephemeral:true,path:null,forkedFromId:null,model:params.model,modelProvider:params.modelProvider,reasoningEffort:'high'}}; }
     if(method==='turn/start') {
-      const id='turn_'+fork, count=Number(params.input[0].text.match(/\d+/)[0]);
+      const id='turn_'+params.threadId, count=Number(params.input[0].text.match(/\d+/)[0]);
       setImmediate(()=>{
         listener({method:'item/started',params:{threadId:params.threadId,turnId:id,item:{type:'agentMessage'}}});
         listener({method:'item/completed',params:{threadId:params.threadId,turnId:id,item:{type:'agentMessage',phase:'final',text:JSON.stringify(Array.from({length:count},(_,i)=>i%355+1))}}});
@@ -74,10 +74,12 @@ test('probe collects three sequential replies without waiting for completed thre
     }
     return {};
   };
-  const outputs=await probeWithRpc({call,subscribe:fn=>{listener=fn;return()=>{listener=null;}},threadId:'thread_1',model:'gpt-6-sol',provider:'openai',effort:'high',cwd:'C:/project',probeCwd:os.tmpdir()});
+  const outputs=await probeWithRpc({call,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},threadId:'thread_1',model:'gpt-6-sol',provider:'openai',effort:'high',cwd:'C:/project',probeCwd:os.tmpdir()});
   assert.equal(outputs.length,3);
   assert(outputs.every(output=>JSON.parse(output.text).length===output.expected_count));
   assert.equal(forkParams.length,3);
+  assert.equal(listeners.size,0);
+  assert.equal(calls.indexOf('thread/unsubscribe')>calls.lastIndexOf('turn/start'),true);
   assert(forkParams.every(params=>params.ephemeral&&params.config['features.multi_agent']===false&&params.config['mcp_servers.sample.enabled']===false&&params.sandbox==='read-only'&&params.approvalPolicy==='never'&&!('threadId' in params)));
   assert.equal(calls.filter(method=>method==='turn/start').length,3);
   assert.equal(calls.filter(method=>method==='thread/unsubscribe').length,3);

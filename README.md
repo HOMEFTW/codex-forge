@@ -2,9 +2,9 @@
 
 在 Windows 版 Codex 里切换模型来源、查看每轮用量、管理记忆，或让多个智能体一起审阅项目。配上自托管的 [Forge Web](https://github.com/HOMEFTW/codex-forge-web)，还可以从手机继续同一条对话。
 
-**[下载 Windows x64 安装包](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/Codex-Forge-0.10.15-Windows.msi)** · [便携版](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/Codex-Forge-0.10.15-Windows-Portable.zip) · [更新日志](docs/CHANGELOG.md) · [开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md)
+**[下载 Windows x64 安装包](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/Codex-Forge-0.10.16-Windows.msi)** · [便携版](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/Codex-Forge-0.10.16-Windows-Portable.zip) · [更新日志](docs/CHANGELOG.md) · [开发插件](docs/PLUGIN-DEVELOPMENT-ZERO-TO-ONE.md)
 
-**Forge 0.10.15** · Forge API 8 · 适配 Codex 26.1215.8310.0（Windows x64）
+**Forge 0.10.16** · Forge API 8 · 适配 Codex 26.1218.5643.0（Windows x64）
 
 > Forge 是独立维护的第三方项目。安装包只分发 Forge。首次启动时，准备程序从 OpenAI 或微软商店下载指定版本的官方客户端，校验后在本机生成适配副本。
 
@@ -12,18 +12,18 @@
 
 | 使用场景 | 选择 |
 | --- | --- |
-| 首次安装或升级安装版 | 运行 [MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/Codex-Forge-0.10.15-Windows.msi)，默认安装到 `%LOCALAPPDATA%\Programs\Codex Forge` |
-| 希望自己选择存放目录 | 将 [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/Codex-Forge-0.10.15-Windows-Portable.zip) 完整解压到可写目录，保留其中的 `portable.ini` |
-| 已安装，常规升级失败 | 下载 [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/Codex-Forge-0.10.15-Updater.exe)，选择已有安装目录。[恢复说明](docs/UPDATER.md) |
+| 首次安装或升级安装版 | 运行 [MSI](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/Codex-Forge-0.10.16-Windows.msi)，默认安装到 `%LOCALAPPDATA%\Programs\Codex Forge` |
+| 希望自己选择存放目录 | 将 [便携 ZIP](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/Codex-Forge-0.10.16-Windows-Portable.zip) 完整解压到可写目录，保留其中的 `portable.ini` |
+| 已安装，常规升级失败 | 下载 [独立更新器](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/Codex-Forge-0.10.16-Updater.exe)，选择已有安装目录。[恢复说明](docs/UPDATER.md) |
 
 1. 保存手头的任务，退出共用同一份 Codex 配置的客户端。首次准备需要联网，建议预留约 7 GB 空间。
 2. 安装或解压后启动 **CodexForge.exe**。等待下载和校验完成。下载中断可重新启动，准备日志在安装目录的 `forge-prepare.log`。
 3. 打开左栏「新聊天」下方的 **Codex Forge插件**，点击插件名称进入面板。要启用更多功能，打开工具栏的 **插件管理**，先查看权限，再启用需要的插件。
 
-**下载校验**　Forge 的 MSI 和 EXE 尚未进行 Authenticode 签名，Windows 可能显示未知发布者。可在下载目录执行下方命令，与 [SHA256SUMS.txt](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/SHA256SUMS.txt) 中的同名文件核对。哈希用于检查文件完整性。准备程序会单独验证官方 MSIX 的签名、身份、版本、架构和摘要，适配后的客户端副本不再具有原始有效签名。
+**下载校验**　Forge 的 MSI 和 EXE 尚未进行 Authenticode 签名，Windows 可能显示未知发布者。可在下载目录执行下方命令，与 [SHA256SUMS.txt](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/SHA256SUMS.txt) 中的同名文件核对。哈希用于检查文件完整性。准备程序会单独验证官方 MSIX 的签名、身份、版本、架构和摘要，适配后的客户端副本不再具有原始有效签名。
 
 ```powershell
-Get-FileHash .\Codex-Forge-0.10.15-Windows.msi -Algorithm SHA256
+Get-FileHash .\Codex-Forge-0.10.16-Windows.msi -Algorithm SHA256
 ```
 
 ## 从哪里开始
@@ -53,7 +53,7 @@ Forge 优先请求 `video_read`。明确要求原生读取或指定 `video_read`
 
 ## 插件管理与扩展
 
-在「插件管理 → 插件市场」可以离线安装 [星枢 Nexus 0.4.2](docs/NEXUS.md) 和 [Codeg 技能包](extensions/codeg-skills/README.md)。前者用于访问 Obsidian 笔记库，后者用于给智能体选择技能。两者随包提供，按需安装和启用。已安装旧版星枢时，从「插件管理」导入 [Nexus-0.4.2.zip](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.15/Nexus-0.4.2.zip) 并重启 Forge，即可使用暖纸与暖炭墨主题。
+在「插件管理 → 插件市场」可以离线安装 [星枢 Nexus 0.4.2](docs/NEXUS.md) 和 [Codeg 技能包](extensions/codeg-skills/README.md)。前者用于访问 Obsidian 笔记库，后者用于给智能体选择技能。两者随包提供，按需安装和启用。已安装旧版星枢时，从「插件管理」导入 [Nexus-0.4.2.zip](https://github.com/HOMEFTW/codex-forge/releases/download/v0.10.16/Nexus-0.4.2.zip) 并重启 Forge，即可使用暖纸与暖炭墨主题。
 
 也可以添加 HTTPS 市场，或导入 ZIP、7z、`.forge-plugin.json` 和本地插件目录。更新已有插件时核对发布者、兼容范围及新增权限。内置插件随 Forge 一起升级。
 
@@ -89,7 +89,7 @@ node scripts/build-installer.mjs
 
 打包产物位于 `release/dist/`。原生集成测试需要 `FORGE_NATIVE_CODEX`，视频测试需要 `CODEX_FORGE_FFMPEG`。要验证安装包内的构建脚本，还需设置 `FORGE_RELEASE_PAYLOAD` 和 `FORGE_NATIVE_APP` 后重跑测试。查看测试汇总中的跳过项。[验证说明](docs/VALIDATION.md)
 
-本地开发客户端使用[适配清单](adapters/26.1215.8310.0.json)指定的官方 MSIX。核验并解包后，将下面的第一个路径替换为解包得到的 `app` 目录。解包时对每个条目路径做一次 URI 解码。
+本地开发客户端使用[适配清单](adapters/26.1218.5643.0.json)指定的官方 MSIX。核验并解包后，将下面的第一个路径替换为解包得到的 `app` 目录。解包时对每个条目路径做一次 URI 解码。
 
 ```powershell
 node release/forge-only/payload/scripts/build-client.mjs D:/verified/app release/package-full

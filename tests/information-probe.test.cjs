@@ -99,7 +99,7 @@ test('probe rejects unconfirmed or different effective settings and releases onl
     const f = fixture({ startPatch: patch });
     await assert.rejects(f.run(), /模型设置|临时检测/);
     assert.equal(f.calls.some(call => call.method === 'turn/start'), false);
-    assert.deepEqual(f.calls.filter(call => call.method === 'thread/unsubscribe').map(call => call.params.threadId), ['probe_1']);
+    assert.deepEqual(f.calls.filter(call => call.method === 'thread/unsubscribe').map(call => call.params.threadId), ['probe_1', 'probe_2', 'probe_3']);
     assert.equal(f.calls.some(call => call.method === 'turn/interrupt'), false);
   }
 });
@@ -113,7 +113,7 @@ test('probe rejects a thread/start response that is not a separate in-memory con
     const f = fixture({ startPatch: patch });
     await assert.rejects(f.run(), /临时检测/);
     assert.equal(f.calls.some(call => call.method === 'turn/start'), false);
-    assert.deepEqual(f.calls.filter(call => call.method === 'thread/unsubscribe').map(call => call.params.threadId), cleanup ? ['probe_1'] : []);
+    assert.deepEqual(f.calls.filter(call => call.method === 'thread/unsubscribe').map(call => call.params.threadId), cleanup ? ['probe_1', 'probe_2', 'probe_3'] : []);
   }
 });
 
@@ -132,7 +132,7 @@ test('probe cleans up a failed turn and rejects tool use without retaining a sam
     await assert.rejects(f.run({ onProgress: count => progress.push(count) }), /Provider unavailable|工具/);
     assert.deepEqual(progress, []);
     assert.equal(f.listeners.size, 0);
-    assert.deepEqual(f.calls.filter(call => call.method === 'thread/unsubscribe').map(call => call.params.threadId), ['probe_1']);
+    assert.deepEqual(f.calls.filter(call => call.method === 'thread/unsubscribe').map(call => call.params.threadId), ['probe_1', 'probe_2', 'probe_3']);
     assert.equal(f.calls.some(call => call.method === 'turn/interrupt'), !!options.tool);
   }
 });

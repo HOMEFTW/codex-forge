@@ -74,7 +74,7 @@ test('different or unknown reasoning effort hides probabilities and cannot raise
     assert.equal(assess('gpt-6.1-terra', conditioned).warning, false);
   }
   const comparable = samplingContext(result, 'gpt-6.1-terra', 'low', true);
-  assert.equal(assess('gpt-6.1-terra', comparable).verdict, 'MISMATCH');
+  assert.equal(assess('gpt-6.1-terra', comparable).verdict, 'PENDING_REVIEW');
 });
 
 test('6.2 Sol and Astra have separate low-effort references and stale results cannot trigger warnings', () => {
@@ -84,7 +84,7 @@ test('6.2 Sol and Astra have separate low-effort references and stale results ca
     const low = samplingContext(analysis, model, 'low', true);
     assert.deepEqual(low.sampling.referenceEfforts, ['low']);
     assert.equal(assess(model, low).verdict, 'MATCH');
-    assert.equal(assess(other, samplingContext(analysis, other, 'low', true)).verdict, 'MISMATCH');
+    assert.equal(assess(other, samplingContext(analysis, other, 'low', true)).verdict, 'PENDING_REVIEW');
     const high = samplingContext(analysis, model, 'high', true);
     assert.equal(high.probability, null);
     assert.deepEqual(assess(model, high), { verdict: 'REFERENCE_ONLY', warning: false });
@@ -309,4 +309,46 @@ test('old Astra histories stay visible without being presented as the new shared
   assert.equal(value.fingerprint.sharedClass, false);
   assert.equal(value.fingerprint.probability, null);
   assert.equal(value.fingerprint.warning, false);
+});
+
+
+test('low wins when the online reference also contains xhigh', () => {
+  const {createModeltrace} = require('../runtime/information-modeltrace.cjs');
+  const {decodeDetector} = require('../runtime/information-detector.cjs');
+  const detector = decodeDetector(fs.readFileSync(path.join(__dirname, '../runtime/information-detector.bin')));
+  const reference = 'a'.repeat(64), id = 'gpt-6.3-astra';
+  const online = createModeltrace({...bank, reference_sha256:reference},
+    {...detector,source_reference_sha256:reference},'test',false,
+    {reference,efforts:{[id]:['xhigh','low','max']},digest:'online'});
+  assert.equal(online.probeEffort(id,'xhigh'),'low');
+  assert.equal(online.probeEffort(id,'max'),'low');
+});
+
+test('only two strong rounds for the same alternative can warn, without exposing samples', async t => {
+  const sol=fixtures.find(row=>row.model==='gpt-6.2-sol').outputs;
+  const astra=fixtures.find(row=>row.model==='gpt-6.2-astra').outputs;
+  const pinned={...context,model:'gpt-6.2-astra',effort:'xhigh'};
+  for(const [followup,verdict] of [[sol,'MISMATCH'],[astra,'UNSTABLE'],[sol.slice(0,1),'SUSPICIOUS'],[null,'PENDING_REVIEW']]){
+    const attempts=[sol,followup];
+    const h=harness(t,async args=>{
+      assert.equal(args.effort,'low');
+      const round=attempts.shift();
+      if (!round) throw Error('review failed');
+      return round.map(o=>({...o,text:'private prefix '+o.text,reportedModel:'provider-model'}));
+    });
+    await h.service.dispatch('probe',{},pinned);
+    await h.finish();
+    const result=await h.service.snapshot(pinned);
+    assert.equal(h.calls(),2);
+    assert.equal(result.fingerprint.verdict,verdict);
+    assert.equal(result.fingerprint.warning,verdict==='MISMATCH');
+    assert.deepEqual(result.fingerprint.reportedModels,['provider-model']);
+    assert(!JSON.stringify(result).includes('"series"'));
+    const disk=fs.readFileSync(path.join(h.root,'first.json'),'utf8');
+    assert(!disk.includes('private prefix'));
+    if (followup===sol) assert.equal(JSON.parse(disk)[0].samples.series.length,2);
+    h.enable();
+    await h.service.automatic(pinned);
+    assert.equal(h.calls(),2);
+  }
 });

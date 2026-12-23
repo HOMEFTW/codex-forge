@@ -85,7 +85,7 @@ test('information snapshots isolate an identical model on the default key and tw
     assert.equal(result.speed.observation.events[0].detail,`${id} · First source → ${id} · Second source`);
     assert.doesNotMatch(JSON.stringify(result),/fixture-first|fixture-second|providerKey/);
   }
-  assert.deepEqual(calls,[plain.model,one.model,two.model]);
+  assert.deepEqual(calls,[plain.model,plain.model,one.model,one.model,two.model,two.model]);
   assert.equal((await service.snapshot({...one,threadId:'another'})).fingerprint.reused,true);
   sources.save({...base,id:first.id,name:first.name,apiKey:'fixture-rotated'});
   assert.equal((await service.snapshot(current(one.model))).fingerprint.prediction,null);

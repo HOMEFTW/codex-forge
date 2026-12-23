@@ -27,9 +27,26 @@ function referenceSource(config, context) {
   return {model:context.model,base:provider.base_url.replace(/\/+$/,''),key:provider.experimental_bearer_token};
 }
 
+// Preserve question order even when the shortest answer arrives last.
+async function sampleBatch(parent, progress, sample) {
+  const batch = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, batch.signal]) : batch.signal;
+  let completed = 0;
+  const tasks = challenges.map(async challenge => {
+    const result = await sample(challenge, signal);
+    signal.throwIfAborted();
+    progress?.(++completed);
+    return result;
+  });
+  try { return await Promise.all(tasks); }
+  catch (error) {
+    batch.abort();
+    await Promise.allSettled(tasks);
+    throw error;
+  }
+}
 async function referenceSamples(source, effort, signal, progress) {
-  const outputs=[];
-  for (const challenge of challenges) {
+  return sampleBatch(signal, progress, async (challenge, signal) => {
     signal?.throwIfAborted();
     const body={model:source.model,input:[{role:'user',content:[{type:'input_text',text:challenge.prompt}]}],
       instructions:'',reasoning:{effort},stream:true,store:false};
@@ -40,7 +57,7 @@ async function referenceSamples(source, effort, signal, progress) {
       await response.body?.cancel();
       throw Error('检测请求失败，HTTP '+response.status);
     }
-    let answer='',delta='',complete=false;
+    let answer='',delta='',complete=false,reportedModel;
     const stream=require('node:stream').Readable.fromWeb(response.body);
     const lines=readline.createInterface({input:stream,crlfDelay:Infinity});
     try {
@@ -52,6 +69,7 @@ async function referenceSamples(source, effort, signal, progress) {
         if (event.type==='response.output_item.done' && event.item?.type==='message') answer=event.item.content.map(x=>x.text).join('');
         if (event.type==='response.completed') {
           complete=true;
+          reportedModel=event.response?.model;
           answer ||= event.response?.output?.find(x=>x.type==='message')?.content?.map(x=>x.text).join('') || delta;
           break;
         }
@@ -59,10 +77,8 @@ async function referenceSamples(source, effort, signal, progress) {
       }
     } finally { lines.close(); stream.destroy(); }
     if (!complete || !answer) throw Error('检测未收到完整的数字回答');
-    outputs.push({text:answer,expected_count:challenge.expected_count});
-    progress?.(outputs.length);
-  }
-  return outputs;
+    return {text:answer,expected_count:challenge.expected_count,reportedModel};
+  });
 }
 function prompt(count, language) {
   return language === 'zh' ?
@@ -97,8 +113,7 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
   }
   for (const name of Object.keys(original.config?.mcp_servers || {})) config['mcp_servers.'+name+'.enabled']=false;
   if (context.effort) config.model_reasoning_effort=context.effort;
-  const outputs=[];
-  for (let query=0;query<3;query++) {
+  return sampleBatch(signal, onProgress, async (challenge, signal) => {
     if (signal?.aborted) throw Error('检测已取消');
     // A new thread leaves the current task history, project instructions and tools outside the probe context.
     const response=await call('thread/start',{ephemeral:true,model:context.model,modelProvider:context.provider,cwd:context.probeCwd,
@@ -113,7 +128,7 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
     try {
       verifyProbeThread(response,context);
       if (signal?.aborted) throw Error('检测已取消');
-      const challenge = challenges[query], n = challenge.expected_count;
+      const n = challenge.expected_count;
       signal?.addEventListener('abort',abort,{once:true});
       unsubscribe=subscribe(message=>{
         const p=message.params || {};
@@ -139,7 +154,7 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
       if (!turnId) throw Error('客户端未返回检测回合');
       const answer=await done;
       if (!answer) throw Error('检测未返回数字回答');
-      outputs.push({text:answer,expected_count:n}); onProgress?.(outputs.length);
+      return {text:answer,expected_count:n};
     } finally {
       ended=true; unsubscribe?.(); signal?.removeEventListener('abort',abort);
       if (ownProbe) {
@@ -150,8 +165,7 @@ async function probeWithRpc({ call, subscribe, signal, onProgress, ...context })
         if (!completed) await cleanup;
       }
     }
-  }
-  return outputs;
+  });
 }
 async function runInformationProbe({ executable, timeoutMs=240000, signal, ...context }) {
   if (signal?.aborted) throw Error('检测已取消');

@@ -13,7 +13,7 @@ const read = relative => JSON.parse(fs.readFileSync(path.join(root, relative), '
 const config = read('forge.config.json');
 const versions = { codex: config.codexVersion, forge: config.version, apiVersion: config.apiVersion };
 
-test('8310 packaged builder preserves features and combines title and connection hooks', {
+test('5643 packaged builder preserves features and combines title and connection hooks', {
   skip: !process.env.FORGE_RELEASE_PAYLOAD || !process.env.FORGE_NATIVE_APP,
   timeout: 120_000,
 }, t => {
@@ -58,20 +58,20 @@ test('8310 packaged builder preserves features and combines title and connection
     assert(code.includes('this.replies.send(e,t,n.admission,r,e=>this.manager?.onRequest(e),forgeAuthorize)'));
     const control = adapter.members.networkHost.split('/').reduce((parent, name) => parent.files[name], header);
     const pos = 8 + archive.readUInt32LE(4) + Number(control.offset);
-    assert(archive.toString('utf8',pos,pos + control.size).includes('manager:this.#eP,router:this.#eM,assertCurrent:this.#eN,lease:N.u'));
+    assert(archive.toString('utf8',pos,pos + control.size).includes('manager:this.#M,router:this.#D,assertCurrent:this.#$,lease:em.u'));
   }
 });
 
 test('API 8 host metadata and SDK agree while the API 7 builtins remain compatible', t => {
-  assert.equal(config.version, '0.10.15'); assert.equal(config.apiVersion, 8);
-  assert.equal(config.codexVersion, '26.1215.8310.0');
+  assert.equal(config.version, '0.10.16'); assert.equal(config.apiVersion, 8);
+  assert.equal(config.codexVersion, '26.1218.5643.0');
   const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
   assert.equal(read('package.json').version, npmVersion);
   const lock = read('package-lock.json');
   assert.equal(lock.version, npmVersion); assert.equal(lock.packages[''].version, npmVersion);
   for (const name of fs.readdirSync(path.join(root, 'adapters'))) {
     const adapter = read('adapters/' + name);
-    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, ['26.1201.5006.0','26.1209.2770.0','26.1209.4107.0','26.1212.2500.0','26.1212.4238.0','26.1215.2850.0','26.1215.4371.0',config.codexVersion].includes(adapter.codexVersion)?8:7);
+    assert.equal(adapter.forgeVersion, config.version); assert.equal(adapter.apiVersion, ['26.1201.5006.0','26.1209.2770.0','26.1209.4107.0','26.1212.2500.0','26.1212.4238.0','26.1215.2850.0','26.1215.4371.0','26.1215.8310.0',config.codexVersion].includes(adapter.codexVersion)?8:7);
   }
   assert.deepEqual(read('sdk/plugin.schema.json').properties.apiVersion.enum, [1,2,3,4,5,6,7,8]);
   const window = { parent: { postMessage() {} }, addEventListener() {} };
