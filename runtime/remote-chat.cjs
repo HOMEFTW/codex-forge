@@ -7,6 +7,28 @@ const METHODS = Object.keys(protocol.requests);
 const APPROVAL_METHODS = Object.keys(protocol.responses);
 const need = (value, message, code = 'INVALID_ARGUMENT') => { if (!value) throw new ForgeError(code, message); };
 const clone = value => jsonValue(value, 800 * 1024);
+
+// Native deferral can leave the full MCP result in a history page. Keep the
+// original in Codex and let thread/items/read retrieve it when expanded.
+function historyPage(result, defer) {
+  if (!defer || !Array.isArray(result?.data)) return result;
+  return {...result, data: result.data.map(entry => {
+    const item = entry.item;
+    if (entry.outputDeferred || !item?.id || item.status !== 'completed') return entry;
+    if (defer.mcpToolCall && item.type === 'mcpToolCall' && item.result && !item.error && !item.result.isError) {
+      const encoded = JSON.stringify(item.result);
+      if (Buffer.byteLength(encoded) <= 16 * 1024) return entry;
+      // Media is shown outside the collapsed tool details, including images
+      // nested in JSON text. Preserve it on the initial page.
+      if (/"(?:type|mimeType)"\s*:\s*"(?:image|inputImage|input_image|audio|inputAudio)/i.test(encoded.replaceAll('\\"','"'))) return entry;
+      return {...entry, outputDeferred:true, item:{...item, result:null}};
+    }
+    if (defer.commandExecution && item.type === 'commandExecution' && item.exitCode === 0
+        && typeof item.aggregatedOutput === 'string' && Buffer.byteLength(item.aggregatedOutput) > 16 * 1024)
+      return {...entry, outputDeferred:true, item:{...item, aggregatedOutput:null}};
+    return entry;
+  })};
+}
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 async function cancellable(operation, signal) {
   signal?.throwIfAborted();
@@ -159,6 +181,20 @@ class RemoteChat {
     this.titleTasks.clear();
     this.titleEpoch++;
   }
+  async regenerateTitle({threadId}, options = {}) {
+    need(this.titleStatus().state === 'ready', '原生标题服务尚未连接', 'CAPABILITY_UNAVAILABLE');
+    need(!this.titleTasks.has(threadId), '标题生成中，请稍后再试');
+    const record = {threadId,epoch:this.titleEpoch,connection:this.connection,state:'generating',retry:true,
+      check:()=>{options.check?.();options.signal?.throwIfAborted();}};
+    this.titleTasks.set(threadId,record);
+    try {
+      const {thread} = await this.request({method:'thread/read',params:{threadId,includeTurns:false}},options);
+      const text = thread?.preview?.trim();
+      need(thread?.id === threadId && !thread.ephemeral && text && thread.name === text.replace(/\s+/g,' ').slice(0,60).trim(),
+        '当前标题已修改或缺少首条消息，已保留原标题');
+      return await this.nameThread(record,[{type:'text',text}]);
+    } finally { if (this.titleTasks.get(threadId) === record) this.titleTasks.delete(threadId); }
+  }
   async nameThread(record, input) {
     const {threadId, epoch, connection} = record, instance = this.managerInstance;
     const current = () => {
@@ -176,14 +212,22 @@ class RemoteChat {
       catch (error) { current(); this.titleBridgeFailed = true; throw error; }
       current();
       this.titleBridgeFailed = false;
-      const prepared = await bridge.prepare({threadId,provisional},current);
+      const prepared = await bridge.prepare({threadId,provisional,retry:record.retry},current);
+      if (record.retry) need(prepared, '标题已变化，已保留当前标题');
       if (!prepared) return;
       current();
       const generated = await this.titleService.generateTitle({hostId:'local',prompt:require('./thread-title-prompt.cjs').titlePrompt(text),cwd:prepared.cwd,serviceName:prepared.serviceName,readOnlyAppToolAllowlist:[]});
       current();
       record.state = 'writing';
-      await bridge.commit({threadId,title:generated?.title?.trim() || provisional,expectedTitle:prepared.expectedTitle},current);
+      const title = generated?.title?.trim();
+      if (record.retry) need(title && title !== provisional, '未生成新标题，已保留原标题');
+      const written = await bridge.commit({threadId,title:title || provisional,expectedTitle:prepared.expectedTitle,retry:record.retry},current);
+      if (record.retry) {
+        need(written, '标题已变化，已保留当前标题');
+        return {title};
+      }
     } catch (error) {
+      if (record.retry) throw error;
       if (error.code !== 'STALE_CONNECTION') connection.logger?.warning('Forge remote title generation failed', {safe:{threadId},sensitive:{error}});
     } finally { if (this.titleTasks.get(threadId) === record) this.titleTasks.delete(threadId); }
   }
@@ -464,7 +508,8 @@ class RemoteChat {
     const lifetime = connection.captureRequestLifetime?.();
     const beforeSend = () => { guard(); lifetime?.(); };
     const result = await cancellable(() => { beforeSend(); return connection.sendAppServerRequest(method, params, beforeSend, {timeoutMs: 20000}); }, signal);
-    guard(); return clone(result);
+    guard();
+    return clone(method === 'thread/items/list' ? historyPage(result, params.deferOutput) : result);
   }
   // Only the trusted desktop chooses a profile. Resolve roots from native
   // project records, never from an arbitrary path in a remote RPC.
@@ -561,7 +606,7 @@ class RemoteChat {
     let promptPrediction = {version:1,state:'unavailable',reason:'预测桥尚未连接',maxChars:null,timeoutMs:null};
     try { if (this.predictions) promptPrediction = this.predictions.status(); }
     catch (error) { this.connection?.logger?.warning('Forge remote prediction status failed', {sensitive:{error}}); }
-    return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus, titleStatus: this.titleStatus(),
+    return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus, titleStatus: {...this.titleStatus(),canRegenerate:true},
       localTrash:typeof this.trashItem==='function',
       desktopScreenshot:this.screenshotStatus(options.desktopScreenshotAllowed),
       promptPrediction};
@@ -629,6 +674,7 @@ class RemoteChat {
     if (method === 'remoteChat.screenshot') return this.screenshot(args,options);
     if (method === 'remoteChat.plugins') { need(this.webPlugins, '网页插件桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.webPlugins.request(args, options); }
     if (method === 'remoteChat.prediction') { need(this.predictions, '预测桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.predictions.request(args, options); }
+    if (method === 'remoteChat.regenerateTitle') return this.regenerateTitle(args, options);
     if (method === 'remoteChat.request') return this.request(args, options);
     if (method === 'remoteChat.events') return this.events(args, options);
     if (method === 'remoteChat.respond') return this.respond(args, options);

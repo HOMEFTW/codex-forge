@@ -264,3 +264,23 @@ test('a web chat without a desktop workspace can send its first message without 
   f.connection.sendAppServerRequest=async()=>({data:[],nextCursor:null});
   await assert.rejects(request(f,'thread/start',{projectId:'deleted'}),/重新选择/);
 });
+
+test('history defers large inline tool results before the IPC cap and reads originals on demand',async t=>{
+  const f=fixture(t);
+  const result={content:[{type:'text',text:'中'.repeat(21000)}],_meta:{fixture:true}};
+  const rows=Array.from({length:30},(_,i)=>({turnId:'T',item:{id:String(i),type:'mcpToolCall',status:'completed',result}}));
+  const media={content:[{type:'image',data:'z'.repeat(22000)}]};
+  rows[4].item.result=media;
+  rows[5].item.status='failed';
+  rows[6].item={id:'6',type:'commandExecution',exitCode:0,status:'completed',aggregatedOutput:'x'.repeat(50000)};
+  f.connection.sendAppServerRequest=async method=>method==='thread/items/read'?{data:[rows[0]]}:{data:rows,nextCursor:'next'};
+  const params={threadId:'A',turnId:'T',limit:30};
+  await assert.rejects(request(f,'thread/items/list',params),{code:'OUTPUT_LIMIT'});
+  const page=await request(f,'thread/items/list',{...params,deferOutput:{commandExecution:true,mcpToolCall:true}});
+  assert.equal(page.data.length,30);assert.equal(page.nextCursor,'next');
+  assert.equal(page.data[0].outputDeferred,true);assert.equal(page.data[0].item.result,null);
+  assert.deepEqual(page.data[4].item.result,media);assert.deepEqual(page.data[5].item.result,result);
+  assert.equal(page.data[6].outputDeferred,true);assert.equal(page.data[6].item.aggregatedOutput,null);
+  const full=await request(f,'thread/items/read',{threadId:'A',turnId:'T',itemIds:['0']});
+  assert.deepEqual(full.data[0].item.result,result);
+});

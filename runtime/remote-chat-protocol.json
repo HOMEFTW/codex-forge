@@ -1,5 +1,5 @@
 {
-  "source": "Codex 26.1218.5643.0 app-server JSON schema",
+  "source": "Codex 26.1218.6710.0 app-server JSON schema",
   "requests": {
     "model/list": {
       "schema": {

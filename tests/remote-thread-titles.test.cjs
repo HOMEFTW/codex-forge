@@ -8,6 +8,7 @@ function fixture(t,{generate,enabled=()=>true}={}) {
   const native=createNativeConnection({request:async(method,params)=>{
     if(method==='thread/start'){const thread={id:'thread-'+ ++seq,name:null,cwd:process.cwd(),ephemeral:false};threads.set(thread.id,thread);return {thread};}
     if(method==='turn/start'){if(failTurn)throw Error('synthetic rejected turn');return {turn:{id:'turn',status:'inProgress'}};}
+    if(method==='thread/read')return {thread:threads.get(params.threadId)};
     if(method==='thread/name/set'){threads.get(params.threadId).name=params.name;native.notify('thread/name/updated',{threadId:params.threadId,threadName:params.name});return {};}
     return {};
   }});
@@ -131,4 +132,33 @@ test('title service initializes independently and keeps working when approval br
   await service.request({method: 'turn/start', params: {threadId: id, input: [{type: 'text', text: '测试自动命名'}]}} );
   for (let i = 0; i < 30 && service.titleTasks.size; i++) await tick();
   assert.equal(threads.get(id).name, '独立标题服务测试');
+});
+test('web can explicitly retry a provisional title once and leaves manual names untouched',async t=>{
+  const f=fixture(t),threadId=await f.start(),thread=f.threads.get(threadId);
+  f.service.titleTasks.clear();
+  thread.preview='Year in review\n'+'x'.repeat(100);
+  thread.name=thread.preview.replace(/\s+/g,' ').slice(0,60);
+  const retry=()=>f.service.dispatch('remoteChat.regenerateTitle',{threadId},{});
+  assert.deepEqual(await retry(),{title:'修复网页自动命名'});
+  assert.equal(f.writes.length,1);
+  await assert.rejects(retry(),/当前标题/);
+  assert.equal(f.generations.length,1);
+  assert.equal(f.service.titleTasks.size,0);
+});
+
+test('retry preserves a fallback on failure or if the title is changed while generating',async t=>{
+  for(const race of [false,true]){
+    let release;
+    const f=fixture(t,{generate:()=>new Promise(resolve=>{release=resolve;})});
+    const threadId=await f.start(),thread=f.threads.get(threadId);
+    f.service.titleTasks.clear();
+    thread.name=thread.preview='First question';
+    const retry=f.service.regenerateTitle({threadId});
+    for(let i=0;i<20&&!release;i++)await tick();
+    assert(release);
+    if(race)f.cached.get(threadId).title='User edit';
+    release(race?{title:'Generated'}:null);
+    await assert.rejects(retry,/标题/);
+    assert.equal(f.writes.length,0);
+  }
 });

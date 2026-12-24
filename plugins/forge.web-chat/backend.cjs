@@ -4221,6 +4221,7 @@ function createConnector(forge, options = {}) {
       if (boot.webPlugins && !clientId) boot.webPlugins = { version: 1, state: "unavailable", reason: "\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D2\u4EF6" };
       return { ...boot, fileTransfer: capability, ...clientId && boot.localTrash ? { localFiles: localCapability } : {} };
     }
+    if (method === "regenerateTitle") return forge.request("remoteChat.regenerateTitle", { threadId: params.threadId });
     if (method === "prediction") {
       if (typeof clientId !== "string" || !/^[a-f0-9-]{36}$/.test(clientId)) throw Error("\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D0\u793A\u8BCD\u9884\u6D4B");
       if (params?.action === "close") {

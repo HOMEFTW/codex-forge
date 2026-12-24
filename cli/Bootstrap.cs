@@ -19,7 +19,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Codex Forge Bootstrap")]
 [assembly: AssemblyProduct("Codex Forge")]
-[assembly: AssemblyVersion("0.10.16.0")]
+[assembly: AssemblyVersion("0.10.17.0")]
 
 internal static class BootstrapCore {
     static BootstrapCore() {
@@ -148,7 +148,7 @@ internal static class BootstrapCore {
                 long offset=File.Exists(partial)?new FileInfo(partial).Length:0;
                 if(offset>expected){File.Delete(partial);offset=0;}
                 if(offset<expected)using(var request=new HttpRequestMessage(HttpMethod.Get,store?await StorePackage(http,sha,token):new Uri(Text(adapter,"downloadUrl")))) {
-                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.10.16");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
+                request.Headers.UserAgent.ParseAdd("Codex-Forge/0.10.17");if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
                     using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token)) {
                         // Microsoft's public CDN can return HTTP. Never use its bytes
                         // before the pinned SHA-256 and publisher signature checks.

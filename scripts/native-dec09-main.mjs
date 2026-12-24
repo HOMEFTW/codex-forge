@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {patchOct27Network} from './native-fast-patch.mjs';
 
-const isDec18 = version => version === '26.1218.5643.0';
+const isDec18 = version => ['26.1218.5643.0', '26.1218.6710.0'].includes(version);
 const isDec15 = version => isDec18(version) || ['26.1215.2850.0','26.1215.4371.0','26.1215.8310.0'].includes(version);
 const isDec12 = version => ['26.1212.2500.0', '26.1212.4238.0'].includes(version);
 
@@ -86,6 +86,14 @@ export function patchDec09ApprovalRouter(source,spec,context){
 export function patchDec09Main(original,patched,spec,context){
   const base = {module:spec?.member || 'nativeMain', ...context};
   pinned(original,spec.sha256,{...base,feature:'nativeConnection+promptPrediction+remoteApprovals+remoteTitles'});
+  if (isDec18(context?.codexVersion)) {
+    // 5643/6710 construct generation records with aN, but the bundled reader
+    // was inlined as a second class. Private fields are scoped to their class.
+    assert(original.includes('class aN{#J;constructor(e){this.#J=e}static read=e=>e.#J}function aB(e){return(...t)=>new aN(e(...t))}')
+      && original.includes('eNl=aB((e,{maxTitleChars:') && original.includes('!aZ(e).prompt.trim()'),
+      failLabel(base,'Native title generation contract changed'));
+    patched=replace(patched,'aZ=(class{#J;constructor(e){this.#J=e}static read=e=>e.#J}).read','aZ=aN.read',{...base,feature:'remoteTitles'});
+  }
   const activeThread='setActiveThread(e){this.controller.setActiveThreadForWebContents(this.origin,e)}';
   patched=replace(patched,activeThread,activeThread.slice(0,-1)+';require(require("node:path").join(process.resourcesPath,"fast-extension/main.cjs")).setActiveThread(this.origin,e)}',{...base,feature:'nativeConnection'});
   const {predictionSetting='eiZ',managerService='Az',metadataService='eWa'}=context?.symbols||{};
