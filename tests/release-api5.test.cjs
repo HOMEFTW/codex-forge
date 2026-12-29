@@ -67,7 +67,7 @@ test('6710 packaged builder preserves features and combines title and connection
 });
 
 test('API 8 host metadata and SDK agree while the API 7 builtins remain compatible', t => {
-  assert.equal(config.version, '0.10.17'); assert.equal(config.apiVersion, 8);
+  assert.equal(config.version, '0.10.18'); assert.equal(config.apiVersion, 8);
   assert.equal(config.codexVersion, '26.1218.6710.0');
   const npmVersion = config.version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1+rev.$2');
   assert.equal(read('package.json').version, npmVersion);

@@ -18,7 +18,14 @@ function open({manager, router, assertCurrent, lease}) {
       const p = request.params;
       if (p.mode !== 'form') return {supported:false,reason:'此验证或专用表单需要在桌面完成'};
       if (['browser_auth','browser_email_otp','tool_suggestion'].includes(p._meta?.codex_approval_kind)) return {supported:false,reason:'账户验证与安装操作需要在桌面完成'};
-      if (context.getEquivalentConnectorAuthRequests(request, context.getConversationRequests(p.threadId)).length !== 1) return {supported:false,reason:'关联的授权请求需要在桌面逐项处理'};
+      // Use the same grouping as the native sender. A single web confirmation
+      // must never approve a linked request or disable the rest of the queue.
+      const equivalent = context.getEquivalentMcpRequests ?? context.getEquivalentConnectorAuthRequests;
+      try {
+        const linked = equivalent?.call(context,request,context.getConversationRequests(p.threadId));
+        if (!Array.isArray(linked) || linked.length !== 1 || linked[0] !== request)
+          return {supported:false,reason:'关联的授权请求需要在桌面逐项处理'};
+      } catch { return {supported:false,reason:'此请求的授权范围需要在桌面确认'}; }
       try { schemaDefinition(p.requestedSchema); } catch { return {supported:false,reason:'此表单格式需要在桌面完成'}; }
     }
     return {supported:true,reason:null,...nativeApprovalScopes(request)};
@@ -69,6 +76,31 @@ function open({manager, router, assertCurrent, lease}) {
   router.cleanup.push(() => { router.sendResponse = originalSend; records.clear(); });
   const bridge = {
     snapshot,
+    // Older threads and heartbeat runs can have a desktop badge without a
+    // durable app-server receipt. Use the active account's manager for both.
+    desktopUnread(ids) {
+      assertCurrent();
+      if (!manager.readState?.isReady?.() || typeof manager.getThreadHasUnreadTurn !== 'function') return [];
+      return ids.filter(id => manager.getThreadHasUnreadTurn(id));
+    },
+    subscribeDesktopReads(listener) {
+      assertCurrent();
+      // Listen to the persisted feed directly. The manager's own subscriber
+      // already handles reconciliation of server writes.
+      const saved = manager.readState?.saved ?? manager.readState;
+      if (!saved?.subscribe) return null;
+      const subscription = lease.subscribe(listener, notify => saved.subscribe(event => {
+        if (event.threadId) notify({threadId:event.threadId, unread:event.hasUnreadTurn});
+      }));
+      return typeof subscription === 'function' ? new lease(subscription) : subscription;
+    },
+    async markDesktopRead(threadId, turnId, authorize) {
+      assertCurrent();
+      need(await authorize() === true, '会话状态已变化');
+      assertCurrent();
+      need(manager.readState.isReady() && manager.getThreadHasUnreadTurn(threadId), '未读状态已变化');
+      manager.markConversationAsRead(threadId, true, turnId);
+    },
     subscribe(listener) {
       assertCurrent();
       const subscription = lease.subscribe(listener, notify => {

@@ -139,11 +139,17 @@ function validateResponse(request, result, {nativeManager = false} = {}) {
     if (result.action === 'accept' && p.mode === 'form') { schemaDefinition(p.requestedSchema); validateValue(p.requestedSchema, result.content, 'content'); }
   }
 }
+// Only a thread/read that captured a completed turn issues a writable receipt.
+const desktopBadge = (unread,revision = 'desktop:badge') => ({
+  firstUnread:unread ? {type:'threadStart'} : null,revision
+});
 class RemoteChat {
   constructor({defaultCwd = () => null, enabled = () => true, modelSources = () => [], hostConnection, maxEvents = 2048, maxBytes = 4 * 1024 * 1024} = {}) {
     Object.assign(this, {defaultCwd, enabled, modelSources, hostConnection, maxEvents, maxBytes});
     this.connection = null; this.disposers = []; this.waiters = new Set(); this.sequence = 0;
     this.queue = []; this.bytes = 0; this.pending = new Map(); this.claimed = new Set(); this.titleTasks = new Map();
+    this.edits = new Set();
+    this.desktopReceipts = new Map();
     this.approvalSubmissions = new Map();
     this.reset();
   }
@@ -151,6 +157,7 @@ class RemoteChat {
     if (!preserveTitles) { this.titleTasks.clear(); this.titleEpoch = (this.titleEpoch || 0) + 1; }
     this.approvalSnapshotError = null;
     this.approvalSnapshotReady = false;
+    this.desktopReceipts.clear();
     this.epoch = crypto.randomUUID(); this.queue = []; this.bytes = 0; this.floor = this.sequence;
     this.pending.clear(); this.claimed.clear(); this.approvalSubmissions.clear(); this.wake();
     this.webPlugins?.reset();
@@ -305,6 +312,10 @@ class RemoteChat {
   }
   unbindApprovalManager() {
     this.managerGeneration = (this.managerGeneration || 0) + 1;
+    this.desktopReceipts.clear();
+    try { this.readLease?.[Symbol.dispose]?.(); }
+    catch (error) { this.connection?.logger?.warning('Desktop read lease disposal failed',{sensitive:{error}}); }
+    this.readLease = null;
     const lease = this.approvalLease;
     this.approvalLease = null;
     this.approvalBinding = null;
@@ -329,7 +340,75 @@ class RemoteChat {
       this.approvalBridge = bridge; this.approvalLease = subscription; this.approvalsAvailable = true;
       this.push('approval/status', this.approvalStatus());
       void this.refreshApprovals();
+      void this.bindDesktopReads(bridge, current);
     } catch { if (current()) this.unbindApprovalManager(); }
+  }
+  async bindDesktopReads(bridge,current) {
+    if (typeof bridge.subscribeDesktopReads !== 'function') return;
+    try {
+      const lease = await bridge.subscribeDesktopReads(({threadId,unread}) => {
+        if (!current() || !this.enabled() || !this.connected() || !this.managerCurrent() || this.agentSessions?.hidden(threadId)) return;
+        this.desktopReceipts.delete(threadId);
+        this.push('thread/readState/changed',{threadId,readState:desktopBadge(unread)});
+      });
+      if (current()) this.readLease = lease;
+      else lease?.[Symbol.dispose]?.();
+    } catch (error) { this.connection?.logger?.warning('Desktop read subscription failed',{sensitive:{error}}); }
+  }
+  async latestTurn(threadId,options) {
+    const {data} = await this.call('thread/turns/list',{threadId,limit:1,sortDirection:'desc',itemsView:'notLoaded'},options);
+    return data?.[0]?.status === 'inProgress' ? null : data?.[0]?.id;
+  }
+  async mergeDesktopReads(method,result,options) {
+    const bridge = this.approvalBridge, epoch = this.epoch;
+    if (!this.managerCurrent() || typeof bridge?.desktopUnread !== 'function') return;
+    const list = method === 'thread/list';
+    const ids = list ? result.data.filter(t=>!result.readStates?.[t.id]?.firstUnread).map(t=>t.id)
+      : result.thread?.id && !result.readState?.firstUnread ? [result.thread.id] : [];
+    if (!ids.length) return;
+    const check = () => {
+      options?.check?.(); options?.signal?.throwIfAborted();
+      need(this.epoch === epoch && bridge === this.approvalBridge && this.managerCurrent(), '桌面连接已变化','STALE_CONNECTION');
+    };
+    let unread;
+    try { unread = await bridge.desktopUnread(ids); }
+    catch (error) { check(); this.connection?.logger?.warning('Desktop unread lookup failed',{sensitive:{error}}); return; }
+    check();
+    if (!unread.length) return;
+    if (list) {
+      result.readStates ??= {};
+      for (const id of unread) result.readStates[id] = desktopBadge(true);
+      return;
+    }
+    const id = result.thread.id;
+    let turnId;
+    try { turnId = await this.latestTurn(id,options); }
+    catch (error) { check(); this.connection?.logger?.warning('Desktop receipt lookup failed',{sensitive:{error}}); return; }
+    check();
+    if (!turnId) return;
+    let receipt = this.desktopReceipts.get(id);
+    if (!receipt || receipt.turnId !== turnId) {
+      receipt = {turnId,revision:'desktop:'+crypto.randomUUID()};
+      this.desktopReceipts.set(id,receipt);
+      if (this.desktopReceipts.size > 512) this.desktopReceipts.delete(this.desktopReceipts.keys().next().value);
+    }
+    result.readState = desktopBadge(true,receipt.revision);
+  }
+  async acknowledgeDesktopRead({threadId,expectedRevision,operation},options) {
+    const bridge = this.approvalBridge, receipt = this.desktopReceipts.get(threadId);
+    const current = () => {
+      options?.check?.(); options?.signal?.throwIfAborted();
+      need(operation.type === 'read' && receipt?.revision === expectedRevision && this.desktopReceipts.get(threadId) === receipt &&
+        this.enabled() && this.connected() && bridge && this.approvalBridge === bridge && this.managerCurrent(), '未读状态已变化','STALE_REQUEST');
+      return true;
+    };
+    current();
+    const turnId = await this.latestTurn(threadId,options);
+    current();
+    need(turnId && turnId === receipt.turnId, '会话有新消息，请刷新后再读','STALE_REQUEST');
+    await bridge.markDesktopRead(threadId,turnId,current);
+    if (this.desktopReceipts.get(threadId) === receipt) this.desktopReceipts.delete(threadId);
+    return {readState:desktopBadge(false)};
   }
   syncApprovals(requests) {
     this.approvalSnapshotRevision = (this.approvalSnapshotRevision || 0) + 1;
@@ -461,6 +540,7 @@ class RemoteChat {
   observe({method, params = {}}) {
     if (!/^(?:project\/changed$|thread\/|turn\/|item\/|hook\/|model\/|serverRequest\/|error$)/.test(method)) return;
     if (/^thread\/(?:closed|deleted|archived)$/.test(method) || method === 'thread/name/updated' && this.titleTasks.get(params.threadId)?.state !== 'writing') this.titleTasks.delete(params.threadId);
+    if (['turn/started','turn/completed','thread/readState/changed','thread/archived','thread/deleted'].includes(method)) this.desktopReceipts.delete(params.threadId);
     if (method === 'serverRequest/resolved') {
       const record = [...this.pending.values()].find(item => item.nativeId === params.requestId);
       if (record) { record.retired = true; this.pending.delete(record.id); this.push(method, {...params, requestId: record.id}); }
@@ -501,7 +581,7 @@ class RemoteChat {
     for (const item of this.queue) if (item.event.sequence > after) { if (size + item.bytes > 480 * 1024) break; size += item.bytes; events.push(item.event); }
     return clone({events, cursor: events.at(-1)?.sequence ?? this.sequence, reset: false, connectionEpoch: this.epoch});
   }
-  async call(method, params, {signal, check = () => {}} = {}) {
+  async call(method, params, {signal, check = () => {}} = {}, project) {
     const connection = this.connection, epoch = this.epoch;
     const guard = () => { check(); signal?.throwIfAborted(); need(this.connected() && connection === this.connection && epoch === this.epoch, '桌面连接已变化，请重新同步', 'STALE_CONNECTION'); };
     guard();
@@ -509,6 +589,7 @@ class RemoteChat {
     const beforeSend = () => { guard(); lifetime?.(); };
     const result = await cancellable(() => { beforeSend(); return connection.sendAppServerRequest(method, params, beforeSend, {timeoutMs: 20000}); }, signal);
     guard();
+    if (project) return project(result);
     return clone(method === 'thread/items/list' ? historyPage(result, params.deferOutput) : result);
   }
   // Only the trusted desktop chooses a profile. Resolve roots from native
@@ -555,16 +636,58 @@ class RemoteChat {
       }
     }
   }
+  // Only the reviewed web connector can perform the coupled revert + resend.
+  // Fetch original attachments here. A browser cannot inject replacement paths.
+  async editMessage(args,options={}) {
+    const {threadId,turnId,itemId,expectedLatestTurnId,text,settings,userConfirmed}=clone(args);
+    need(userConfirmed===true && [threadId,turnId,itemId,expectedLatestTurnId].every(x=>typeof x==='string'&&x.length>0),
+      '请确认要重新发送的消息');
+    need(typeof text==='string' && text.trim() && object(settings),'请输入修改后的提问');
+    need(!this.agentSessions?.hidden(threadId),'此会话由插件工作区管理','PERMISSION_DENIED');
+    need(!this.edits.has(threadId),'正在编辑本次对话');
+    this.edits.add(threadId);
+    const epoch=this.epoch;
+    const checked={...options,check:()=>{
+      options.check?.();
+      need(epoch===this.epoch && this.enabled(),'连接已更改，请刷新后再编辑','STALE_CONNECTION');
+    }};
+    try {
+      const {thread}=await this.call('thread/read',{threadId,includeTurns:false},checked);
+      need(thread?.id===threadId && !thread.parentThreadId && !thread.ephemeral && thread.status?.type!=='active','请等待主会话空闲后再编辑');
+      const row=await this.call('thread/items/list',{threadId,turnId,limit:1,sortDirection:'asc'},checked,r=>r.data?.[0]);
+      need(row?.turnId===turnId && row.item?.id===itemId && row.item.type==='userMessage','只能编辑该轮的起始提问，请刷新后核对');
+      const input=row.item.content.map(part=>({...part}));
+      const index=input.findIndex(part=>part.type==='text');
+      need(index>=0 && input[index].text===args.original && input[index].text!==text,'原提问已变化或没有修改');
+      input[index]={type:'text',text,text_elements:[]};
+      const params={...settings,threadId,input,clientUserMessageId:crypto.randomUUID()};
+      // Validate the complete replacement before changing any history.
+      validateRequest('turn/start',params);
+      const latest=await this.latestTurn(threadId,checked);
+      need(latest===expectedLatestTurnId,'会话已更新，请刷新并核对新消息后再编辑','STALE_REQUEST');
+      await this.call('thread/revert',{threadId,beforeTurnId:turnId},checked,r=>{
+        need(r?.thread?.id===threadId,'未确认会话回退结果，请刷新后检查');
+      });
+      try {
+        return await this.call('turn/start',params,checked);
+      } catch(error) {
+        throw new ForgeError('EDIT_RESEND_FAILED','对话已回退，重发结果待确认。请刷新核对后再发送。'+error.message);
+      }
+    } finally { this.edits.delete(threadId); }
+  }
   async request({method, params = {}}, options) {
     params = clone(params); validateRequest(method, params);
     need(!['threadId','parentThreadId','ancestorThreadId','attachedToThreadId'].some(key=>this.agentSessions?.hidden(params[key])), '此会话由插件工作区管理', 'PERMISSION_DENIED');
+    if (method==='turn/start'||method==='turn/steer') need(!this.edits.has(params.threadId),'请等消息编辑完成后再发送');
     if (method === 'thread/start') await this.inheritDesktop(params, options);
     if (method === 'thread/start' && params.cwd == null && !params.runtimeWorkspaceRoots) { const cwd = this.defaultCwd(); if (cwd) { localPath(cwd, true); params.cwd = cwd; } }
     const titleEnabled = typeof this.titleService?.generateTitle === 'function' && this.managerCurrent();
     if (titleEnabled && method === 'thread/start' && params.threadSource == null) params.threadSource = 'user';
     if (['thread/name/set','thread/archive','thread/delete'].includes(method)) this.titleTasks.delete(params.threadId);
+    if (method === 'thread/readState/update' && params.expectedRevision.startsWith('desktop:')) return this.acknowledgeDesktopRead(params,options);
     const response = await this.call(method, params, options);
     const result = method==='thread/list'?this.agentSessions?.filterList(response)??response:response;
+    if (method === 'thread/list' || method === 'thread/read') await this.mergeDesktopReads(method,result,options);
     if (titleEnabled && method === 'thread/start' && result.thread?.id && !result.thread.ephemeral && !result.thread.parentThreadId && !result.thread.forkedFromId) {
       const threadId = result.thread.id;
       this.titleTasks.set(threadId,{threadId,epoch:this.titleEpoch,connection:this.connection,state:'pending'});
@@ -607,7 +730,7 @@ class RemoteChat {
     try { if (this.predictions) promptPrediction = this.predictions.status(); }
     catch (error) { this.connection?.logger?.warning('Forge remote prediction status failed', {sensitive:{error}}); }
     return {apiVersion: 7, webPlugins: {version:1,state:this.webPlugins?'ready':'unavailable'}, capabilityVersion: 1, hostId: 'local', connected: this.connected(), connectionEpoch: this.epoch, cursor: this.sequence, defaults, methods: METHODS, approvalMethods: available ? APPROVAL_METHODS.filter(method => this.approvalBridge || method !== 'item/permissions/requestApproval') : [], approvalStatus, titleStatus: {...this.titleStatus(),canRegenerate:true},
-      localTrash:typeof this.trashItem==='function',
+      editMessage:true,localTrash:typeof this.trashItem==='function',
       desktopScreenshot:this.screenshotStatus(options.desktopScreenshotAllowed),
       promptPrediction};
   }
@@ -674,6 +797,7 @@ class RemoteChat {
     if (method === 'remoteChat.screenshot') return this.screenshot(args,options);
     if (method === 'remoteChat.plugins') { need(this.webPlugins, '网页插件桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.webPlugins.request(args, options); }
     if (method === 'remoteChat.prediction') { need(this.predictions, '预测桥尚未连接', 'CAPABILITY_UNAVAILABLE'); return this.predictions.request(args, options); }
+    if (method === 'remoteChat.editMessage') return this.editMessage(args,options);
     if (method === 'remoteChat.regenerateTitle') return this.regenerateTitle(args, options);
     if (method === 'remoteChat.request') return this.request(args, options);
     if (method === 'remoteChat.events') return this.events(args, options);

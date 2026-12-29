@@ -3756,6 +3756,137 @@ var require_attachments = __commonJS({
   }
 });
 
+// plugin/tool-images.cjs
+var require_tool_images = __commonJS({
+  "plugin/tool-images.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path2 = require("node:path");
+    var readline = require("node:readline");
+    var clipped = (item) => item?.type === "mcpToolCall" && item.server === "node_repl" && item.tool === "js" && Array.isArray(item.result?.content) && item.result.content.some((p) => p?.type === "text" && /chars truncated/.test(p.text) && /image/i.test(p.text) || p?.type === "image" && /chars truncated/.test(p.data));
+    var unavailable = "\u8FD9\u6761\u5DE5\u5177\u8BB0\u5F55\u4E2D\u7684\u56FE\u7247\u5DF2\u88AB\u622A\u65AD\uFF0C\u672A\u627E\u5230\u5BF9\u5E94\u7684\u5B8C\u6574\u8F93\u51FA\u3002";
+    var prefix = "forge-tool-image:";
+    async function indexImages(file, threadId, end) {
+      const index = /* @__PURE__ */ new Map();
+      const stream = fs2.createReadStream(file, { encoding: "utf8", end });
+      const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+      let turn, call, item, owner, base;
+      try {
+        for await (const line of lines) {
+          if (!line.includes('"payload"')) continue;
+          let row;
+          try {
+            row = JSON.parse(line);
+          } catch {
+            call = item = null;
+            continue;
+          }
+          const p = row?.payload;
+          if (!p) continue;
+          if (row.type === "session_meta") {
+            owner = p.id;
+            base = owner === threadId ? p.history_base : null;
+            turn = call = item = null;
+            continue;
+          }
+          if (owner !== threadId) continue;
+          if (row.type === "turn_context") {
+            turn = p.turn_id;
+            call = item = null;
+            continue;
+          }
+          if (row.type === "response_item" && p.type === "custom_tool_call") {
+            call = p.name === "exec" ? p.call_id : null;
+            item = null;
+            continue;
+          }
+          if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "McpToolCall") {
+            item = call && turn === p.turn_id && p.thread_id === threadId && p.item.server === "node_repl" && p.item.tool === "js" ? p.item.id : null;
+            continue;
+          }
+          if (row.type !== "response_item" || p.type !== "custom_tool_call_output") continue;
+          if (item && call && call === p.call_id && Array.isArray(p.output)) {
+            const images = p.output.filter((b) => b?.type === "input_image" && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/]+=*$/i.test(b.image_url)).map((b) => b.image_url);
+            if (images.length) index.set(turn + ":" + item, images);
+          }
+          call = item = null;
+        }
+      } finally {
+        lines.close();
+        stream.destroy();
+      }
+      return { index, base };
+    }
+    async function previousSegment(file, threadId, base) {
+      const id = base?.thread_id, limit = base?.end_byte_offset;
+      const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+      if (!uuid.test(threadId) || !uuid.test(id) || !Number.isSafeInteger(limit) || limit <= 0) return;
+      const root = path2.resolve(file, "../../../..");
+      if (path2.basename(root) !== "sessions") return;
+      const suffix = id === threadId ? threadId : threadId + "_" + id;
+      for await (const rel of fs2.promises.glob("????/??/??/rollout-*-" + suffix + ".jsonl", { cwd: root })) {
+        const candidate = path2.join(root, rel);
+        if (await fs2.promises.realpath(candidate) !== candidate) continue;
+        return indexImages(candidate, threadId, limit - 1);
+      }
+    }
+    async function findImages(segment, file, threadId, key) {
+      const seen = /* @__PURE__ */ new Set();
+      while (segment) {
+        if (segment.index.has(key)) return segment.index.get(key);
+        if (!segment.base || seen.has(segment.base.thread_id)) break;
+        seen.add(segment.base.thread_id);
+        segment.previous ??= previousSegment(file, threadId, segment.base);
+        segment = await segment.previous;
+      }
+    }
+    function toolImages2(forge) {
+      let cached;
+      async function lookup(threadId) {
+        const { thread } = await forge.request("remoteChat.request", { method: "thread/read", params: { threadId, includeTurns: false } });
+        const file = thread?.path;
+        if (thread?.id !== threadId || !file || !path2.isAbsolute(file) || !path2.basename(file).startsWith("rollout-") || !path2.basename(file).includes(threadId) || !file.endsWith(".jsonl")) throw Error(unavailable);
+        const stat = await fs2.promises.stat(file);
+        const key = [file, stat.size, stat.mtimeMs].join(":");
+        if (cached?.key !== key) {
+          const pending = indexImages(file, threadId).then((segment) => (key2) => findImages(segment, file, threadId, key2));
+          cached = { key, pending };
+          pending.catch(() => {
+            if (cached?.pending === pending) cached = null;
+          });
+        }
+        return cached.pending;
+      }
+      return {
+        async decorate(threadId, result) {
+          const affected = result.data?.filter((e) => clipped(e.item)) || [];
+          if (!affected.length) return result;
+          const find = await lookup(threadId).catch(() => null);
+          for (const { turnId, item } of affected) {
+            const images = await find?.(turnId + ":" + item.id).catch(() => null);
+            item.originalImageCount = images?.length || 0;
+          }
+          return result;
+        },
+        async read({ threadId, turnId, itemId, reference, offset = 0 }) {
+          if (!/^forge-tool-image:\d+$/.test(reference)) throw Error("\u56FE\u7247\u8BF7\u6C42\u65E0\u6548");
+          const i = Number(reference.slice(prefix.length));
+          if (!Number.isSafeInteger(i) || i < 0 || !Number.isSafeInteger(offset) || offset < 0) throw Error("\u56FE\u7247\u8BF7\u6C42\u65E0\u6548");
+          const result = await forge.request("remoteChat.request", { method: "thread/items/read", params: { threadId, turnId, itemIds: [itemId] } });
+          if (!result.data?.some((e) => e.turnId === turnId && e.item?.id === itemId && clipped(e.item))) throw Error(unavailable);
+          const find = await lookup(threadId);
+          const url = (await find(turnId + ":" + itemId))?.[i];
+          if (!url) throw Error(unavailable);
+          const mime = url.slice(5, url.indexOf(";")), bytes = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+          const chunk = bytes.subarray(offset, offset + 256 * 1024);
+          return { name: "tool-" + (i + 1) + "." + mime.slice(6), mime, size: bytes.length, offset, nextOffset: offset + chunk.length, data: chunk.toString("base64") };
+        }
+      };
+    }
+    module2.exports = { toolImages: toolImages2, prefix };
+  }
+});
+
 // plugin/transfers.cjs
 var require_transfers = __commonJS({
   "plugin/transfers.cjs"(exports2, module2) {
@@ -4133,6 +4264,7 @@ var crypto = require("node:crypto");
 var { AsyncResource } = require("node:async_hooks");
 var { WebSocket } = require_ws();
 var { readAttachment } = require_attachments();
+var { toolImages, prefix: toolImagePrefix } = require_tool_images();
 var { createTransfers, capability } = require_transfers();
 var { createLocalFiles, localCapability } = require_local_files();
 var CALLS = /* @__PURE__ */ new Set(["model/list", "project/list", "project/create", "project/delete", "thread/metadata/update", "thread/list", "thread/read", "thread/turns/list", "thread/items/list", "thread/items/read", "thread/start", "thread/readState/update", "thread/settings/update", "thread/resume", "thread/fork", "thread/compact/start", "thread/goal/set", "review/start", "skills/list", "mcpServerStatus/list", "account/rateLimits/read", "thread/name/set", "thread/archive", "thread/unarchive", "turn/start", "turn/steer", "turn/interrupt"]);
@@ -4140,6 +4272,7 @@ var errorValue = (error) => ({ code: String(error?.code || "REQUEST_FAILED"), me
 var definiteApprovalError = /* @__PURE__ */ new Set(["INVALID_ARGUMENT", "PERMISSION_DENIED", "STALE_REQUEST", "APPROVAL_SNAPSHOT_UNAVAILABLE", "METHOD_NOT_FOUND", "CAPABILITY_UNAVAILABLE"]);
 var unknownApproval = () => ({ error: { code: "APPROVAL_OUTCOME_UNKNOWN", message: "\u5BA1\u6279\u7ED3\u679C\u5F85\u786E\u8BA4\uFF0C\u8BF7\u5728\u684C\u9762\u7AEF\u6838\u5BF9", uncertain: true } });
 function createConnector(forge, options = {}) {
+  const images = toolImages(forge);
   const connectionFile = options.connectionFile || path.join(os.homedir(), ".codex", "forge-web", "connection.json");
   const transfers = createTransfers(path.join(path.dirname(connectionFile), "transfers"));
   let localFilesAvailable = false;
@@ -4221,6 +4354,7 @@ function createConnector(forge, options = {}) {
       if (boot.webPlugins && !clientId) boot.webPlugins = { version: 1, state: "unavailable", reason: "\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D2\u4EF6" };
       return { ...boot, fileTransfer: capability, ...clientId && boot.localTrash ? { localFiles: localCapability } : {} };
     }
+    if (method === "editMessage") return forge.request("remoteChat.editMessage", params);
     if (method === "regenerateTitle") return forge.request("remoteChat.regenerateTitle", { threadId: params.threadId });
     if (method === "prediction") {
       if (typeof clientId !== "string" || !/^[a-f0-9-]{36}$/.test(clientId)) throw Error("\u8BF7\u66F4\u65B0\u7F51\u9875\u4E2D\u8F6C\u670D\u52A1\u4EE5\u4F7F\u7528\u63D0\u793A\u8BCD\u9884\u6D4B");
@@ -4241,7 +4375,7 @@ function createConnector(forge, options = {}) {
     if (method === "pending") return forge.request("remoteChat.pending", {});
     if (method === "screenshot") return forge.request("remoteChat.screenshot", params);
     if (method === "respond") return forge.request("remoteChat.respond", params);
-    if (method === "attachment/read") return readAttachment(forge, params);
+    if (method === "attachment/read") return typeof params.reference === "string" && params.reference.startsWith(toolImagePrefix) ? images.read(params) : readAttachment(forge, params);
     if (!CALLS.has(method)) throw Object.assign(Error("\u4E0D\u652F\u6301\u7684\u804A\u5929\u64CD\u4F5C"), { code: "METHOD_NOT_FOUND" });
     if (["turn/start", "turn/steer"].includes(method) && Array.isArray(params.input)) {
       params = { ...params, input: params.input.map((item) => {
@@ -4258,6 +4392,7 @@ function createConnector(forge, options = {}) {
       }) };
     }
     const result = await forge.request("remoteChat.request", { method, params });
+    if (method === "thread/items/list" || method === "thread/items/read") return images.decorate(params.threadId, result);
     if (method === "thread/metadata/update") {
       const { threadId, projectId } = params;
       if (result?.thread?.id !== threadId || (result.thread.projectId ?? "") !== projectId) throw Error("\u9879\u76EE\u5F52\u5C5E\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0\u804A\u5929\u5217\u8868");

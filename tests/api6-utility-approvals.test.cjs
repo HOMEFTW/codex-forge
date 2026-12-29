@@ -4,7 +4,7 @@ const {RemoteChat} = require('../runtime/remote-chat.cjs');
 const {open} = require('../runtime/remote-approvals-native.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function nativeFixture(modern) {
+function nativeFixture(modern,context={}) {
   const callbacks = new Map();
   const listen = key => fn => { callbacks.set(key, fn); return () => callbacks.delete(key); };
   const events = {addConversationRemovedListener:listen('removed'),addNotificationCallback:(key, fn)=>listen(key)(fn)};
@@ -13,7 +13,7 @@ function nativeFixture(modern) {
     else events['add'+name[0].toUpperCase()+name.slice(1)+'Listener'] = listen(name);
   }
   const requests = [];
-  const manager = {events,getApprovalActionContext:()=>({getConversationRequests:()=>requests})};
+  const manager = {events,getApprovalActionContext:()=>({getConversationRequests:()=>requests,...context})};
   const router = {cleanup:[],requests:new Map()};
   class Lease {
     static subscribe(fn, subscribe) { return subscribe(fn); }
@@ -274,4 +274,26 @@ test('an approval event queued on the old connection cannot restore its request 
   stale([{id:'old',method:'item/fileChange/requestApproval',params:{threadId:'A'},remoteApproval:{supported:true}}]);
   assert.equal(service.pending.size,0);
   assert.equal(service.approvalStatus().state,'ready');
+});
+
+test('MCP approvals use native grouping without blocking unrelated requests',()=>{
+  for (const key of ['getEquivalentMcpRequests','getEquivalentConnectorAuthRequests',null]){
+    let group='single';
+    const context=key?{[key](request,requests){
+      if(group==='error')throw Error('unavailable');
+      return group==='single'?[request]:group==='different'?[requests[1]]:requests;
+    }}:{};
+    const {requests,router,bridge}=nativeFixture(true,context);
+    const form={id:1,method:'mcpServer/elicitation/request',params:{mode:'form',threadId:'A',turnId:'T',requestedSchema:{type:'object',properties:{}}}};
+    const file={id:2,method:'item/fileChange/requestApproval',params:{threadId:'A',turnId:'T'}};
+    for(const request of [form,file]){
+      requests.push(request);
+      router.requests.set(request.id,{threadId:'A',method:request.method,admission:{}});
+    }
+    for(group of ['single','multiple','different','error']){
+      const [a,b]=bridge.snapshot();
+      assert.equal(a.remoteApproval.supported,!!key&&group==='single');
+      assert.equal(b.remoteApproval.supported,true);
+    }
+  }
 });
